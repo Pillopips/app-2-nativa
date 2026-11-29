@@ -1,0 +1,199 @@
+import UIKit
+import WebKit
+import Photos
+import PhotosUI
+import UniformTypeIdentifiers
+
+/// Puente entre el editor (JavaScript) y iOS. El editor llama a
+///   await webkit.messageHandlers.native.postMessage({cmd: "...", ...})
+/// y recibe la respuesta (o un error) como una promesa.
+final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKNavigationDelegate, PHPickerViewControllerDelegate {
+    weak var webView: WKWebView?
+    let tmpRoot: URL
+    let scheme: AppSchemeHandler
+    private var pendingPick: ((Any?, String?) -> Void)?
+
+    override init() {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("editor-tmp", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        tmpRoot = tmp
+        let web = Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true)
+        scheme = AppSchemeHandler(webRoot: web, tmpRoot: tmp)
+        super.init()
+    }
+
+    // MARK: mensajes desde JavaScript
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let reply: (Any?, String?) -> Void = { value, error in
+            DispatchQueue.main.async { replyHandler(value, error) }
+        }
+        guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else {
+            reply(nil, "Mensaje no válido"); return
+        }
+        switch cmd {
+        case "savePhoto":
+            guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else { reply(nil, "Datos no válidos"); return }
+            let name = (body["name"] as? String) ?? "foto"
+            let type = (body["type"] as? String) ?? "image/jpeg"
+            saveToPhotos(data: data, uti: Bridge.uti(for: type), name: name) { err in
+                if let err = err { reply(nil, err) } else { reply(["msg": "Guardada en Fotos"], nil) }
+            }
+        case "saveHdr":
+            guard let sdrB64 = body["sdr"] as? String, let gmB64 = body["gm"] as? String,
+                  let sdr = Data(base64Encoded: sdrB64), let gm = Data(base64Encoded: gmB64),
+                  let gmax = (body["gmax"] as? NSNumber)?.doubleValue else { reply(nil, "Datos no válidos"); return }
+            let name = ((body["name"] as? String) ?? "foto-HDR.jpg").replacingOccurrences(of: ".jpg", with: ".heic")
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let heic = try HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax)
+                    self.saveToPhotos(data: heic, uti: UTType.heic.identifier, name: name) { err in
+                        if let err = err { reply(nil, err) } else { reply(["msg": "HDR guardado en Fotos"], nil) }
+                    }
+                } catch {
+                    reply(nil, "HDR: \(error.localizedDescription)")
+                }
+            }
+        case "pickPhotos":
+            pickPhotos(reply: reply)
+        case "cleanTmp":
+            if let items = try? FileManager.default.contentsOfDirectory(at: tmpRoot, includingPropertiesForKeys: nil) {
+                for u in items { try? FileManager.default.removeItem(at: u) }
+            }
+            reply(["ok": true], nil)
+        default:
+            reply(nil, "Orden desconocida: \(cmd)")
+        }
+    }
+
+    // MARK: guardar en Fotos
+
+    static func uti(for mime: String) -> String {
+        switch mime.lowercased() {
+        case "image/png": return UTType.png.identifier
+        case "image/heic", "image/heif": return UTType.heic.identifier
+        default: return UTType.jpeg.identifier     // WebP y otros: Fotos no los admite, el editor exporta JPG/PNG
+        }
+    }
+
+    func saveToPhotos(data: Data, uti: String, name: String, completion: @escaping (String?) -> Void) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                completion("Sin permiso para guardar en Fotos (Ajustes → Editor de fotos → Fotos)"); return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                let req = PHAssetCreationRequest.forAsset()
+                let opt = PHAssetResourceCreationOptions()
+                opt.uniformTypeIdentifier = uti
+                opt.originalFilename = name
+                req.addResource(with: .photo, data: data, options: opt)
+            }, completionHandler: { ok, err in
+                completion(ok ? nil : (err?.localizedDescription ?? "No se pudo guardar"))
+            })
+        }
+    }
+
+    // MARK: elegir fotos / RAW originales de la biblioteca
+
+    private func topController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        guard var vc = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController ?? scene?.windows.first?.rootViewController else { return nil }
+        while let p = vc.presentedViewController { vc = p }
+        return vc
+    }
+
+    private func pickPhotos(reply: @escaping (Any?, String?) -> Void) {
+        guard pendingPick == nil, let vc = topController() else { reply(nil, "No se pudo abrir el selector"); return }
+        var cfg = PHPickerConfiguration(photoLibrary: PHPhotoLibrary.shared())
+        cfg.filter = .images
+        cfg.selectionLimit = 20
+        cfg.preferredAssetRepresentationMode = .current      // el original, sin convertir (así llega el DNG ProRAW)
+        let picker = PHPickerViewController(configuration: cfg)
+        picker.delegate = self
+        pendingPick = reply
+        vc.present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        let reply = pendingPick
+        pendingPick = nil
+        if results.isEmpty { reply?([], nil); return }
+
+        let box = PickBox(count: results.count)
+        let group = DispatchGroup()
+        let tmp = tmpRoot
+        for (i, r) in results.enumerated() {
+            let p = r.itemProvider
+            let types = p.registeredTypeIdentifiers
+            let chosen = types.first(where: { UTType($0)?.conforms(to: .rawImage) == true })
+                ?? types.first(where: { UTType($0)?.conforms(to: .image) == true })
+            guard let tid = chosen else { continue }
+            group.enter()
+            p.loadFileRepresentation(forTypeIdentifier: tid) { url, _ in
+                defer { group.leave() }
+                guard let url = url else { return }
+                let ext = url.pathExtension.isEmpty ? (UTType(tid)?.preferredFilenameExtension ?? "dat") : url.pathExtension
+                let id = UUID().uuidString + "." + ext
+                let dst = tmp.appendingPathComponent(id)
+                do {
+                    try FileManager.default.copyItem(at: url, to: dst)      // el archivo temporal del sistema desaparece al volver
+                    box.set(i, ["url": "app://local/_tmp/" + id, "name": url.lastPathComponent])
+                } catch {}
+            }
+        }
+        group.notify(queue: .main) {
+            reply?(box.list(), nil)
+        }
+    }
+
+    // MARK: alert / confirm / prompt de JavaScript (WKWebView no los muestra solo)
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+        (topController() ?? UIViewController()).present(a, animated: true)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in completionHandler(false) })
+        a.addAction(UIAlertAction(title: "Aceptar", style: .default) { _ in completionHandler(true) })
+        (topController() ?? UIViewController()).present(a, animated: true)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let a = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+        a.addTextField { $0.text = defaultText }
+        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in completionHandler(nil) })
+        a.addAction(UIAlertAction(title: "Aceptar", style: .default) { _ in completionHandler(a.textFields?.first?.text) })
+        (topController() ?? UIViewController()).present(a, animated: true)
+    }
+
+    // MARK: enlaces externos al navegador
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url, let s = url.scheme?.lowercased(),
+           (s == "http" || s == "https" || s == "mailto"), navigationAction.navigationType == .linkActivated {
+            UIApplication.shared.open(url)
+            decisionHandler(.cancel); return
+        }
+        decisionHandler(.allow)
+    }
+}
+
+/// Recoge los resultados del selector desde varios hilos.
+final class PickBox: @unchecked Sendable {
+    private var items: [[String: String]?]
+    private let lock = NSLock()
+    init(count: Int) { items = [[String: String]?](repeating: nil, count: count) }
+    func set(_ i: Int, _ v: [String: String]) { lock.lock(); items[i] = v; lock.unlock() }
+    func list() -> [[String: String]] { lock.lock(); defer { lock.unlock() }; return items.compactMap { $0 } }
+}
