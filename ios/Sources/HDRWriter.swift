@@ -90,10 +90,13 @@ enum HDRWriter {
         let hdrCI = CIImage(bitmapData: hdrData, bytesPerRow: w * 8, size: CGSize(width: w, height: h), format: .RGBAh, colorSpace: linCS)
         let sdrCI = CIImage(cgImage: sdr)
         let ctx = CIContext()
+        let heic: Data?
         do {
-            return try ctx.heifRepresentation(of: sdrCI, format: .RGBA8, colorSpace: srgb, options: [.hdrImage: hdrCI])
+            heic = try ctx.heifRepresentation(of: sdrCI, format: .RGBA8, colorSpace: srgb, options: [.hdrImage: hdrCI])
         } catch {
             throw HDRError.msg("Core Image no pudo escribir el HEIC con HDR (\(error.localizedDescription))")
         }
+        guard let result = heic else { throw HDRError.msg("Core Image no devolvió datos") }
+        return result
     }
 }
