@@ -1,0 +1,48 @@
+name: iOS (ipa sin firmar)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar el editor dentro de la app
+        run: python3 scripts/prepare_web.py ios/Web
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Generar el proyecto de Xcode
+        run: cd ios && xcodegen generate
+
+      - name: Compilar (sin firmar)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/EditorFotos.xcodeproj -scheme EditorFotos \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | tail -n 80
+
+      - name: Empaquetar .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/EditorFotos.app Payload/
+          zip -qr EditorFotos.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EditorFotos-ipa
+          path: EditorFotos.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registro-compilacion-ios
+          path: build.log
+          if-no-files-found: ignore
