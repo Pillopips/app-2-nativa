@@ -90,6 +90,7 @@ enum HDRWriter {
         let hdrCI = CIImage(bitmapData: hdrData, bytesPerRow: w * 8, size: CGSize(width: w, height: h), format: .RGBAh, colorSpace: linCS)
         let sdrCI = CIImage(cgImage: sdr)
         let ctx = CIContext()
+        guard #available(iOS 18.0, *) else { throw HDRError.msg("el HDR en HEIC necesita iOS 18 o superior") }
         let heic: Data?
         do {
             heic = try ctx.heifRepresentation(of: sdrCI, format: .RGBA8, colorSpace: srgb, options: [.hdrImage: hdrCI])
