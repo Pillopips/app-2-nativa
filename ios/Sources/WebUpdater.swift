@@ -2,6 +2,8 @@ import Foundation
 
 /// Mantiene el editor al día sin reinstalar la app: descarga la última versión desde GitHub y la guarda en el móvil.
 /// La app usa siempre la copia descargada si existe, y la que lleva dentro si no hay (primer uso, sin internet, versión rota).
+enum UpdateResult { case new, same, failed }
+
 final class WebUpdater {
     static let base = "https://raw.githubusercontent.com/Pillopips/app-2-nativa/main/web/"
     static let htmlName = "editor-fotos-hdr.html"
@@ -49,32 +51,33 @@ final class WebUpdater {
         return String(html[..<r.lowerBound]) + WebUpdater.tag + String(html[r.lowerBound...])
     }
 
-    /// Busca una versión nueva. `done(true)` si se descargó una distinta de la que se está usando.
-    func check(force: Bool = false, done: @escaping (Bool) -> Void) {
-        if !force && Date().timeIntervalSince(lastCheck) < 120 { done(false); return }
+    /// Busca una versión nueva. `.new` si se descargó una distinta de la que se está usando, `.same` si ya se tiene la última.
+    func check(force: Bool = false, done: @escaping (UpdateResult) -> Void) {
+        if !force && Date().timeIntervalSince(lastCheck) < 120 { done(.same); return }
         lastCheck = Date()
         var req = URLRequest(url: URL(string: WebUpdater.base + WebUpdater.htmlName)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 40)
         if hasCache, let et = d.string(forKey: "web.etag") { req.setValue(et, forHTTPHeaderField: "If-None-Match") }
         URLSession.shared.dataTask(with: req) { [self] data, resp, _ in
+            if let h304 = resp as? HTTPURLResponse, h304.statusCode == 304 { done(.same); return }
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200, let data = data, data.count > 100_000,
-                  let html = String(data: data, encoding: .utf8), html.contains("</body>"), html.contains("<title>") else { done(false); return }
+                  let html = String(data: data, encoding: .utf8), html.contains("</body>"), html.contains("<title>") else { done(.failed); return }
             let etag = http.value(forHTTPHeaderField: "ETag")
             var breq = URLRequest(url: URL(string: WebUpdater.base + WebUpdater.bridgeName)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 40)
             breq.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
             URLSession.shared.dataTask(with: breq) { [self] bdata, bresp, _ in
                 guard let bh = bresp as? HTTPURLResponse, bh.statusCode == 200, let bdata = bdata, bdata.count > 500,
-                      let bjs = String(data: bdata, encoding: .utf8), bjs.contains("messageHandlers") else { done(false); return }
+                      let bjs = String(data: bdata, encoding: .utf8), bjs.contains("messageHandlers") else { done(.failed); return }
                 let newHTML = Data(compose(html).utf8)
                 let sameHTML = current("index.html") == newHTML, sameJS = current("native-bridge.js") == bdata
                 if let et = etag { d.set(et, forKey: "web.etag") }
-                if sameHTML && sameJS { done(false); return }
+                if sameHTML && sameJS { done(.same); return }
                 do {
                     try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
                     try newHTML.write(to: cacheRoot.appendingPathComponent("index.html"), options: .atomic)
                     try bdata.write(to: cacheRoot.appendingPathComponent("native-bridge.js"), options: .atomic)
                     d.set(false, forKey: "web.ok"); d.set(0, forKey: "web.tries")
-                    done(true)
-                } catch { done(false) }
+                    done(.new)
+                } catch { done(.failed) }
             }.resume()
         }.resume()
     }

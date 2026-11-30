@@ -62,6 +62,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
                     reply(nil, "HDR: \(error.localizedDescription)")
                 }
             }
+        case "update":
+            // botones «Buscar actualización» / «Descargar de nuevo la app» del menú del editor
+            if (body["redo"] as? Bool) == true { updater.clearCache() }
+            updater.check(force: true) { r in
+                switch r {
+                case .new: reply(["status": "new"], nil)
+                case .same: reply(["status": "same"], nil)
+                case .failed: reply(["status": "failed"], nil)
+                }
+            }
         case "ready":
             updater.markReady()
             reply(["ok": true], nil)
@@ -91,8 +101,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
 
     /// Descarga la última versión del editor. Si no hay ninguna foto abierta, la aplica al momento; si no, avisa para no perder el trabajo.
     func checkForUpdate(force: Bool = false) {
-        updater.check(force: force) { [weak self] isNew in
-            guard isNew else { return }
+        updater.check(force: force) { [weak self] result in
+            guard result == .new else { return }
             DispatchQueue.main.async {
                 guard let self = self, let wv = self.webView else { return }
                 wv.evaluateJavaScript("(function(){try{return !!hasImage}catch(e){return false}})()") { r, _ in

@@ -44,6 +44,28 @@
     }
   };
 
+  /* iOS: los botones del menú «Buscar actualización» y «Descargar de nuevo la app» usan la descarga de la propia app */
+  if (ios) {
+    window.checkUpdate = async function (manual) {
+      if (!manual) return;                                   // la búsqueda automática ya la hace la app al abrirse
+      try {
+        say('Buscando…', { ms: 0 }); try { setUpd('Buscando…'); } catch (e) {}
+        var r = await ios.postMessage({ cmd: 'update' });
+        if (r && r.status === 'new') { try { setUpd('Hay una versión nueva. Actualizando…'); } catch (e) {} setTimeout(function () { location.reload(); }, 400); }
+        else if (r && r.status === 'same') { try { setUpd('Tienes la última versión (' + APP_VERSION + ').'); } catch (e) {} say('Tienes la última versión'); }
+        else { try { setUpd('No se pudo comprobar: GitHub no respondió o no hay conexión.'); } catch (e) {} say('No se pudo comprobar'); }
+      } catch (e) { var m = String(e && e.message || e); try { setUpd(/desconocida/i.test(m) ? 'Esta versión de la app es antigua para este botón: reinstálala una vez. El editor sí se actualiza solo al abrirla.' : 'No se pudo comprobar: ' + m); } catch (e2) {} say('No se pudo comprobar'); }
+    };
+    window.applyUpdate = async function () {
+      try {
+        try { setUpd('Descargando la versión nueva…'); } catch (e) {}
+        var r = await ios.postMessage({ cmd: 'update', redo: true });
+        if (r && r.status === 'failed') { try { setUpd('No se pudo descargar: sin conexión o GitHub no respondió.'); } catch (e) {} return; }
+        location.reload();
+      } catch (e) { var m = String(e && e.message || e); try { setUpd(/desconocida/i.test(m) ? 'Esta versión de la app es antigua para este botón: reinstálala una vez. El editor sí se actualiza solo al abrirla.' : 'No se pudo actualizar: ' + m); } catch (e2) {} say('No se pudo actualizar'); }
+    };
+  }
+
   /* iOS: mapa de realce HDR de un HEIC de iPhone (lo calcula Core Image con el mapa de Apple); null si no se puede */
   if (ios) {
     window.__nativeHdrMap = async function (file) {
