@@ -56,6 +56,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
                     reply(nil, "HDR: \(error.localizedDescription)")
                 }
             }
+        case "hdrMap":
+            guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else { reply(nil, "Datos no válidos"); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let r = try HDRMapReader.map(from: data)
+                    reply(["w": r.width, "h": r.height, "frac": r.frac, "mean": r.mean, "data": Data(r.bytes).base64EncodedString()], nil)
+                } catch {
+                    reply(nil, "HDR: \(error.localizedDescription)")
+                }
+            }
         case "pickPhotos":
             pickPhotos(reply: reply)
         case "cleanTmp":

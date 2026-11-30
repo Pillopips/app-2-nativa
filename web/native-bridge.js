@@ -44,6 +44,17 @@
     }
   };
 
+  /* iOS: mapa de realce HDR de un HEIC de iPhone (lo calcula Core Image con el mapa de Apple); null si no se puede */
+  if (ios) {
+    window.__nativeHdrMap = async function (file) {
+      var r = await ios.postMessage({ cmd: 'hdrMap', data: await blobB64(file) });
+      if (!r || !r.data) return null;
+      var bin = atob(r.data), u = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return { width: r.w, height: r.h, data: u, maxLog2: 2, frac: r.frac, meanEnc: Math.round((r.mean || 0) * 255) };
+    };
+  }
+
   /* iOS: elegir fotos (incluido el RAW original) directamente de la biblioteca de Fotos */
   async function pickFromPhotos() {
     try {
