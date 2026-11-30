@@ -81,4 +81,5 @@
       box.insertBefore(b2, box.querySelector('small'));
     }
   }
+  if (ios) { try { ios.postMessage({ cmd: 'ready' }); } catch (e) {} }   /* avisa de que esta versión arrancó bien */
 })();

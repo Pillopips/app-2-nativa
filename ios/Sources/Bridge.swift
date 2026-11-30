@@ -11,6 +11,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
     weak var webView: WKWebView?
     let tmpRoot: URL
     let scheme: AppSchemeHandler
+    let updater: WebUpdater
     private var pendingPick: ((Any?, String?) -> Void)?
 
     override init() {
@@ -18,7 +19,12 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         tmpRoot = tmp
         let web = Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true)
-        scheme = AppSchemeHandler(webRoot: web, tmpRoot: tmp)
+        let support = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? tmp
+        let cache = support.appendingPathComponent("web-cache", isDirectory: true)
+        let up = WebUpdater(cacheRoot: cache, bundledRoot: web)
+        up.prepareBoot()
+        updater = up
+        scheme = AppSchemeHandler(webRoot: web, tmpRoot: tmp, cacheRoot: cache)
         super.init()
     }
 
@@ -56,6 +62,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
                     reply(nil, "HDR: \(error.localizedDescription)")
                 }
             }
+        case "ready":
+            updater.markReady()
+            reply(["ok": true], nil)
         case "hdrMap":
             guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else { reply(nil, "Datos no válidos"); return }
             DispatchQueue.global(qos: .userInitiated).async {
@@ -75,6 +84,25 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
             reply(["ok": true], nil)
         default:
             reply(nil, "Orden desconocida: \(cmd)")
+        }
+    }
+
+    // MARK: actualizar el editor desde GitHub
+
+    /// Descarga la última versión del editor. Si no hay ninguna foto abierta, la aplica al momento; si no, avisa para no perder el trabajo.
+    func checkForUpdate(force: Bool = false) {
+        updater.check(force: force) { [weak self] isNew in
+            guard isNew else { return }
+            DispatchQueue.main.async {
+                guard let self = self, let wv = self.webView else { return }
+                wv.evaluateJavaScript("(function(){try{return !!hasImage}catch(e){return false}})()") { r, _ in
+                    if (r as? Bool) == true {
+                        wv.evaluateJavaScript("try{toast('Editor actualizado. Se aplicará al reabrir la app.')}catch(e){}", completionHandler: nil)
+                    } else {
+                        wv.load(URLRequest(url: URL(string: "app://local/index.html")!))
+                    }
+                }
+            }
         }
     }
 

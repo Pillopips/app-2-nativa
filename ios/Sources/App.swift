@@ -34,6 +34,10 @@ struct WebContainer: UIViewRepresentable {
         if #available(iOS 16.4, *) { wv.isInspectable = true }
         bridge.webView = wv
         wv.load(URLRequest(url: URL(string: "app://local/index.html")!))
+        bridge.checkForUpdate(force: true)
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak bridge] _ in
+            bridge?.checkForUpdate()
+        }
         return wv
     }
 

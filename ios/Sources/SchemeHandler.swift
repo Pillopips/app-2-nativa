@@ -7,10 +7,12 @@ import UniformTypeIdentifiers
 final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     let webRoot: URL
     let tmpRoot: URL
+    let cacheRoot: URL        // versión del editor descargada de GitHub (si existe, manda sobre la de dentro de la app)
 
-    init(webRoot: URL, tmpRoot: URL) {
+    init(webRoot: URL, tmpRoot: URL, cacheRoot: URL) {
         self.webRoot = webRoot.standardizedFileURL
         self.tmpRoot = tmpRoot.standardizedFileURL
+        self.cacheRoot = cacheRoot.standardizedFileURL
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -23,7 +25,12 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         let base: URL
         let rel: String
         if path.hasPrefix("/_tmp/") { base = tmpRoot; rel = String(path.dropFirst(6)) }
-        else { base = webRoot; rel = String(path.dropFirst(1)) }
+        else {
+            rel = String(path.dropFirst(1))
+            let cached = cacheRoot.appendingPathComponent(rel)
+            if (rel == "index.html" || rel == "native-bridge.js") && FileManager.default.fileExists(atPath: cached.path) { base = cacheRoot }
+            else { base = webRoot }
+        }
 
         let fileURL = base.appendingPathComponent(rel).standardizedFileURL
         guard fileURL.path.hasPrefix(base.path),
