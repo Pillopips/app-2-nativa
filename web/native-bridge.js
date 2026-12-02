@@ -103,5 +103,25 @@
       box.insertBefore(b2, box.querySelector('small'));
     }
   }
+  /* Red de seguridad: un <a download> con blob: haría que la ventana de la app navegara a la foto, sin botón de volver.
+     Se redirige a la descarga del editor (en la app guarda por el puente o enseña un visor con «Cerrar»). */
+  try {
+    var _aClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      var a = this;
+      if (a.hasAttribute('download') && /^blob:/.test(a.href) && typeof window.downloadBlob === 'function') {
+        var nm = a.getAttribute('download') || 'archivo';
+        fetch(a.href).then(function (r) { return r.blob(); }).then(function (b) { window.downloadBlob(b, nm); })
+          .catch(function (e) { say('No se pudo guardar: ' + (e && e.message || e)); });
+        return;
+      }
+      return _aClick.apply(this, arguments);
+    };
+  } catch (e) {}
+
+  /* El botón de la barra HDR guarda en Fotos / galería (en el navegador sigue siendo «Descargar») */
+  var dl = document.getElementById('hdrDl');
+  if (dl) { dl.textContent = ios ? 'Guardar en Fotos' : 'Guardar en galería'; dl.title = 'Guarda la foto en HDR'; }
+
   if (ios) { try { ios.postMessage({ cmd: 'ready' }); } catch (e) {} }   /* avisa de que esta versión arrancó bien */
 })();
