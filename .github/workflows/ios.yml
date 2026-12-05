@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -46,3 +48,12 @@ jobs:
           name: registro-compilacion-ios
           path: build.log
           if-no-files-found: ignore
+
+      - name: Publicar el .ipa en Releases (descarga directa)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ipa-latest -y --cleanup-tag || true
+          gh release create ipa-latest EditorFotos.ipa --prerelease \
+            -t "App de iPhone (última compilación)" \
+            -n "Compilado desde $(git rev-parse --short HEAD). Instálalo con Sideloadly."
