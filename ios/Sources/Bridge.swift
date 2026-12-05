@@ -45,7 +45,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
             let name = (body["name"] as? String) ?? "foto"
             let type = (body["type"] as? String) ?? "image/jpeg"
             saveToPhotos(data: data, uti: Bridge.uti(for: type), name: name) { err in
-                if let err = err { reply(nil, err) } else { reply(["msg": "Guardada en Fotos"], nil) }
+                if let err = err { reply(nil, err) } else { reply(["msg": "Guardada en Fotos (álbum Editor de fotos)"], nil) }
             }
         case "saveHdr":
             guard let sdrB64 = body["sdr"] as? String, let gmB64 = body["gm"] as? String,
@@ -56,7 +56,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
                 do {
                     let heic = try HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax)
                     self.saveToPhotos(data: heic, uti: UTType.heic.identifier, name: name) { err in
-                        if let err = err { reply(nil, err) } else { reply(["msg": "HDR guardado en Fotos"], nil) }
+                        if let err = err { reply(nil, err) } else { reply(["msg": "HDR guardado en Fotos (álbum Editor de fotos)"], nil) }
                     }
                 } catch {
                     reply(nil, "HDR: \(error.localizedDescription)")
@@ -126,20 +126,51 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
         }
     }
 
+    static let albumName = "Editor de fotos"
+    private let saveQ = DispatchQueue(label: "editor.guardar")      // un guardado cada vez: así el álbum no se crea dos veces
+
+    /// Guarda en Fotos y lo mete en el álbum «Editor de fotos» (se crea la primera vez).
+    /// Para encontrar el álbum hace falta permiso de lectura; si solo hay permiso de añadir, se guarda igualmente, sin álbum.
     func saveToPhotos(data: Data, uti: String, name: String, completion: @escaping (String?) -> Void) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else {
-                completion("Sin permiso para guardar en Fotos (Ajustes → Editor de fotos → Fotos)"); return
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+            if status == .authorized || status == .limited {
+                self.saveQ.async { self.doSave(data: data, uti: uti, name: name, withAlbum: true, completion: completion) }
+                return
             }
-            PHPhotoLibrary.shared().performChanges({
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { st2 in
+                guard st2 == .authorized || st2 == .limited else {
+                    completion("Sin permiso para guardar en Fotos (Ajustes → Editor de fotos → Fotos)"); return
+                }
+                self.saveQ.async { self.doSave(data: data, uti: uti, name: name, withAlbum: false, completion: completion) }
+            }
+        }
+    }
+
+    private func doSave(data: Data, uti: String, name: String, withAlbum: Bool, completion: @escaping (String?) -> Void) {
+        var album: PHAssetCollection? = nil
+        if withAlbum {
+            let o = PHFetchOptions()
+            o.predicate = NSPredicate(format: "title = %@", Bridge.albumName)
+            album = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: o).firstObject
+        }
+        do {
+            try PHPhotoLibrary.shared().performChangesAndWait {
                 let req = PHAssetCreationRequest.forAsset()
                 let opt = PHAssetResourceCreationOptions()
                 opt.uniformTypeIdentifier = uti
                 opt.originalFilename = name
                 req.addResource(with: .photo, data: data, options: opt)
-            }, completionHandler: { ok, err in
-                completion(ok ? nil : (err?.localizedDescription ?? "No se pudo guardar"))
-            })
+                guard withAlbum, let ph = req.placeholderForCreatedAsset else { return }
+                let list = [ph] as NSArray
+                if let album = album {
+                    PHAssetCollectionChangeRequest(for: album)?.addAssets(list)
+                } else {
+                    PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: Bridge.albumName).addAssets(list)
+                }
+            }
+            completion(nil)
+        } catch {
+            completion(error.localizedDescription)
         }
     }
 
