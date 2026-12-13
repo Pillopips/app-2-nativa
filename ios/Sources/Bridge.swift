@@ -47,14 +47,17 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
             saveToPhotos(data: data, uti: Bridge.uti(for: type), name: name) { err in
                 if let err = err { reply(nil, err) } else { reply(["msg": "Guardada en Fotos (álbum Editor de fotos)"], nil) }
             }
+        case "caps":
+            reply(["gmin": true], nil)
         case "saveHdr":
             guard let sdrB64 = body["sdr"] as? String, let gmB64 = body["gm"] as? String,
                   let sdr = Data(base64Encoded: sdrB64), let gm = Data(base64Encoded: gmB64),
                   let gmax = (body["gmax"] as? NSNumber)?.doubleValue else { reply(nil, "Datos no válidos"); return }
+            let gmin = (body["gmin"] as? NSNumber)?.doubleValue ?? 0
             let name = ((body["name"] as? String) ?? "foto-HDR.jpg").replacingOccurrences(of: ".jpg", with: ".heic")
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    let heic = try HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax)
+                    let heic = try HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax, gmin: gmin)
                     self.saveToPhotos(data: heic, uti: UTType.heic.identifier, name: name) { err in
                         if let err = err { reply(nil, err) } else { reply(["msg": "HDR guardado en Fotos (álbum Editor de fotos)"], nil) }
                     }

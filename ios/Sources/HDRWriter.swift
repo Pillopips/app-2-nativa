@@ -10,14 +10,15 @@ enum HDRError: LocalizedError {
 
 /// Construye un HEIC con mapa de ganancia (HDR) a partir de lo que calcula el editor:
 ///   - sdrJPEG: la foto editada en SDR (sRGB)
-///   - gainMapJPEG: mapa de realce (gris; 0..255 = 0..gmax pasos de luz), a menor resolución
+///   - gainMapJPEG: mapa de realce (gris; 0..255 = gmin..gmax pasos de luz), a menor resolución
 ///   - gmax: pasos de luz que representa el valor 255
+///   - gmin: pasos de luz que representa el valor 0 (0 salvo con «Cuerpo HDR», que baja los medios)
 /// Se reconstruye la versión HDR (lineal, mayor que 1 en las luces) y se la pasa a Core Image,
 /// que escribe el HEIC con el mapa de ganancia en el formato que entiende la app Fotos.
 enum HDRWriter {
     static let offset: Float = 1.0 / 64.0      // el mismo que declara el editor en el JPEG (OffsetSDR/OffsetHDR)
 
-    static func makeHEIC(sdrJPEG: Data, gainMapJPEG: Data, gmax: Double) throws -> Data {
+    static func makeHEIC(sdrJPEG: Data, gainMapJPEG: Data, gmax: Double, gmin: Double = 0) throws -> Data {
         guard let s1 = CGImageSourceCreateWithData(sdrJPEG as CFData, nil),
               let sdr = CGImageSourceCreateImageAtIndex(s1, 0, nil),
               let s2 = CGImageSourceCreateWithData(gainMapJPEG as CFData, nil),
@@ -55,8 +56,9 @@ enum HDRWriter {
             let i0 = Int(fx); xi0[x] = i0; xi1[x] = min(gw - 1, i0 + 1); xf[x] = fx - Float(i0)
         }
         let xi0c = xi0, xi1c = xi1, xfc = xf          // copias fijas para el cálculo en paralelo
-        let k = Float(gmax) / 255
-        let o = offset
+        let k = Float(gmax - gmin) / 255       // 0..255 = gmin..gmax pasos de luz (gmin ≤ 0 con «Cuerpo HDR»)
+        let kmin = Float(gmin)
+        let o: Float = gmin < 0 ? 1e-5 : offset
         var out = [Float16](repeating: 0, count: w * h * 4)
         px.withUnsafeBufferPointer { pxp in
             gm.withUnsafeBufferPointer { gmp in
@@ -71,7 +73,7 @@ enum HDRWriter {
                                 let a = Float(gmb[(y0 * gw + xi0c[x]) * 4]), b = Float(gmb[(y0 * gw + xi1c[x]) * 4])
                                 let c = Float(gmb[(y1 * gw + xi0c[x]) * 4]), d = Float(gmb[(y1 * gw + xi1c[x]) * 4])
                                 let g = (a + (b - a) * xfc[x]) * (1 - wy) + (c + (d - c) * xfc[x]) * wy      // 0..255
-                                let f = exp2f(k * g)
+                                let f = exp2f(kmin + k * g)
                                 let p = (y * w + x) * 4
                                 ob[p]     = Float16((lb[Int(pxb[p])]     + o) * f - o)
                                 ob[p + 1] = Float16((lb[Int(pxb[p + 1])] + o) * f - o)

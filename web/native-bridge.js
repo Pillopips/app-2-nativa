@@ -27,12 +27,21 @@
     catch (e) { say('No se pudo guardar: ' + (e && e.message || e)); }
   };
 
+  /* iOS: ¿la app sabe escribir ganancias negativas en el HEIC (Cuerpo HDR)? Las versiones antiguas contestan «Orden desconocida». */
+  if (ios) {
+    var negOK = null;
+    window.__nativeNegOK = async function () {
+      if (negOK === null) { try { var r = await ios.postMessage({ cmd: 'caps' }); negOK = !!(r && r.gmin); } catch (e) { negOK = false; } }
+      return negOK;
+    };
+  }
+
   /* Exportar en HDR */
-  window.__nativeHdr = async function (sdr, gm, gmax, assembled, name) {
+  window.__nativeHdr = async function (sdr, gm, gmax, assembled, name, gmin) {
     try {
       say('Guardando HDR…', { ms: 0 });
       if (ios) {
-        var r = await ios.postMessage({ cmd: 'saveHdr', name: name, sdr: b64(sdr), gm: b64(gm), gmax: gmax });
+        var r = await ios.postMessage({ cmd: 'saveHdr', name: name, sdr: b64(sdr), gm: b64(gm), gmax: gmax, gmin: gmin || 0 });
         say((r && r.msg) || 'HDR guardado en Fotos');
       } else {
         var rr = and.save(b64(new Uint8Array(await assembled.arrayBuffer())), name, 'image/jpeg');
