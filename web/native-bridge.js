@@ -43,6 +43,11 @@
       if (ios) {
         var r = await ios.postMessage({ cmd: 'saveHdr', name: name, sdr: b64(sdr), gm: b64(gm), gmax: gmax, gmin: gmin || 0 });
         say((r && r.msg) || 'HDR guardado en Fotos');
+        /* Prueba hdr43: además del HEIC que escribe Core Image, se guarda el JPEG HDR (Ultra HDR) tal cual lo arma el editor, para ver cuál de los dos enseña HDR en Fotos. */
+        try {
+          await ios.postMessage({ cmd: 'savePhoto', name: name.replace(/\.jpg$/i, '') + '-UltraHDR.jpg', type: 'image/jpeg', data: b64(new Uint8Array(await assembled.arrayBuffer())) });
+          say('Guardados 2 archivos HDR en Fotos: «-HDR» (HEIC) y «-UltraHDR» (JPEG)');
+        } catch (e2) { console.warn('JPEG HDR', e2); }
       } else {
         var rr = and.save(b64(new Uint8Array(await assembled.arrayBuffer())), name, 'image/jpeg');
         if (rr !== 'ok') throw new Error(rr);
