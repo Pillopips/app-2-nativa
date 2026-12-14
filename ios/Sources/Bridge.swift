@@ -57,9 +57,14 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
             let name = ((body["name"] as? String) ?? "foto-HDR.jpg").replacingOccurrences(of: ".jpg", with: ".heic")
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    let heic = try HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax, gmin: gmin)
+                    let heic = try HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax, gmin: gmin, displayP3: true)
+                    let heicS = try? HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax, gmin: gmin, displayP3: false)      // prueba hdr45: también la versión sRGB de siempre
                     self.saveToPhotos(data: heic, uti: UTType.heic.identifier, name: name) { err in
-                        if let err = err { reply(nil, err) } else { reply(["msg": "HDR guardado en Fotos (álbum Editor de fotos)"], nil) }
+                        if let err = err { reply(nil, err); return }
+                        guard let hs = heicS else { reply(["msg": "HDR guardado en Fotos (álbum Editor de fotos)"], nil); return }
+                        self.saveToPhotos(data: hs, uti: UTType.heic.identifier, name: name.replacingOccurrences(of: ".heic", with: "-sRGB.heic")) { _ in
+                            reply(["msg": "HDR guardado en Fotos: «-HDR» (Display P3) y «-HDR-sRGB»"], nil)
+                        }
                     }
                 } catch {
                     reply(nil, "HDR: \(error.localizedDescription)")

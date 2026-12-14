@@ -18,7 +18,7 @@ enum HDRError: LocalizedError {
 enum HDRWriter {
     static let offset: Float = 1.0 / 64.0      // el mismo que declara el editor en el JPEG (OffsetSDR/OffsetHDR)
 
-    static func makeHEIC(sdrJPEG: Data, gainMapJPEG: Data, gmax: Double, gmin: Double = 0) throws -> Data {
+    static func makeHEIC(sdrJPEG: Data, gainMapJPEG: Data, gmax: Double, gmin: Double = 0, displayP3: Bool = false) throws -> Data {
         guard let s1 = CGImageSourceCreateWithData(sdrJPEG as CFData, nil),
               let sdr = CGImageSourceCreateImageAtIndex(s1, 0, nil),
               let s2 = CGImageSourceCreateWithData(gainMapJPEG as CFData, nil),
@@ -95,7 +95,9 @@ enum HDRWriter {
         guard #available(iOS 18.0, *) else { throw HDRError.msg("el HDR en HEIC necesita iOS 18 o superior") }
         let heic: Data?
         do {
-            heic = try ctx.heifRepresentation(of: sdrCI, format: .RGBA8, colorSpace: srgb, options: [.hdrImage: hdrCI])
+            // hdr45: el HEIC de VSCO va en Display P3 (perfil ICC); el nuestro iba en sRGB y Fotos no aplicaba su mapa de ganancia
+            let outCS = (displayP3 ? CGColorSpace(name: CGColorSpace.displayP3) : nil) ?? srgb
+            heic = try ctx.heifRepresentation(of: sdrCI, format: .RGBA8, colorSpace: outCS, options: [.hdrImage: hdrCI])
         } catch {
             throw HDRError.msg("Core Image no pudo escribir el HEIC con HDR (\(error.localizedDescription))")
         }
