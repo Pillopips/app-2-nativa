@@ -58,7 +58,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     let heic = try HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax, gmin: gmin, displayP3: true)
-                    let heicS = try? HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax, gmin: gmin, displayP3: false)      // prueba hdr45: también la versión sRGB de siempre
+                    let single = (body["single"] as? Bool) ?? false      // hdr49: un solo archivo HDR (HEIC en Display P3, como VSCO)
+                    var heicS: Data? = nil
+                    if !single { heicS = try? HDRWriter.makeHEIC(sdrJPEG: sdr, gainMapJPEG: gm, gmax: gmax, gmin: gmin, displayP3: false) }
                     self.saveToPhotos(data: heic, uti: UTType.heic.identifier, name: name) { err in
                         if let err = err { reply(nil, err); return }
                         guard let hs = heicS else { reply(["msg": "HDR guardado en Fotos (álbum Editor de fotos)"], nil); return }
