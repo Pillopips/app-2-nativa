@@ -48,8 +48,10 @@ final class ImageEngine {
         var fmt = CIFormat.RGBA8
         if #available(iOS 17.0, *) { fmt = .RGB10 }   // 10 bits por canal cuando el sistema lo permite
         do {
-            return try context.heifRepresentation(of: image, format: fmt, colorSpace: displayP3, options: [:])
+            if let d = try context.heifRepresentation(of: image, format: fmt, colorSpace: displayP3, options: [:]) { return d }
+            throw EngineError.msg("Core Image no devolvió datos")
         } catch {
+            if error is EngineError { throw error }
             throw EngineError.msg("Core Image no pudo crear el HEIC (\(error.localizedDescription))")
         }
     }
