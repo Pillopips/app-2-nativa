@@ -45,10 +45,13 @@ final class ImageEngine {
 
     /// Exporta a resolución completa en HEIC (Display P3).
     func exportHEIC(_ image: CIImage) throws -> Data {
-        guard let data = try? context.heifRepresentation(of: image, format: .RGB10, colorSpace: displayP3, options: [:]) else {
-            throw EngineError.msg("Core Image no pudo crear el HEIC")
+        var fmt = CIFormat.RGBA8
+        if #available(iOS 17.0, *) { fmt = .RGB10 }   // 10 bits por canal cuando el sistema lo permite
+        do {
+            return try context.heifRepresentation(of: image, format: fmt, colorSpace: displayP3, options: [:])
+        } catch {
+            throw EngineError.msg("Core Image no pudo crear el HEIC (\(error.localizedDescription))")
         }
-        return data
     }
 }
 
