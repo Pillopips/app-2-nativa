@@ -41,7 +41,7 @@ struct Focus {
 /// Raíz: galería o editor.
 struct ContentView: View {
     @StateObject private var model = EditorModel()
-    @StateObject private var updates = UpdateChecker()
+    @ObservedObject private var updates = UpdateChecker.shared
     @Environment(\.openURL) private var openURL
 
     var body: some View {

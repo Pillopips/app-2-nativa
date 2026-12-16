@@ -3,7 +3,9 @@ import Foundation
 /// Mira si hay una versión más nueva publicada (source.json del último release) para avisar dentro de la app.
 @MainActor
 final class UpdateChecker: ObservableObject {
+    static let shared = UpdateChecker()
     @Published var newVersion: String?
+    @Published var checkedOK = false        // la última comprobación llegó a GitHub
     @Published var downloadURL: URL?
 
     static let sourceURL = URL(string: "https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/source.json")!
@@ -15,7 +17,8 @@ final class UpdateChecker: ObservableObject {
         guard let (data, _) = try? await URLSession.shared.data(for: req),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let app = (json["apps"] as? [[String: Any]])?.first,
-              let ver = app["version"] as? String else { return }
+              let ver = app["version"] as? String else { checkedOK = false; return }
+        checkedOK = true
         if Self.isNewer(ver, than: AppInfo.version) {
             newVersion = ver
             if let u = app["downloadURL"] as? String { downloadURL = URL(string: u) }

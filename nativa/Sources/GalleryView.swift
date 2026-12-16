@@ -41,6 +41,7 @@ struct GalleryView: View {
                     Menu {
                         Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
                         Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
+                        Button { checkUpdates() } label: { Label("Buscar actualizaciones", systemImage: "arrow.down.circle") }
                         Text("Editor 2 · v\(AppInfo.version)")
                     } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 44, height: 44) }
                     Spacer()
@@ -190,6 +191,17 @@ struct GalleryView: View {
 
     private func barButton(_ t: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { barLabel(t, icon) }
+    }
+
+    private func checkUpdates() {
+        model.info = "Buscando actualizaciones…"
+        Task {
+            let u = UpdateChecker.shared
+            await u.check()
+            if let v = u.newVersion { model.info = "Hay una versión nueva: v\(v) (botón Descargar arriba)" }
+            else if u.checkedOK { model.info = "Tienes la última versión (v\(AppInfo.version))" }
+            else { model.info = "No se pudo comprobar (¿sin conexión?)" }
+        }
     }
 
     private func makeBackup() {
