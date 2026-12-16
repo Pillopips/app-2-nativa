@@ -13,7 +13,12 @@ struct MetalCanvas: UIViewRepresentable {
         let v = MTKView(frame: .zero, device: ImageEngine.shared.device)
         v.delegate = context.coordinator
         v.framebufferOnly = false
-        v.colorPixelFormat = .bgra8Unorm
+        // Siempre en coma flotante con EDR: lo SDR se ve igual y lo HDR puede pasar del blanco de la pantalla (luces de verdad)
+        v.colorPixelFormat = .rgba16Float
+        if let layer = v.layer as? CAMetalLayer {
+            layer.wantsExtendedDynamicRangeContent = true
+            layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
+        }
         v.isPaused = true
         v.enableSetNeedsDisplay = true
         v.backgroundColor = UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
@@ -46,7 +51,7 @@ struct MetalCanvas: UIViewRepresentable {
                 out = fit.composited(over: out)
             }
             let dest = CIRenderDestination(mtlTexture: drawable.texture, commandBuffer: cb)
-            dest.colorSpace = engine.displayP3
+            dest.colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
             dest.isFlipped = true
             _ = try? engine.context.startTask(toRender: out, to: dest)
             cb.present(drawable)

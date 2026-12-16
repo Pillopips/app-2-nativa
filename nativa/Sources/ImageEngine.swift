@@ -136,11 +136,13 @@ final class ImageEngine {
 
     /// Ejecuta el revelado. Con `hdr` escribe `base` y `hdrOut`; si no, `out`.
     func run(src: GPUImage, blur: MTLTexture, lut: MTLTexture?, edit: Edit, stats: ImageStats,
-             out: GPUImage?, base: GPUImage?, hdrOut: GPUImage?, hdr: Bool, grain: GrainParams?, fullLong: Float, place: Placement) throws {
+             out: GPUImage?, base: GPUImage?, hdrOut: GPUImage?, hdr: Bool, grain: GrainParams?, fullLong: Float, place: Placement,
+             cap: (Float, Float, Float) = (0, 1, 1)) throws {
         guard let pipe = pipeline, let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder(),
               let d2 = dummy2D, let d3 = dummy3D else { throw EngineError.msg(initError ?? "Motor no disponible") }
         var x = Extra()
         x.lutAmt = lut != nil ? edit.strength : 0
+        x.capOn = cap.0; x.capY = cap.1; x.capZ = cap.2
         x.imgMean = stats.mean; x.imgBlack = stats.black; x.imgWhite = stats.white; x.imgChroma = stats.chroma
         x.hslAny = edit.hslAny ? 1 : 0
         x.hdr = hdr ? 1 : 0
@@ -263,39 +265,59 @@ final class DevelopSession {
         return (p.w, p.h)
     }
 
-    private func previewOut(_ w: Int, _ h: Int) -> GPUImage? {
+    /// Pool de salidas de la vista previa (6 = 3 pares base/HDR), se rehace si cambia el tamaño.
+    private func previewOuts(_ w: Int, _ h: Int) -> (GPUImage, GPUImage)? {
         let key = "\(w)x\(h)"
         if key != outKey {
             outs = []
-            for _ in 0..<3 { if let o = engine.makeImage(w, h) { outs.append(o) } }
+            for _ in 0..<6 { if let o = engine.makeImage(w, h) { outs.append(o) } }
             outKey = key
         }
-        guard !outs.isEmpty else { return nil }
-        let o = outs[outIdx % outs.count]
+        guard outs.count == 6 else { return nil }
+        let k = outIdx % 3
         outIdx += 1
-        return o
+        return (outs[k * 2], outs[k * 2 + 1])
     }
 
-    /// Vista previa rápida (sobre la copia reducida). `showAll` = encuadre completo sin recortar (modo Recortar).
-    func preview(_ edit: Edit, showAll: Bool = false) throws -> CIImage {
+    /// Vista previa rápida (sobre la copia reducida). `showAll` = encuadre completo (Recortar); `hdr` = imagen HDR (lineal extendida).
+    func preview(_ edit0: Edit, showAll: Bool = false, hdr: Bool = false, props: [String: Any] = [:]) throws -> CIImage {
+        let ef = LookLibrary.effective(edit0)
+        let edit = ef.edit
         let sc = Float(proxyIn.width) / Float(width)
         let pl = placement(edit, scale: sc, showAll: showAll)
-        guard let o = previewOut(pl.w, pl.h) else { throw EngineError.msg("Sin memoria para la vista previa") }
+        guard let (o1, o2) = previewOuts(pl.w, pl.h) else { throw EngineError.msg("Sin memoria para la vista previa") }
         let zs = Double(max(proxyIn.width, proxyIn.height)) / Double(max(width, height))
-        try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o, base: nil, hdrOut: nil, hdr: false,
-                       grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl)
-        return CIImage(cvPixelBuffer: o.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+        if hdr {
+            try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: o1, hdrOut: o2, hdr: true,
+                           grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap)
+            return CIImage(cvPixelBuffer: o2.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
+        }
+        try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o1, base: nil, hdrOut: nil, hdr: false,
+                       grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap)
+        return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+    }
+
+    /// Miniatura JPEG (lado largo 480) para la galería.
+    func thumbnail(_ edit: Edit) -> Data? {
+        guard let img = try? preview(edit) else { return nil }
+        let e = img.extent
+        let k = 480 / max(e.width, e.height)
+        let small = img.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        return engine.context.jpegRepresentation(of: small, colorSpace: engine.srgb, options: [q: 0.8])
     }
 
     /// Exportación SDR a resolución completa (JPEG Display P3).
-    func exportSDR(_ edit: Edit) throws -> Data {
+    func exportSDR(_ edit0: Edit, props: [String: Any] = [:]) throws -> Data {
+        let ef = LookLibrary.effective(edit0)
+        let edit = ef.edit
         let pl = placement(edit, scale: 1, showAll: false)
         guard let out = engine.makeImage(pl.w, pl.h) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
         do {
             guard let full = engine.makeImage(width, height) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
             engine.render(source, into: full)
             try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
-                           grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl)
+                           grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap)
         }
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
@@ -306,7 +328,9 @@ final class DevelopSession {
     }
 
     /// Exportación HDR: base SDR con la curva de VSCO + versión HDR; Core Image deriva el mapa de ganancia (HEIC Display P3).
-    func exportHDR(_ edit: Edit) throws -> Data {
+    func exportHDR(_ edit0: Edit, props: [String: Any] = [:]) throws -> Data {
+        let ef = LookLibrary.effective(edit0)
+        let edit = ef.edit
         guard #available(iOS 18.0, *) else { throw EngineError.msg("El HDR en HEIC necesita iOS 18 o superior") }
         let pl = placement(edit, scale: 1, showAll: false)
         guard let base = engine.makeImage(pl.w, pl.h), let hdr = engine.makeImage(pl.w, pl.h) else {
@@ -318,7 +342,7 @@ final class DevelopSession {
             }
             engine.render(source, into: src)
             try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
-                           grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl)
+                           grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap)
         }
         let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         let hdrCI = CIImage(cvPixelBuffer: hdr.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])

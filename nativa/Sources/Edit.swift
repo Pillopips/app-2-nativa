@@ -24,6 +24,11 @@ enum ParamTable {
               let d = try? JSONDecoder().decode([ParamDef].self, from: data) else { return [] }
         return d
     }()
+    static let index: [String: Int] = {
+        var d: [String: Int] = [:]
+        for (i, p) in defs.enumerated() { d[p.id] = i }
+        return d
+    }()
     static let defaults: [Float] = defs.count == P.count ? defs.map { $0.def } : [Float](repeating: 0, count: P.count)
     static func group(_ name: String) -> [ParamItem] {
         guard defs.count == P.count else { return [] }

@@ -40,21 +40,14 @@ enum PanelTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// Raíz: galería o editor.
 struct ContentView: View {
     @StateObject private var model = EditorModel()
     @StateObject private var updates = UpdateChecker()
     @Environment(\.openURL) private var openURL
-    @State private var pick: PhotosPickerItem?
-    @State private var tab: PanelTab = .filters
-    @State private var adjustGroup = "Luz"
-    @State private var effectsGroup = "Efectos"
-    @State private var curveCh = 0
-
-    private var curvesOpen: Bool { tab == .adjust && adjustGroup == "Curvas" }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             if let v = updates.newVersion {
                 HStack {
                     Text("Hay una versión nueva: v\(v)").font(.caption.weight(.light))
@@ -65,6 +58,30 @@ struct ContentView: View {
                 .padding(.horizontal, 16).padding(.vertical, 6)
                 .background(Color.yellow.opacity(0.16))
             }
+            if model.openItem != nil {
+                EditorScreen(model: model)
+            } else {
+                GalleryView(model: model)
+            }
+        }
+        .background(Color.bg.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .task { await updates.check() }
+    }
+}
+
+struct EditorScreen: View {
+    @ObservedObject var model: EditorModel
+    @State private var tab: PanelTab = .filters
+    @State private var adjustGroup = "Luz"
+    @State private var effectsGroup = "Efectos"
+    @State private var curveCh = 0
+
+    private var curvesOpen: Bool { tab == .adjust && adjustGroup == "Curvas" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
             ZStack {
                 MetalCanvas(image: model.preview, tick: model.previewTick)
                 if model.hasPhoto && tab == .crop && !model.comparing {
@@ -72,15 +89,6 @@ struct ContentView: View {
                 }
                 if model.hasPhoto && curvesOpen {
                     CurvesOverlay(model: model, ch: curveCh)
-                }
-                if !model.hasPhoto {
-                    PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                        VStack(spacing: 10) {
-                            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40, weight: .ultraLight))
-                            Text("Abrir una foto").font(.subheadline.weight(.light))
-                        }
-                        .foregroundStyle(Color.soft)
-                    }
                 }
                 if model.busy { ProgressView().tint(.white) }
             }
@@ -92,19 +100,11 @@ struct ContentView: View {
                     .lineLimit(1)
                     .padding(.vertical, 3)
             }
-            if model.hasPhoto {
-                panel
-                    .frame(height: 132)
-                bottomBar
-            }
+            panel
+                .frame(height: 132)
+            bottomBar
         }
         .background(Color.bg.ignoresSafeArea())
-        .preferredColorScheme(.dark)
-        .task { await updates.check() }
-        .onChange(of: pick) { item in
-            guard let item else { return }
-            Task { await model.load(item) }
-        }
         .onChange(of: tab) { t in model.cropMode = (t == .crop) }
     }
 
@@ -112,31 +112,35 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 18) {
-            PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                Image(systemName: "photo.badge.plus")
+            Button { model.close() } label: { Image(systemName: "chevron.left") }
+            Button { model.hdrView.toggle() } label: {
+                Text("HDR")
+                    .font(.system(size: 11, weight: model.hdrView ? .semibold : .light))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .overlay(Capsule().stroke(model.hdrView ? Color.white : Color.dim, lineWidth: 1))
+                    .foregroundStyle(model.hdrView ? Color.white : Color.dim)
             }
-            Text("v\(AppInfo.version)").font(.system(size: 11, weight: .light)).foregroundStyle(Color.dim)
             Spacer()
-            if model.hasPhoto {
-                Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(!model.canUndo)
-                    .opacity(model.canUndo ? 1 : 0.3)
-                Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                    .disabled(!model.canRedo)
-                    .opacity(model.canRedo ? 1 : 0.3)
-                Image(systemName: model.comparing ? "eye.fill" : "eye")
-                    .onLongPressGesture(minimumDuration: 0, maximumDistance: 200, pressing: { model.comparing = $0 }, perform: {})
-                Menu {
-                    Button("Guardar SDR (JPEG)") { Task { await model.export(hdr: false) } }
-                    Button("Guardar HDR (HEIC)") { Task { await model.export(hdr: true) } }
-                } label: {
-                    Text("Exportar").font(.subheadline.weight(.regular))
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(Color.white, in: Capsule())
-                        .foregroundStyle(Color.black)
-                }
-                .disabled(model.busy)
+            Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .disabled(!model.canUndo)
+                .opacity(model.canUndo ? 1 : 0.3)
+            Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                .disabled(!model.canRedo)
+                .opacity(model.canRedo ? 1 : 0.3)
+            Image(systemName: model.comparing ? "eye.fill" : "eye")
+                .onLongPressGesture(minimumDuration: 0, maximumDistance: 200, pressing: { model.comparing = $0 }, perform: {})
+            Menu {
+                Button("Guardar SDR (JPEG)") { Task { await model.export(hdr: false) } }
+                Button("Guardar HDR (HEIC)") { Task { await model.export(hdr: true) } }
+            } label: {
+                Text("Exportar").font(.subheadline.weight(.regular))
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .background(Color.white, in: Capsule())
+                    .foregroundStyle(Color.black)
+            } primaryAction: {
+                Task { await model.export(hdr: model.hdrView) }
             }
+            .disabled(model.busy)
         }
         .font(.system(size: 19, weight: .light))
         .foregroundStyle(.white)
@@ -308,15 +312,22 @@ struct FocusSlider: View {
 
 struct FiltersPanel: View {
     @ObservedObject var model: EditorModel
+    @ObservedObject var own = OwnLookStore.shared
     @State private var col = "Instant"
     @State private var showStrength = false
+    @State private var askName = false
+    @State private var newName = ""
     private let lib = FilterLibrary.shared
 
+    private var collections: [String] {
+        ["Mis looks"] + LookLibrary.collections.map { $0.title } + lib.collections
+    }
+
     var body: some View {
-        if showStrength, model.edit.filterId != nil {
+        if showStrength, let fid = model.edit.filterId {
             VStack(spacing: 10) {
                 HStack {
-                    Text(lib.filters.first { $0.id == model.edit.filterId }?.name ?? "").font(.system(size: 13, weight: .light))
+                    Text(LookLibrary.displayName(fid)).font(.system(size: 13, weight: .light))
                     Spacer()
                     Text(String(format: "%.0f", model.edit.strength * 100)).font(.system(size: 13, weight: .light)).monospacedDigit()
                 }
@@ -333,26 +344,57 @@ struct FiltersPanel: View {
             .padding(.horizontal, 22).padding(.top, 8)
         } else {
             VStack(spacing: 4) {
-                ChipRow(items: lib.collections, selected: $col)
+                ChipRow(items: collections, selected: $col)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        tile(name: "Ninguno", colors: ["#2a2a2e", "#55555c"], selected: model.edit.filterId == nil) {
-                            model.edit.filterId = nil; model.commit()
-                        }
-                        ForEach(lib.filters.filter { $0.col == col }) { f in
-                            tile(name: f.name, colors: f.c, selected: model.edit.filterId == f.id) {
-                                if model.edit.filterId == f.id { showStrength = true }
-                                else { model.edit.filterId = f.id; model.edit.strength = 1; model.commit() }
+                        if col == "Mis looks" {
+                            tile(name: "Guardar", colors: ["#1c1c20", "#1c1c20"], selected: false, icon: "plus") {
+                                newName = ""; askName = true
+                            }
+                            ForEach(own.looks) { l in
+                                tile(name: l.name, colors: ["#3a3a40", "#8a8a90"], selected: false) { model.applyOwnLook(l) }
+                                    .contextMenu {
+                                        Button(role: .destructive) { own.remove(l.id) } label: { Label("Eliminar look", systemImage: "trash") }
+                                    }
+                            }
+                        } else {
+                            tile(name: "Ninguno", colors: ["#2a2a2e", "#55555c"], selected: model.edit.filterId == nil) {
+                                model.edit.filterId = nil; model.commit()
+                            }
+                            ForEach(items, id: \.id) { f in
+                                tile(name: f.name, colors: f.colors, selected: model.edit.filterId == f.id) {
+                                    if model.edit.filterId == f.id { showStrength = true }
+                                    else { model.edit.filterId = f.id; model.edit.strength = 1; model.commit() }
+                                }
                             }
                         }
                     }
                     .padding(.horizontal, 14)
                 }
             }
+            .alert("Guardar look", isPresented: $askName) {
+                TextField("Nombre", text: $newName)
+                Button("Guardar") {
+                    let n = newName.trimmingCharacters(in: .whitespaces)
+                    own.add(name: n.isEmpty ? "Look \(own.looks.count + 1)" : n, edit: model.edit)
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Guarda todos los ajustes actuales; al aplicarlo se cargan en los deslizadores.")
+            }
         }
     }
 
-    private func tile(name: String, colors: [String], selected: Bool, action: @escaping () -> Void) -> some View {
+    private struct Item { let id: String; let name: String; let colors: [String] }
+
+    private var items: [Item] {
+        if let c = LookLibrary.collections.first(where: { $0.title == col }) {
+            return (LookLibrary.all[c.key] ?? []).map { Item(id: LookLibrary.id(c.key, $0.name), name: $0.name, colors: $0.c) }
+        }
+        return lib.filters.filter { $0.col == col }.map { Item(id: $0.id, name: $0.name, colors: $0.c) }
+    }
+
+    private func tile(name: String, colors: [String], selected: Bool, icon: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 5) {
                 RoundedRectangle(cornerRadius: 4)
@@ -361,6 +403,7 @@ struct FiltersPanel: View {
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? Color.white : Color.clear, lineWidth: 1.5))
                     .overlay {
                         if selected { Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .light)).foregroundStyle(.white) }
+                        else if let icon { Image(systemName: icon).font(.system(size: 20, weight: .light)).foregroundStyle(.white) }
                     }
                 Text(name).font(.system(size: 10.5, weight: selected ? .regular : .light)).lineLimit(1).frame(width: 62)
                     .foregroundStyle(selected ? Color.white : Color.soft)
@@ -647,7 +690,7 @@ struct HistoryPanel: View {
         var out: [Row] = []
         let e = model.edit
         if let f = e.filterId {
-            let name = FilterLibrary.shared.filters.first { $0.id == f }?.name ?? f
+            let name = LookLibrary.displayName(f)
             out.append(Row(id: "filter", title: "Filtro · \(name)", value: String(format: "%.0f", e.strength * 100)) {
                 model.edit.filterId = nil; model.commit()
             })
