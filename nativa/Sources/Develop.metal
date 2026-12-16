@@ -30,9 +30,11 @@ struct Extra {
     float skinGain;    // cuánta piel hay en la foto (0 = el tono de piel no toca nada)
     float dzGrainLod; float dzGrainGain;
     float dustLod;
-    float canvasW; float canvasH;   // lienzo con marco (= salida); la foto ocupa outW × outH dentro
-    float tx0; float tx1; float tx2; float tx3;   // información de la textura de texto del marco
-    float r0; float r1; float r2; float r3; float r4; float r5; float r6; float r7; float r8; float r9; float r10; float r11;
+    float canvasW; float canvasH;   // lienzo con marco (0 = lo calcula el sombreador)
+    float ftw0; float ftw1; float ftw2; float frOn;   // marco: anchos del texto y si está activo
+    float frEdge; float ftc0; float ftc1; float ftc2; // línea del borde (solo en pantalla) y color del texto
+    float r0;                                         // 1 = hay textura de Dream
+    float r1; float r2; float r3; float r4; float r5; float r6; float r7;
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
@@ -262,12 +264,14 @@ inline float tonalWeight(float l, float gs, float gm, float gh) {
 }
 
 #include "DreamLeakSkin.h"
+#include "Frames.h"
 
 kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     texture2d<float> grainT [[texture(6)]],
                     texture2d<float> dustT [[texture(7)]],
                     texture2d<float> dzGrainT [[texture(8)]],
                     texture2d_array<float> dz [[texture(9)]],
+                    texture2d<float> frTex [[texture(10)]],
                     texture2d<float> blurT [[texture(1)]],
                     texture3d<float> lut [[texture(2)]],
                     texture2d<float, access::write> outSDR [[texture(3)]],
@@ -278,15 +282,32 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     constant float *CRV [[buffer(2)]],
                     uint2 gid [[thread_position_in_grid]])
 {
-    float2 outSize = float2(X.outW, X.outH);
-    if (float(gid.x) >= outSize.x || float(gid.y) >= outSize.y) return;
+    float2 outSize = float2(X.outW, X.outH);                       // recorte de la foto
+    FrameGeo fg = frGeometry(outSize, float2(X.canvasW, X.canvasH), P, X.frOn > 0.5f);
+    float2 cvSize = fg.cv;                                         // lienzo = textura de salida
+    if (float(gid.x) >= cvSize.x || float(gid.y) >= cvSize.y) return;
     float2 size = float2(float(src.get_width()), float(src.get_height()));
-    float2 dd = float2(gid) + 0.5f - 0.5f * outSize + float2(X.offX, X.offY);
+    float2 dO = float2(float(gid.x) + 0.5f - 0.5f * cvSize.x, 0.5f * cvSize.y - float(gid.y) - 0.5f);  // y hacia arriba
+    float2 dU = fg.on ? (dO - fg.cen) / fg.sc : dO;
+    float2 dP = float2(dU.x, -dU.y);                               // y hacia abajo, desde el centro de la foto
+    float2 dd = dP + float2(X.offX, X.offY);
     float2 sp = 0.5f * size + float2(X.m0 * dd.x + X.m1 * dd.y, X.m2 * dd.x + X.m3 * dd.y);
-    float2 uv = sp / size;                                  // posición en la foto original
-    float2 fuv = (float2(gid) + 0.5f) / outSize;            // posición en el encuadre de salida
-    if (uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f) {
-        if (X.hdr < 0.5f) outSDR.write(float4(0.06f, 0.06f, 0.07f, 1.0f), gid);
+    float2 uv = sp / size;                                         // posición en la foto original
+    float2 fuv = dP / outSize + 0.5f;                              // posición en el encuadre de salida
+    float4 frL = float4(0.0f);
+    if (fg.on) {
+        frL = frameLayerG(dO, fg, P, outSize, 1.0f, frTex, float4(X.ftw0, X.ftw1, X.ftw2, 1.0f), float3(X.ftc0, X.ftc1, X.ftc2));
+        if (X.frEdge > 0.5f) frL = frEdgeLine(frL, dO, fg.cv, 1.0f);
+    }
+    bool inCrop = fuv.x >= 0.0f && fuv.x <= 1.0f && fuv.y >= 0.0f && fuv.y <= 1.0f;
+    if (!inCrop || uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f) {
+        if (!fg.on) { if (X.hdr < 0.5f) outSDR.write(float4(0.06f, 0.06f, 0.07f, 1.0f), gid); return; }
+        float3 fo = clamp(frL.rgb, float3(0.0f), float3(1.0f));
+        if (X.hdr < 0.5f) { outSDR.write(float4(fo, 1.0f), gid); return; }
+        float3 pcf = float3(pcurve(PCR, fo.r), pcurve(PCG, fo.g), pcurve(PCB, fo.b));
+        float3 bf = fo + X.bodyK * (pcf - fo);
+        outBase.write(float4(bf, 1.0f), gid);
+        outHDR.write(float4(s2l(bf), 1.0f), gid);    // el marco no lleva ganancia HDR
         return;
     }
     float maxdim = max(size.x, size.y);
@@ -522,7 +543,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (P[P_grain] > 0.0f) {
         float3 cg = clamp(c, float3(0.0f), float3(1.0f));
         float lum = dot(cg, LUMA);
-        float2 posFull = (float2(gid) + 0.5f) * X.grainScale;
+        float2 posFull = (dP + 0.5f * outSize) * X.grainScale;
         float4 gt = grainFetch(grainT, posFull / 1024.0f, X.grainLod);
         float3 g3 = float3(gt.r);
         if (P[P_grainColor] > 0.0f) g3 = sqrt(1.0f - P[P_grainColor]) * float3(gt.r) + sqrt(P[P_grainColor]) * gt.gba;
@@ -535,7 +556,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (P[P_dzGrain] > 0.0f) {
         float3 cg = clamp(c, float3(0.0f), float3(1.0f));
         float lum = dot(cg, LUMA);
-        float2 posFull = (float2(gid) + 0.5f) * X.grainScale;
+        float2 posFull = (dP + 0.5f * outSize) * X.grainScale;
         float4 gt = grainFetch(dzGrainT, posFull / 1024.0f, X.dzGrainLod);
         float gmode = P[P_dzGrainMode] < 0.5f ? 2.0f : floor(P[P_dzGrainMode] + 0.5f);
         float colAmt = gmode > 3.5f ? 0.25f : 0.017f;
@@ -546,6 +567,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     }
 
     float3 res = clamp(c, float3(0.0f), float3(1.0f));
+    if (fg.on) res = mix(res, frL.rgb, float3(frL.a));
     if (X.hdr < 0.5f) outSDR.write(float4(res, 1.0f), gid);
 
     if (X.hdr > 0.5f) {
@@ -556,6 +578,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float e = l2s1(y);
         float e2 = e + X.bodyK * (tcv(e) - e);
         float gn = (1.0f - X.bodyK) * X.hdrAmt * smoothstep(0.30f, 1.0f, y) + X.bodyK * 1.3f * gsh(e2);
+        if (fg.on) gn *= 1.0f - frL.a;
         float3 hdr = s2l(b) * exp2(gn);
         outBase.write(float4(b, 1.0f), gid);
         outHDR.write(float4(hdr, 1.0f), gid);
