@@ -15,7 +15,21 @@ extension Color {
 }
 
 /// Formato del valor de un ajuste, como en el editor web: ±100 para los de -1…1, grados para los tonos.
+/// Ajustes que son una lista de opciones: nombres y la opción que vale «0» (la de por defecto). Las de Dream empiezan en 1.
+let enumNames: [String: (names: [String], zeroIs: Int, oneBased: Bool)] = [
+    "leakType": (["Borde", "Esquina", "Franja", "Haz", "Velo", "Contorno", "Aleatoria"], 0, false),
+    "dzMode": (["Suave", "Sueño", "Inclinado", "Fantasma", "Lente", "Movimiento"], 1, true),
+    "dzGrainMode": (["Fino", "Medio", "Grueso", "Con color"], 2, true),
+    "dzGlowMode": (["Suave", "Niebla", "Color"], 1, true)
+]
+
 func formatValue(_ v: Float, _ d: ParamDef) -> String {
+    if let e = enumNames[d.id] {
+        var i = Int(v.rounded())
+        if e.oneBased { i = i < 1 ? e.zeroIs : i }
+        let k = e.oneBased ? i - 1 : i
+        return k >= 0 && k < e.names.count ? e.names[k] : "\(i)"
+    }
     if d.step >= 1 { return String(format: "%.0f", v) }
     if d.max - d.min > 2.5 { return String(format: d.min < 0 ? "%+.2f" : "%.2f", v) }
     let x = Int((v * 100).rounded())
@@ -160,13 +174,13 @@ struct EditorScreen: View {
                 if adjustGroup == "Curvas" {
                     CurveChannelRow(model: model, ch: $curveCh)
                 } else {
-                    ParamStrip(model: model, items: ParamTable.group(adjustGroup).filter { $0.def.id != "skin" && $0.def.id != "skinRange" })
+                    ParamStrip(model: model, items: ParamTable.group(adjustGroup))
                         .id(adjustGroup)
                 }
             }
         case .effects:
             VStack(spacing: 0) {
-                ChipRow(items: ["Efectos", "Grano"], selected: $effectsGroup)
+                ChipRow(items: ["Efectos", "Grano", "Dream", "Marco"], selected: $effectsGroup)
                 ParamStrip(model: model, items: effectItems).id(effectsGroup)
             }
         case .crop:
@@ -177,8 +191,12 @@ struct EditorScreen: View {
     }
 
     private var effectItems: [ParamItem] {
-        if effectsGroup == "Grano" { return ParamTable.group("Grano") + ParamTable.group("Grano avanzado") }
-        return ParamTable.group("Efectos").filter { !$0.def.id.hasPrefix("leak") && !$0.def.id.hasPrefix("dust") }
+        switch effectsGroup {
+        case "Grano": return ParamTable.group("Grano") + ParamTable.group("Grano avanzado")
+        case "Dream": return ParamTable.group("Dream")
+        case "Marco": return ParamTable.group("Marco")
+        default: return ParamTable.group("Efectos")
+        }
     }
 
     private var bottomBar: some View {
@@ -207,7 +225,7 @@ struct EditorScreen: View {
             let g: Set<String> = ["Luz", "Detalle", "Color", "Look", "Tono dividido", "HSL"]
             return !e.curves.isIdentity || ParamTable.defs.enumerated().contains { g.contains($0.element.group) && abs(e.v[$0.offset] - $0.element.def) > 1e-4 }
         case .effects:
-            let g: Set<String> = ["Efectos", "Grano", "Grano avanzado"]
+            let g: Set<String> = ["Efectos", "Grano", "Grano avanzado", "Dream", "Marco"]
             return ParamTable.defs.enumerated().contains { g.contains($0.element.group) && abs(e.v[$0.offset] - $0.element.def) > 1e-4 }
         case .crop: return !e.geo.isIdentity
         case .history: return false
@@ -260,7 +278,8 @@ struct ParamStrip: View {
                                 Circle()
                                     .stroke(changed ? Color.white : Color.white.opacity(0.25), lineWidth: changed ? 1.2 : 0.8)
                                     .frame(width: 46, height: 46)
-                                    .overlay(Text(formatValue(v, item.def)).font(.system(size: 12, weight: .light)).monospacedDigit())
+                                    .overlay(Text(formatValue(v, item.def)).font(.system(size: 12, weight: .light)).monospacedDigit()
+                                        .lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 4))
                                 Text(item.def.label)
                                     .font(.system(size: 10.5, weight: .light))
                                     .foregroundStyle(changed ? Color.white : Color.soft)

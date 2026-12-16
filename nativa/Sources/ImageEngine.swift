@@ -72,6 +72,7 @@ enum EngineError: LocalizedError {
 struct RunExtras {
     var dzGrain: GrainParams? = nil
     var skinGain: Float = 1
+    var dream: MTLTexture? = nil
 }
 
 /// Dónde cae la salida dentro de la foto: tamaño del recorte y matriz de giro/volteo (en píxeles de la textura de entrada).
@@ -99,6 +100,7 @@ final class ImageEngine {
     private(set) var initError: String?
     private var dummy2D: MTLTexture?
     private var dummy3D: MTLTexture?
+    private var dummyArr: MTLTexture?
     private(set) var identityCurve = [Float](repeating: 0, count: 768)
 
     private init() {
@@ -124,6 +126,7 @@ final class ImageEngine {
         let d3 = MTLTextureDescriptor()
         d3.textureType = .type3D; d3.pixelFormat = .rgba8Unorm; d3.width = 1; d3.height = 1; d3.depth = 1; d3.usage = .shaderRead
         dummy3D = dev.makeTexture(descriptor: d3)
+        dummyArr = DreamBaker.makePlaceholder(device: dev)
         for ch in 0..<3 { for i in 0..<256 { identityCurve[ch * 256 + i] = Float(i) / 255 } }
     }
 
@@ -177,6 +180,8 @@ final class ImageEngine {
         enc.setTexture(extras.dzGrain?.texture ?? d2, index: 8)
         if let g = extras.dzGrain { x.dzGrainLod = g.lod; x.dzGrainGain = g.gain }
         x.skinGain = extras.skinGain
+        enc.setTexture(extras.dream ?? dummyArr, index: 9)
+        x.r0 = extras.dream != nil ? 1 : 0
         enc.setTexture(src.texture, index: 0)
         enc.setTexture(blur, index: 1)
         enc.setTexture(lut ?? d3, index: 2)
@@ -209,6 +214,7 @@ final class DevelopSession {
     private var outIdx = 0
     private let grainBaker = GrainBaker()
     private let dzGrainBaker = GrainBaker(seed: 7, mMin: 0.12)
+    private let dreamBaker = DreamBaker()
     var skinGain: Float = 1
 
     init?(image: CIImage) {
@@ -255,6 +261,7 @@ final class DevelopSession {
         eng.context.render(tiny, toBitmap: &buf, rowBytes: sw * 4, bounds: CGRect(x: 0, y: 0, width: sw, height: sh),
                            format: .RGBA8, colorSpace: eng.srgb)
         stats = ImageStats.compute(rgba: buf)
+        skinGain = SkinStats.gain(rgba: buf, width: sw, height: sh)
         _ = pw; _ = ph
     }
 
@@ -278,6 +285,7 @@ final class DevelopSession {
     private func extras(for edit: Edit, scale: Double) -> RunExtras {
         var r = RunExtras()
         r.skinGain = skinGain
+        r.dream = dreamBaker.ensure(edit: edit, source: blurTex, fullW: width, fullH: height)
         if edit[P.dzGrain] > 0 {
             let gm = edit[P.dzGrainMode] < 0.5 ? 2 : Int(edit[P.dzGrainMode].rounded())
             let k: Float = gm == 3 ? 1.1 : (gm == 1 ? 0.9 : 1)

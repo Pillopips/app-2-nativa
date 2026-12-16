@@ -261,10 +261,13 @@ inline float tonalWeight(float l, float gs, float gm, float gh) {
     return gs * ws + gm * wm + gh * wh;
 }
 
+#include "DreamLeakSkin.h"
+
 kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     texture2d<float> grainT [[texture(6)]],
                     texture2d<float> dustT [[texture(7)]],
                     texture2d<float> dzGrainT [[texture(8)]],
+                    texture2d_array<float> dz [[texture(9)]],
                     texture2d<float> blurT [[texture(1)]],
                     texture3d<float> lut [[texture(2)]],
                     texture2d<float, access::write> outSDR [[texture(3)]],
@@ -294,10 +297,15 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float2 dv = fuv - 0.5f;
         float ak = P[P_aberration] * 0.012f;
         float3 ab = base;
-        ab.r = clamp(src.sample(sLin, uv + dv * ak, level(0)).r, 0.0f, 1.0f);
-        ab.b = clamp(src.sample(sLin, uv - dv * ak, level(0)).b, 0.0f, 1.0f);
+        float2 o = float2(X.offX, X.offY);
+        float2 da = (fuv + dv * ak - 0.5f) * outSize + o, db = (fuv - dv * ak - 0.5f) * outSize + o;
+        float2 ua = (0.5f * size + float2(X.m0 * da.x + X.m1 * da.y, X.m2 * da.x + X.m3 * da.y)) / size;
+        float2 ub = (0.5f * size + float2(X.m0 * db.x + X.m1 * db.y, X.m2 * db.x + X.m3 * db.y)) / size;
+        ab.r = clamp(src.sample(sLin, ua, level(0)).r, 0.0f, 1.0f);
+        ab.b = clamp(src.sample(sLin, ub, level(0)).b, 0.0f, 1.0f);
         base = mix(base, ab, P[P_aberOp]);
     }
+    base = applyDreamAberr(base, src, uv, fuv, outSize, size, float4(X.m0, X.m1, X.m2, X.m3), P);
     float3 org = base;
     float3 c = base;
 
@@ -319,6 +327,9 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float mm = 1.0f - pow(fabs(2.0f * clamp(lb, 0.0f, 1.0f) - 1.0f), 2.0f) * 0.7f;
         c += (lb - lbl) * P[P_clarity] * 1.6f * mm;
     }
+
+    // DREAM: desenfoques horneados aparte (DreamBaker) mezclados según la zona
+    if (X.r0 > 0.5f) c = applyDream(c, uv, fuv, P, dz);
 
     // Resplandor (difusión tipo filtro de niebla) y halación (aureola rojiza alrededor de las luces fuertes)
     if (P[P_glow] > 0.0f || P[P_halation] > 0.0f) {
@@ -374,7 +385,8 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         lin = lin * (1.0f - 0.8f * P[P_flash] * (1.0f - fo)) + fl * (2.3f * P[P_flash] * fo);
         lin = mix(lin0, lin, P[P_flashOp]);
     }
-    float risk = clamp(P[P_flash] * P[P_flashOp] + 0.35f * max(P[P_exposure], 0.0f) + 0.4f * P[P_halation] * P[P_halOp]
+    if (P[P_leak] > 0.0f) lin += leakLightP(fuv, outSize, P) * P[P_leakOp];
+    float risk = clamp(P[P_flash] * P[P_flashOp] + 0.35f * max(P[P_exposure], 0.0f) + 0.5f * P[P_leak] * P[P_leakOp] + 0.4f * P[P_halation] * P[P_halOp]
                        + 0.3f * P[P_glow] * P[P_glowOp] + 0.25f * P[P_dream] * P[P_dreamOp], 0.0f, 1.0f);
     if (risk > 0.0f) lin = highlightCompress(lin, 1.0f - 0.45f * risk);
     c = toSrgb22(lin);
@@ -430,6 +442,9 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float gl2 = dot(c, LUMA);
         c = mix(c, float3(gl2), smoothstep(0.7f, 1.05f, gl2) * 0.55f * P[P_flash] * P[P_flashOp]);
     }
+
+    // Tono de piel: gira el matiz solo en lo que parece piel
+    c = applySkin(c, uv, P, X.skinGain, blurT, size, X.blurScale);
 
     // HSL por colores
     if (X.hslAny > 0.5f) {
