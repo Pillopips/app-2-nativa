@@ -3,6 +3,7 @@ name: iOS (ipa sin firmar)
 on:
   push:
     branches: [main]
+    paths: ["ios/**", "web/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 jobs:

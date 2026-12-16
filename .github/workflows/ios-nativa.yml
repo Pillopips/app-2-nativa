@@ -2,7 +2,7 @@ name: iOS nativa (ipa sin firmar)
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ["nativa/**", ".github/workflows/ios-nativa.yml"]
   workflow_dispatch:
 
@@ -48,6 +48,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Generar source.json (fuente para AltStore / SideStore y para el aviso de actualización de la app)
+        if: github.ref == 'refs/heads/main'
         run: |
           VER=$(grep -m1 'MARKETING_VERSION' nativa/project.yml | sed 's/.*"\(.*\)".*/\1/')
           SIZE=$(stat -f%z Editor2.ipa)
@@ -79,6 +80,7 @@ jobs:
           cat source.json
 
       - name: Publicar el .ipa en Releases (descarga directa)
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
