@@ -42,7 +42,7 @@ struct GalleryView: View {
                         Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
                         Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
                         Button { checkUpdates() } label: { Label("Buscar actualizaciones", systemImage: "arrow.down.circle") }
-                        Text("Editor 2 · v\(AppInfo.version)")
+                        Text("Editor 2 · v\(AppInfo.version) · contenido \(AppContent.currentVersion)")
                     } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 44, height: 44) }
                     Spacer()
                     if !selected.isEmpty {
@@ -220,8 +220,11 @@ struct GalleryView: View {
         Task {
             let u = UpdateChecker.shared
             await u.check()
-            if let v = u.newVersion { model.info = "Hay una versión nueva: v\(v) (botón Descargar arriba)" }
-            else if u.checkedOK { model.info = "Tienes la última versión (v\(AppInfo.version))" }
+            let c = await ContentUpdater.shared.check()
+            if let v = u.newVersion { model.info = "Hay una versión nueva: v\(v) (hay que reinstalar)" }
+            else if c == .downloaded { model.info = "Mejoras descargadas: cierra y abre la app para aplicarlas" }
+            else if c == .needsReinstall { model.info = "Hay mejoras que necesitan reinstalar la app" }
+            else if u.checkedOK || c == .upToDate { model.info = "Está todo al día (v\(AppInfo.version) · contenido \(AppContent.currentVersion))" }
             else { model.info = "No se pudo comprobar (¿sin conexión?)" }
         }
     }

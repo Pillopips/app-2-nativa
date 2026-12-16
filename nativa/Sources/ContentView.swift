@@ -42,6 +42,7 @@ struct Focus {
 struct ContentView: View {
     @StateObject private var model = EditorModel()
     @ObservedObject private var updates = UpdateChecker.shared
+    @ObservedObject private var mejoras = ContentUpdater.shared
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -59,6 +60,17 @@ struct ContentView: View {
                 .padding(.horizontal, 16).padding(.vertical, 7)
                 .background(Color.raise)
             }
+            if mejoras.ready && !mejoras.dismissed {
+                HStack {
+                    Text("Mejoras descargadas: cierra y abre la app para aplicarlas").font(.system(size: 12))
+                    Spacer()
+                    Button { mejoras.dismissed = true } label: { Icon("i-x", size: 14, lw: 2) }
+                        .padding(.leading, 8)
+                }
+                .foregroundStyle(Color.txt)
+                .padding(.horizontal, 16).padding(.vertical, 7)
+                .background(Color.raise)
+            }
             if model.openItem != nil {
                 EditorScreen(model: model)
             } else {
@@ -67,6 +79,7 @@ struct ContentView: View {
         }
         .background(Color.bg.ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .task { await mejoras.check() }     // busca mejoras en silencio al abrir
     }
 }
 

@@ -35,7 +35,7 @@ final class DreamBaker {
     private var keys = [String](repeating: "", count: DreamBaker.layers)
 
     init() {
-        guard let lib = eng.device.makeDefaultLibrary() else { return }
+        guard let lib = AppContent.library("dreambake", device: eng.device) else { return }
         pBake = DreamBaker.pipe(lib, "dreamBake")
         pPeak = DreamBaker.pipe(lib, "dreamPeak")
     }

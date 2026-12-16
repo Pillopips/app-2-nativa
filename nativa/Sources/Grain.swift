@@ -28,7 +28,7 @@ final class GrainBaker {
     init(seed: UInt32 = 1, mMin: Double = 0.45) {
         self.seed = seed
         self.mMin = mMin
-        guard let lib = eng.device.makeDefaultLibrary() else { return }
+        guard let lib = AppContent.library("develop", device: eng.device) else { return }
         func mk(_ n: String) -> MTLComputePipelineState? {
             guard let f = lib.makeFunction(name: n) else { return nil }
             return try? eng.device.makeComputePipelineState(function: f)

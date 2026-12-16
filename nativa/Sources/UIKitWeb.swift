@@ -38,7 +38,7 @@ struct IconPart: Decodable {
 
 enum IconLib {
     static let all: [String: [IconPart]] = {
-        guard let url = Bundle.main.url(forResource: "icons", withExtension: "json"),
+        guard let url = AppContent.url("icons", "json"),
               let data = try? Data(contentsOf: url),
               let d = try? JSONDecoder().decode([String: [IconPart]].self, from: data) else { return [:] }
         return d
@@ -123,7 +123,7 @@ struct GrainType: Identifiable {
 
 enum UIData {
     private static let raw: [String: Any] = {
-        guard let url = Bundle.main.url(forResource: "ui", withExtension: "json"),
+        guard let url = AppContent.url("ui", "json"),
               let data = try? Data(contentsOf: url),
               let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         return d

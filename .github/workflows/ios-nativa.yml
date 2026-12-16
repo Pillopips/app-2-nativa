@@ -17,6 +17,39 @@ jobs:
       - name: Instalar XcodeGen
         run: brew install xcodegen
 
+      - name: Huella del código Swift y versión de contenido (BuildInfo.swift)
+        run: |
+          ABI=$(cd nativa/Sources && ls *.swift | LC_ALL=C sort | grep -v '^BuildInfo.swift$' | xargs cat | shasum -a 256 | cut -c1-16)
+          echo "ABI=$ABI" >> $GITHUB_ENV
+          cat > nativa/Sources/BuildInfo.swift <<EOF
+          enum BuildInfo {
+              static let abi = "$ABI"
+              static let contentVersion = ${{ github.run_number }}
+          }
+          EOF
+          cat nativa/Sources/BuildInfo.swift
+
+      - name: Preparar el contenido actualizable (tablas, LUTs y sombreadores en un solo archivo cada uno)
+        run: |
+          mkdir -p contenido
+          cp nativa/Resources/* contenido/
+          python3 tools/bundle_shaders.py nativa/Sources/Develop.metal contenido/develop.metal
+          python3 tools/bundle_shaders.py nativa/Sources/DreamBake.metal contenido/dreambake.metal
+          # Los sombreadores sueltos tienen que compilar tal cual, como en el iPhone
+          xcrun -sdk iphoneos metal -c contenido/develop.metal -o /tmp/develop.air
+          xcrun -sdk iphoneos metal -c contenido/dreambake.metal -o /tmp/dreambake.air
+          python3 - <<'PY'
+          import hashlib, json, os
+          d = "contenido"
+          files = {f: hashlib.sha256(open(os.path.join(d, f), "rb").read()).hexdigest() for f in sorted(os.listdir(d))}
+          m = {"version": int(os.environ["RUN"]), "abi": os.environ["ABI"], "commit": os.environ["SHA"], "files": files}
+          json.dump(m, open(os.path.join(d, "content.json"), "w"), indent=1)
+          print(json.dumps(m, indent=1))
+          PY
+        env:
+          RUN: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+
       - name: Generar el proyecto de Xcode
         run: cd nativa && xcodegen generate
 
@@ -88,3 +121,13 @@ jobs:
           gh release create ipa-nativa-latest Editor2.ipa source.json --prerelease \
             -t "Editor 2 nativa (última compilación)" \
             -n "Compilado desde $(git rev-parse --short HEAD). Instálalo con Sideloadly."
+
+      - name: Publicar el contenido actualizable (la app lo descarga sola)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete contenido-latest -y --cleanup-tag || true
+          gh release create contenido-latest contenido/* --prerelease \
+            -t "Editor 2: contenido actualizable" \
+            -n "Tablas, LUTs y sombreadores de $(git rev-parse --short HEAD). La app los descarga sola."

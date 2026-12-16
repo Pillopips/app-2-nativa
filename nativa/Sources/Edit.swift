@@ -19,7 +19,7 @@ struct ParamItem: Identifiable {
 
 enum ParamTable {
     static let defs: [ParamDef] = {
-        guard let url = Bundle.main.url(forResource: "params", withExtension: "json"),
+        guard let url = AppContent.url("params", "json"),
               let data = try? Data(contentsOf: url),
               let d = try? JSONDecoder().decode([ParamDef].self, from: data) else { return [] }
         return d

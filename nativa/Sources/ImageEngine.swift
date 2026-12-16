@@ -123,7 +123,7 @@ final class ImageEngine {
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &c)
         cache = c
         if cache == nil { initError = "No se pudo crear la caché de texturas" }
-        if let lib = dev.makeDefaultLibrary(), let fn = lib.makeFunction(name: "develop") {
+        if let lib = AppContent.library("develop", device: dev), let fn = lib.makeFunction(name: "develop") {
             do { pipeline = try dev.makeComputePipelineState(function: fn) }
             catch { initError = "Sombreador: \(error.localizedDescription)" }
         } else { initError = "No se encontró el sombreador Metal" }

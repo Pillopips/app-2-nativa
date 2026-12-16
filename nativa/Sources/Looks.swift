@@ -19,7 +19,7 @@ enum LookLibrary {
     static let collections: [(key: String, title: String)] = [("looks", "Looks"), ("trend", "Tendencia"), ("film", "Película")]
 
     static let all: [String: [LookDef]] = {
-        guard let url = Bundle.main.url(forResource: "looks", withExtension: "json"),
+        guard let url = AppContent.url("looks", "json"),
               let data = try? Data(contentsOf: url),
               let d = try? JSONDecoder().decode([String: [LookDef]].self, from: data) else { return [:] }
         return d

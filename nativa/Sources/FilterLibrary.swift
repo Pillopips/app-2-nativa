@@ -25,16 +25,16 @@ final class FilterLibrary {
 
     private init() {
         var list: [FilterDef] = []
-        if let url = Bundle.main.url(forResource: "filters", withExtension: "json"),
+        if let url = AppContent.url("filters", "json"),
            let d = try? Data(contentsOf: url),
            let f = try? JSONDecoder().decode([FilterDef].self, from: d) { list = f }
         filters = list
         var seen = Set<String>()
         collections = list.map { $0.col }.filter { seen.insert($0).inserted }
-        if let url = Bundle.main.url(forResource: "vslut", withExtension: "bin") {
+        if let url = AppContent.url("vslut", "bin") {
             vs = try? Data(contentsOf: url, options: .alwaysMapped)
         } else { vs = nil }
-        if let url = Bundle.main.url(forResource: "vslut_custom", withExtension: "bin") {
+        if let url = AppContent.url("vslut_custom", "bin") {
             customData = try? Data(contentsOf: url)
         } else { customData = nil }
         var k = 0
