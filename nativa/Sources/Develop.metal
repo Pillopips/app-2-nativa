@@ -27,7 +27,12 @@ struct Extra {
     float outW; float outH;   // tamaño de la salida (recorte)
     float m0; float m1; float m2; float m3;   // giro/volteo: posición en la foto = M · (d + off)
     float offX; float offY;
-    float r0; float r1; float r2; float r3; float r4; float r5;
+    float skinGain;    // cuánta piel hay en la foto (0 = el tono de piel no toca nada)
+    float dzGrainLod; float dzGrainGain;
+    float dustLod;
+    float canvasW; float canvasH;   // lienzo con marco (= salida); la foto ocupa outW × outH dentro
+    float tx0; float tx1; float tx2; float tx3;   // información de la textura de texto del marco
+    float r0; float r1; float r2; float r3; float r4; float r5; float r6; float r7; float r8; float r9; float r10; float r11;
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
@@ -130,6 +135,7 @@ inline float tbl(constant float *T, float v) {
 }
 
 
+constexpr sampler sDust(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 constexpr sampler sGrain(coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest);
 
 inline float3 blurAt(texture2d<float> bt, float2 uv, float lod, float2 size, float blurScale) {
@@ -257,6 +263,8 @@ inline float tonalWeight(float l, float gs, float gm, float gh) {
 
 kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     texture2d<float> grainT [[texture(6)]],
+                    texture2d<float> dustT [[texture(7)]],
+                    texture2d<float> dzGrainT [[texture(8)]],
                     texture2d<float> blurT [[texture(1)]],
                     texture3d<float> lut [[texture(2)]],
                     texture2d<float, access::write> outSDR [[texture(3)]],
@@ -484,6 +492,17 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     float r = length(fuv - 0.5f) * 1.4142f;
     c *= 1.0f + P[P_vignette] * 0.8f * smoothstep(0.25f, 1.0f, r);
 
+    // Polvo, pelos y arañazos: textura generada una vez, anclada al encuadre (motas claras = polvo en el negativo, oscuras = en el escáner)
+    if (P[P_dust] > 0.0f) {
+        float2 dq = float2(fuv.x, 1.0f - fuv.y) * outSize / max(outSize.x, outSize.y);
+        float4 D = dustT.sample(sDust, dq, level(X.dustLod));
+        float w1 = smoothstep(0.0f, 0.5f, P[P_dust]), w2 = smoothstep(0.3f, 1.0f, P[P_dust]);
+        float lt = clamp(D.r * w1 + D.g * w2, 0.0f, 1.0f);
+        float dkk = clamp(D.b * w1 + D.a * w2, 0.0f, 1.0f);
+        c = mix(c, float3(1.0f, 0.97f, 0.92f), lt * (0.30f + 0.55f * P[P_dust]) * P[P_dustOp]);
+        c *= 1.0f - dkk * (0.30f + 0.45f * P[P_dust]) * P[P_dustOp];
+    }
+
     // GRANO (modelo medido en exportaciones de VSCO): casi solo de brillo, de paso de banda, anclado a los píxeles de la foto completa
     if (P[P_grain] > 0.0f) {
         float3 cg = clamp(c, float3(0.0f), float3(1.0f));
@@ -495,6 +514,20 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float3 curve = mix(float3(grainCurve(lum)), float3(grainCurve(cg.r), grainCurve(cg.g), grainCurve(cg.b)), GRAIN_PERCH);
         float ampL = clamp(pow(X.refLong / 4032.0f, -0.33f), 0.5f, 2.5f);
         c += g3 * curve * (P[P_grain] * GRAIN_AMP * ampL * X.grainGain * tonalWeight(lum, P[P_grainShadow], P[P_grainMid], P[P_grainHigh]));
+    }
+
+    // Grano de Dream: fino, casi blanco y fuerte; su propio patrón y tamaño
+    if (P[P_dzGrain] > 0.0f) {
+        float3 cg = clamp(c, float3(0.0f), float3(1.0f));
+        float lum = dot(cg, LUMA);
+        float2 posFull = (float2(gid) + 0.5f) * X.grainScale;
+        float4 gt = grainFetch(dzGrainT, posFull / 1024.0f, X.dzGrainLod);
+        float gmode = P[P_dzGrainMode] < 0.5f ? 2.0f : floor(P[P_dzGrainMode] + 0.5f);
+        float colAmt = gmode > 3.5f ? 0.25f : 0.017f;
+        float amul = gmode < 1.5f ? 0.8f : ((gmode > 2.5f && gmode < 3.5f) ? 1.6f : 1.0f);
+        float3 g3 = sqrt(1.0f - colAmt) * float3(gt.r) + sqrt(colAmt) * gt.gba;
+        float tw = (0.30f + 0.70f * smoothstep(0.0f, 0.28f, lum)) * (1.0f - 0.25f * smoothstep(0.8f, 1.0f, lum));
+        c += g3 * (P[P_dzGrain] * 0.085f * amul * X.dzGrainGain * tw);
     }
 
     float3 res = clamp(c, float3(0.0f), float3(1.0f));

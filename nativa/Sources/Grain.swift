@@ -21,8 +21,13 @@ final class GrainBaker {
     private var key = ""
     private var sd = [Float](repeating: 1, count: 12)
     private let levels = 11
+    private let seed: UInt32
+    private let mMin: Double
 
-    init() {
+    /// `seed` = patrón propio; `mMin` = tamaño mínimo relativo (el grano de Dream es casi blanco: 0,12).
+    init(seed: UInt32 = 1, mMin: Double = 0.45) {
+        self.seed = seed
+        self.mMin = mMin
         guard let lib = eng.device.makeDefaultLibrary() else { return }
         func mk(_ n: String) -> MTLComputePipelineState? {
             guard let f = lib.makeFunction(name: n) else { return nil }
@@ -110,14 +115,14 @@ final class GrainBaker {
         guard pNoise != nil, pBlur != nil, pFinal != nil else { return nil }
         let T = GrainBaker.T
         let sg = 2.3e-4 * Double(L) * Double(size) * (1.45 - 0.9 * Double(rough)) * (0.85 + 0.5 * Double(soft))
-        let m = min(12.0, max(0.45, sg / (2.3e-4 * GrainBaker.ref)))
+        let m = min(12.0, max(mMin, sg / (2.3e-4 * GrainBaker.ref)))
         let wc = Double(clump) * 0.9, outl = Double(outlier)
         let k = String(format: "%.3f|%.3f|%.3f", m, wc, outl)
         if k == key, let o = out { return o }
         if w0 == nil {
             w0 = tex(mips: false); h1 = tex(mips: false); h2 = tex(mips: false); out = tex(mips: true)
             guard let w = w0, let cb = eng.queue.makeCommandBuffer() else { return nil }
-            noise(cb, into: w, seed: 1)
+            noise(cb, into: w, seed: seed)
             cb.commit(); cb.waitUntilCompleted()
         }
         guard let w0 = w0, let h1 = h1, let h2 = h2, let out = out, let cb = eng.queue.makeCommandBuffer(), let pf = pFinal else { return nil }
@@ -130,7 +135,7 @@ final class GrainBaker {
         blur(cb, w0, h1, dx: 1, dy: 0, sig: s1x, R: R1x, scale: 1)
         blur(cb, w0, h2, dx: 1, dy: 0, sig: s2x, R: R2x, scale: 1)
         if wc > 0.001 {
-            if w1 == nil { w1 = tex(mips: false); cl = tex(mips: false); clT = tex(mips: false); if let t = w1 { noise(cb, into: t, seed: 2) } }
+            if w1 == nil { w1 = tex(mips: false); cl = tex(mips: false); clT = tex(mips: false); if let t = w1 { noise(cb, into: t, seed: seed &+ 1) } }
             if let w1 = w1, let cl = cl, let clT = clT {
                 let ac = gk(sc, Rc), invC = 1 / gdot(ac, ac)   // 1 / sqrt(gdot² ) = 1 / gdot
                 blur(cb, w1, clT, dx: 1, dy: 0, sig: sc, R: Rc, scale: 1)
