@@ -126,7 +126,7 @@ final class EditorModel: ObservableObject {
         thumbs = [:]; thumbsPending = []; thumbQueue = []
         photoName = it.name ?? Self.dateName(o.props) ?? "Foto"
         if #available(iOS 18.0, *) { hdrCapable = o.isHDR } else { hdrCapable = false }
-        hdrView = hdrCapable
+        hdrView = hdrCapable && (it.hdr ?? true)
         openItem = id
         hasPhoto = true
         history = [it.edit]; hIdx = 0
@@ -143,12 +143,13 @@ final class EditorModel: ObservableObject {
         commit()
         if let id = openItem, let s = session {
             library.update(id, edit: edit)
-            let e = edit, props = photoProps
+            library.setHDR(id, hdrView)
+            let e = edit, props = photoProps, hdr = hdrView
             thumbsInFlight.insert(id)
             Task {
                 defer { thumbsInFlight.remove(id) }
                 let jpg: Data? = await Task.detached(priority: .utility) { () -> Data? in
-                    let d = s.thumbnail(e, props: props)
+                    let d = s.thumbnail(e, props: props, hdrBase: hdr)
                     ImageEngine.shared.trim()
                     return d
                 }.value
@@ -201,17 +202,29 @@ final class EditorModel: ObservableObject {
 
     // MARK: valores que enseñan los deslizadores (los de Dream enseñan el valor efectivo, con el look incluido)
 
-    /// Como getE/setE de la web: los de Dream enseñan el valor efectivo (con el look); el resto, solo tus ajustes.
+    /// Ajustes que enseñan el valor efectivo (el del look incluido): Dream y el grano. Así, si el filtro trae grano, se ve
+    /// en el deslizador y bajarlo a 0 lo quita de verdad. El resto enseña solo tus ajustes (el filtro va aparte, como en VSCO).
+    static func showsEffective(_ id: String) -> Bool { id.hasPrefix("dz") || LookLibrary.grainKeys.contains(id) }
+
     func shown(_ i: Int) -> Float {
         guard i < edit.v.count, i < ParamTable.defs.count else { return 0 }
-        guard ParamTable.defs[i].id.hasPrefix("dz"), LookLibrary.look(for: edit.filterId) != nil else { return edit[i] }
+        guard Self.showsEffective(ParamTable.defs[i].id), LookLibrary.look(for: edit.filterId) != nil else { return edit[i] }
         return LookLibrary.effective(edit).edit.v[i]
     }
 
     func setShown(_ i: Int, _ v: Float) {
         guard i < edit.v.count, i < ParamTable.defs.count else { return }
-        guard ParamTable.defs[i].id.hasPrefix("dz") else { edit[i] = v; return }
+        guard Self.showsEffective(ParamTable.defs[i].id) else { edit[i] = v; return }
         edit[i] = v - LookLibrary.layerDelta(i, edit)
+    }
+
+    /// Restablece ajustes; si entre ellos está el grano, quita también el grano que trae el filtro.
+    func reset(_ ids: [String]) {
+        var e = edit
+        for id in ids { if let i = ParamTable.index[id] { e[i] = ParamTable.defs[i].def } }
+        if ids.contains(where: { LookLibrary.grainKeys.contains($0) }) && LookLibrary.lookHasGrain(e) { e.fGrain = 0 }
+        edit = e
+        commit()
     }
 
     // MARK: modo herramienta: ✕ vuelve exactamente a como estaba, sin dejar rastro en el historial
@@ -413,8 +426,8 @@ final class EditorModel: ObservableObject {
             e.geo = it.edit.geo
             library.update(id, edit: e)
             let typeId = it.typeId
-            let name = it.name
-            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name) }.value
+            let name = it.name, hdr = it.hdr ?? true
+            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name, hdr) }.value
             if let j = jpg { library.setThumbnail(id, jpeg: j) }
         }
     }
@@ -429,19 +442,21 @@ final class EditorModel: ObservableObject {
         for it in library.items where library.thumbnail(it.id) == nil && !thumbsInFlight.contains(it.id) {
             if Task.isCancelled || openItem != nil { break }
             guard let data = library.originalData(it) else { continue }
-            let typeId = it.typeId, e = it.edit, name = it.name
+            let typeId = it.typeId, e = it.edit, name = it.name, hdr = it.hdr ?? true
             thumbsInFlight.insert(it.id)
-            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name) }.value
+            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name, hdr) }.value
             thumbsInFlight.remove(it.id)
             if let j = jpg, library.item(it.id) != nil { library.setThumbnail(it.id, jpeg: j) }
         }
     }
 
     /// Miniatura de una foto de la galería sin abrirla en el editor.
-    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?) -> Data? {
+    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?, _ hdr: Bool) -> Data? {
         defer { ImageEngine.shared.trim() }
         guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
         o.session.fileName = name
-        return o.session.thumbnail(e, props: o.props)
+        var useHDR = false
+        if #available(iOS 18.0, *) { useHDR = hdr && o.isHDR }
+        return o.session.thumbnail(e, props: o.props, hdrBase: useHDR)
     }
 }

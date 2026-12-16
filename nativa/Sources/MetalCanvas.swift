@@ -20,6 +20,7 @@ struct MetalCanvas: UIViewRepresentable {
             layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
         }
         v.isPaused = true
+        v.layer.contentsGravity = .resizeAspect      // al cambiar de tamaño (modo herramienta) la última imagen no se deforma
         v.enableSetNeedsDisplay = true
         v.backgroundColor = UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
         return v

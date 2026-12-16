@@ -72,9 +72,14 @@ struct GalleryView: View {
                     Spacer(); Spacer()
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: cols, spacing: 2) {
-                            ForEach(library.items) { it in cell(it) }
+                        // rejilla como la de VSCO: cada foto entera, en columnas que se van llenando por la más corta
+                        let cols3 = columns()
+                        HStack(alignment: .top, spacing: 2) {
+                            ForEach(0..<cols3.count, id: \.self) { c in
+                                LazyVStack(spacing: 2) { ForEach(cols3[c]) { it in cell(it) } }
+                            }
                         }
+                        .id(library.thumbTick)
                         .padding(.bottom, 90)
                     }
                 }
@@ -132,23 +137,40 @@ struct GalleryView: View {
         .task { await model.ensureThumbnails() }
     }
 
+    /// Reparte las fotos en 3 columnas según su proporción (siempre a la más corta).
+    private func columns() -> [[LibraryItem]] {
+        var cols: [[LibraryItem]] = [[], [], []]
+        var h: [CGFloat] = [0, 0, 0]
+        for it in library.items {
+            let k = h.firstIndex(of: h.min() ?? 0) ?? 0
+            cols[k].append(it)
+            h[k] += aspect(it) + 0.02
+        }
+        return cols
+    }
+
+    /// Alto / ancho de la miniatura (1 si aún no hay miniatura).
+    private func aspect(_ it: LibraryItem) -> CGFloat {
+        guard let t = library.thumbnail(it.id), t.size.width > 0 else { return 1 }
+        return min(3, max(0.33, t.size.height / t.size.width))
+    }
+
     private func cell(_ it: LibraryItem) -> some View {
         let on = selected.contains(it.id)
-        return GeometryReader { g in
-            ZStack {
-                Color.raise
-                if let img = library.thumbnail(it.id) {
-                    Image(uiImage: img).resizable().scaledToFill().frame(width: g.size.width, height: g.size.width).clipped()
-                }
-                if on {
-                    Color.black.opacity(0.35)
-                    Icon("i-check", size: 18, lw: 2.4).foregroundStyle(Color.chipOnTxt)
-                        .frame(width: 26, height: 26).background(Color.chipOn, in: Circle())
-                }
+        let img = library.thumbnail(it.id)
+        return ZStack {
+            if let img {
+                Image(uiImage: img).resizable().scaledToFit()
+            } else {
+                Color.raise.aspectRatio(1, contentMode: .fit)
             }
-            .id(library.thumbTick)
+            if on {
+                Color.black.opacity(0.35)
+                Icon("i-check", size: 18, lw: 2.4).foregroundStyle(Color.chipOnTxt)
+                    .frame(width: 26, height: 26).background(Color.chipOn, in: Circle())
+            }
         }
-        .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onTapGesture {
             if selected.isEmpty { Task { await model.open(it.id) } }

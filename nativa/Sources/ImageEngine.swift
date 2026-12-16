@@ -376,7 +376,7 @@ final class DevelopSession {
     }
 
     /// Vista previa rápida (sobre la copia reducida). `showAll` = encuadre completo (Recortar); `hdr` = imagen HDR (lineal extendida).
-    func preview(_ edit0: Edit, showAll: Bool = false, hdr: Bool = false, props: [String: Any] = [:]) throws -> CIImage {
+    func preview(_ edit0: Edit, showAll: Bool = false, hdr: Bool = false, props: [String: Any] = [:], hdrBase: Bool = false) throws -> CIImage {
         lock.lock(); defer { lock.unlock() }
         let ef = LookLibrary.effective(edit0)
         let edit = ef.edit
@@ -388,6 +388,7 @@ final class DevelopSession {
             try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: o1, hdrOut: o2, hdr: true,
                            grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
                            extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true))
+            if hdrBase { return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB]) }
             return CIImage(cvPixelBuffer: o2.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
         }
         try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o1, base: nil, hdrOut: nil, hdr: false,
@@ -425,9 +426,10 @@ final class DevelopSession {
     }
 
     /// Miniatura JPEG (lado largo 480) para la galería.
-    func thumbnail(_ edit: Edit, props: [String: Any] = [:]) -> Data? {
+    /// `hdrBase`: la foto se editó en HDR → la miniatura es la base SDR del HEIC (los colores que se ven en la galería de Fotos).
+    func thumbnail(_ edit: Edit, props: [String: Any] = [:], hdrBase: Bool = false) -> Data? {
         lock.lock(); defer { lock.unlock() }
-        guard let img = try? preview(edit, props: props) else { return nil }
+        guard let img = try? preview(edit, hdr: hdrBase, props: props, hdrBase: hdrBase) else { return nil }
         let e = img.extent
         let k = 480 / max(e.width, e.height)
         let small = img.transformed(by: CGAffineTransform(scaleX: k, y: k))

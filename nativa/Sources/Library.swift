@@ -5,12 +5,13 @@ import UniformTypeIdentifiers
 
 /// Una foto de la galería de la app: su original (copiado dentro de la app) y su edición, que nunca toca el original.
 struct LibraryItem: Codable, Identifiable, Equatable {
-    private enum K: String, CodingKey { case id, file, typeId, assetId, name, edit, added, modified }
+    private enum K: String, CodingKey { case id, file, typeId, assetId, name, edit, added, modified, hdr }
     var id = UUID()
     var file: String            // nombre del original dentro de Documents/originals
     var typeId: String?         // UTType del original (para revelar RAW)
     var assetId: String?        // identificador en Fotos, si lo hay
     var name: String?           // nombre del archivo original (IMG_1234), si se conoce
+    var hdr: Bool?              // la última vez se editó viendo el HDR
     var edit = Edit()
     var added = Date()
     var modified = Date()
@@ -29,6 +30,7 @@ struct LibraryItem: Codable, Identifiable, Equatable {
         edit = (try? c.decodeIfPresent(Edit.self, forKey: .edit)) ?? Edit()
         added = (try? c.decodeIfPresent(Date.self, forKey: .added)) ?? Date()
         modified = (try? c.decodeIfPresent(Date.self, forKey: .modified)) ?? Date()
+        hdr = (try? c.decodeIfPresent(Bool.self, forKey: .hdr)) ?? nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -37,6 +39,7 @@ struct LibraryItem: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(typeId, forKey: .typeId); try c.encodeIfPresent(assetId, forKey: .assetId)
         try c.encodeIfPresent(name, forKey: .name); try c.encode(edit, forKey: .edit)
         try c.encode(added, forKey: .added); try c.encode(modified, forKey: .modified)
+        try c.encodeIfPresent(hdr, forKey: .hdr)
     }
 
     /// Nombre de archivo seguro (UUID.ext): nada de rutas que salgan de la carpeta de originales.
@@ -102,10 +105,17 @@ final class Library: ObservableObject {
         persist()
     }
 
+    func setHDR(_ id: UUID, _ on: Bool) {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].hdr != on else { return }
+        items[i].hdr = on
+        persist()
+    }
+
     func remove(_ ids: Set<UUID>) {
         for it in items where ids.contains(it.id) {
             try? FileManager.default.removeItem(at: originalsDir.appendingPathComponent(it.file))
             try? FileManager.default.removeItem(at: thumbURL(it.id))
+            thumbCache[it.id] = nil
         }
         items.removeAll { ids.contains($0.id) }
         persist()
@@ -117,10 +127,18 @@ final class Library: ObservableObject {
 
     func thumbURL(_ id: UUID) -> URL { thumbsDir.appendingPathComponent("\(id.uuidString).jpg") }
 
-    func thumbnail(_ id: UUID) -> UIImage? { UIImage(contentsOfFile: thumbURL(id).path) }
+    private var thumbCache: [UUID: UIImage] = [:]
+
+    func thumbnail(_ id: UUID) -> UIImage? {
+        if let t = thumbCache[id] { return t }
+        guard let t = UIImage(contentsOfFile: thumbURL(id).path) else { return nil }
+        thumbCache[id] = t
+        return t
+    }
 
     func setThumbnail(_ id: UUID, jpeg: Data) {
         try? jpeg.write(to: thumbURL(id), options: .atomic)
+        thumbCache[id] = nil
         thumbTick += 1
     }
 
