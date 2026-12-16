@@ -67,6 +67,9 @@ final class EditorModel: ObservableObject {
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
     @Published var shareURLs: [URL] = []
+    @Published private(set) var photoName = ""
+    @Published private(set) var thumbs: [String: UIImage] = [:]
+    private var thumbsPending: Set<String> = []
     @Published var clipboard: Edit?
 
     private var history: [Edit] = [Edit()]
@@ -88,7 +91,14 @@ final class EditorModel: ObservableObject {
         defer { busy = false }
         guard let data = try? await pick.loadTransferable(type: Data.self) else { info = "No se pudo leer la foto"; return }
         let type = pick.supportedContentTypes.first { $0.conforms(to: .rawImage) } ?? pick.supportedContentTypes.first
-        guard let it = library.add(data: data, type: type, assetId: pick.itemIdentifier) else { info = "No hay espacio para copiar la foto"; return }
+        var name: String? = nil
+        let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if let aid = pick.itemIdentifier, st == .authorized || st == .limited,
+           let a = PHAsset.fetchAssets(withLocalIdentifiers: [aid], options: nil).firstObject,
+           let fn = PHAssetResource.assetResources(for: a).first?.originalFilename {
+            name = (fn as NSString).deletingPathExtension
+        }
+        guard let it = library.add(data: data, type: type, assetId: pick.itemIdentifier, name: name) else { info = "No hay espacio para copiar la foto"; return }
         await open(it.id)
     }
 
@@ -103,6 +113,8 @@ final class EditorModel: ObservableObject {
         session = o.session
         photoW = Float(o.session.width); photoH = Float(o.session.height)
         photoProps = o.props
+        thumbs = [:]; thumbsPending = []
+        photoName = it.name ?? Self.dateName(o.props) ?? "Foto"
         hdrView = o.isHDR
         openItem = id
         hasPhoto = true
@@ -131,6 +143,47 @@ final class EditorModel: ObservableObject {
         preview = nil
         session = nil
         cropMode = false
+    }
+
+    private static func dateName(_ props: [String: Any]) -> String? {
+        let exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any]
+        guard let s = exif?[kCGImagePropertyExifDateTimeOriginal as String] as? String else { return nil }
+        let f = DateFormatter(); f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        guard let d = f.date(from: s) else { return nil }
+        let o = DateFormatter(); o.locale = Locale(identifier: "es_ES"); o.dateFormat = "d MMM yyyy, HH:mm"
+        return o.string(from: d)
+    }
+
+    // MARK: miniaturas de filtros (la propia foto con cada filtro)
+
+    func thumb(_ filterId: String?) -> UIImage? { thumbs[filterId ?? ""] }
+
+    func loadThumb(_ filterId: String?) async {
+        let key = filterId ?? ""
+        guard thumbs[key] == nil, !thumbsPending.contains(key), let s = session else { return }
+        thumbsPending.insert(key)
+        let cg: CGImage? = await Task.detached(priority: .utility) { s.filterThumb(filterId) }.value
+        if let cg { thumbs[key] = UIImage(cgImage: cg) }
+        thumbsPending.remove(key)
+    }
+
+    // MARK: valores que enseñan los deslizadores (los de Dream enseñan el valor efectivo, con el look incluido)
+
+    func shown(_ i: Int) -> Float {
+        guard ParamTable.defs[i].id.hasPrefix("dz"), LookLibrary.look(for: edit.filterId) != nil else { return edit[i] }
+        return LookLibrary.effective(edit).edit.v[i]
+    }
+
+    func setShown(_ i: Int, _ v: Float) {
+        guard ParamTable.defs[i].id.hasPrefix("dz"), LookLibrary.look(for: edit.filterId) != nil else { edit[i] = v; return }
+        let delta = LookLibrary.effective(edit).edit.v[i] - edit[i]
+        edit[i] = v - delta
+    }
+
+    func saveLook(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        OwnLookStore.shared.add(name: n.isEmpty ? "Look \(OwnLookStore.shared.looks.count + 1)" : n, edit: edit)
+        info = "Look guardado"
     }
 
     // MARK: historial

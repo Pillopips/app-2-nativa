@@ -35,47 +35,64 @@ struct GalleryView: View {
     private let cols = [GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2)]
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 18) {
-                Text("Editor 2").font(.system(size: 17, weight: .regular))
-                Text("v\(AppInfo.version)").font(.system(size: 11, weight: .light)).foregroundStyle(Color.dim)
-                Spacer()
-                Menu {
-                    Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
-                    Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
-                } label: { Image(systemName: "ellipsis.circle") }
-                PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                    Image(systemName: "plus")
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Menu {
+                        Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
+                        Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
+                        Text("Editor 2 · v\(AppInfo.version)")
+                    } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 44, height: 44) }
+                    Spacer()
+                    if !selected.isEmpty {
+                        Text("\(selected.count) seleccionada\(selected.count == 1 ? "" : "s")").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.soft)
+                    }
                 }
-            }
-            .font(.system(size: 20, weight: .light))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .frame(height: 48)
+                .foregroundStyle(Color.txt)
+                .padding(.horizontal, 12)
+                .frame(height: 48)
+                Text("Estudio")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(Color.txt)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
 
-            if library.items.isEmpty {
-                Spacer()
-                PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                    VStack(spacing: 10) {
-                        Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40, weight: .ultraLight))
-                        Text("Importar una foto").font(.subheadline.weight(.light))
+                if library.items.isEmpty {
+                    Spacer()
+                    VStack(spacing: 12) {
+                        Icon("i-grid", size: 44, lw: 1.1).foregroundStyle(Color.mut)
+                        Text("Aquí aparecerán tus fotos").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.txt)
+                        Text("Toca el botón + para añadir una. Se guardará con sus ajustes para que puedas volver a retocarla cuando quieras.")
+                            .font(.system(size: 13.5)).foregroundStyle(Color.mut)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 40)
                     }
-                    .foregroundStyle(Color.soft)
-                }
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: cols, spacing: 2) {
-                        ForEach(library.items) { it in
-                            cell(it)
+                    .frame(maxWidth: .infinity)
+                    Spacer(); Spacer()
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: cols, spacing: 2) {
+                            ForEach(library.items) { it in cell(it) }
                         }
+                        .padding(.bottom, 90)
                     }
                 }
+                if !model.info.isEmpty {
+                    Text(model.info).font(.system(size: 10.5)).foregroundStyle(Color.dim).lineLimit(1)
+                        .frame(maxWidth: .infinity).padding(.vertical, 3)
+                }
+                if !selected.isEmpty { actionBar }
             }
-            if !model.info.isEmpty {
-                Text(model.info).font(.system(size: 10, weight: .light)).foregroundStyle(Color.dim).lineLimit(1).padding(.vertical, 3)
+            if selected.isEmpty {
+                PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
+                    Icon("i-plus", size: 28, lw: 1.8)
+                        .foregroundStyle(Color.white)
+                        .frame(width: 64, height: 64)
+                        .background(Color.raise2, in: Circle())
+                        .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                }
+                .padding(.trailing, 20).padding(.bottom, 24)
             }
-            if !selected.isEmpty { actionBar }
         }
         .background(Color.bg.ignoresSafeArea())
         .overlay { if model.busy { ProgressView().tint(.white) } }
@@ -112,11 +129,15 @@ struct GalleryView: View {
         let on = selected.contains(it.id)
         return GeometryReader { g in
             ZStack {
-                Color.white.opacity(0.05)
+                Color.raise
                 if let img = library.thumbnail(it.id) {
                     Image(uiImage: img).resizable().scaledToFill().frame(width: g.size.width, height: g.size.width).clipped()
                 }
-                if on { Color.black.opacity(0.35); Image(systemName: "checkmark.circle.fill").font(.system(size: 22, weight: .light)) }
+                if on {
+                    Color.black.opacity(0.35)
+                    Icon("i-check", size: 18, lw: 2.4).foregroundStyle(Color.chipOnTxt)
+                        .frame(width: 26, height: 26).background(Color.chipOn, in: Circle())
+                }
             }
             .id(library.thumbTick)
         }
@@ -131,33 +152,33 @@ struct GalleryView: View {
 
     private var actionBar: some View {
         HStack(spacing: 0) {
-            barButton("Editar", "slider.horizontal.3") {
+            barButton("Editar", "i-adjust") {
                 if let f = selected.first { selected = []; Task { await model.open(f) } }
             }
             .disabled(selected.count != 1)
             Menu {
                 Button("Compartir SDR (JPEG)") { let s = selected; Task { await model.share(s, hdr: false) } }
                 Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true) } }
-            } label: { barLabel("Compartir", "square.and.arrow.up") }
+            } label: { barLabel("Compartir", "i-export") }
             Menu {
                 Button("Copiar ajustes") { if let f = selected.first { model.copyEdit(f) } }
                     .disabled(selected.count != 1)
                 Button("Pegar ajustes") { let s = selected; Task { await model.paste(to: s) } }
                     .disabled(model.clipboard == nil)
-            } label: { barLabel("Look", "wand.and.stars") }
-            barButton("Eliminar", "trash") { confirmDelete = true }
-            barButton("Listo", "xmark") { selected = [] }
+            } label: { barLabel("Look", "i-filters") }
+            barButton("Eliminar", "i-trash") { confirmDelete = true }
+            barButton("Listo", "i-x") { selected = [] }
         }
-        .frame(height: 56)
-        .background(Color.black)
+        .frame(height: 58)
+        .background(Color.chrome)
     }
 
     private func barLabel(_ t: String, _ icon: String) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 19, weight: .light))
-            Text(t).font(.system(size: 10, weight: .light))
+            Icon(icon, size: 22, lw: 1.6)
+            Text(t).font(.system(size: 10.5))
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.txt)
         .frame(maxWidth: .infinity)
     }
 

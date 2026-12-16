@@ -229,6 +229,8 @@ final class DevelopSession {
     private var outKey = ""
     private var outIdx = 0
     private let grainBaker = GrainBaker()
+    private let lock = NSRecursiveLock()          // la vista previa, las miniaturas y la exportación no se pisan
+    private var thumbIn: GPUImage?
     private let dzGrainBaker = GrainBaker(seed: 7, mMin: 0.12)
     private let dreamBaker = DreamBaker()
     var skinGain: Float = 1
@@ -347,6 +349,7 @@ final class DevelopSession {
 
     /// Vista previa rápida (sobre la copia reducida). `showAll` = encuadre completo (Recortar); `hdr` = imagen HDR (lineal extendida).
     func preview(_ edit0: Edit, showAll: Bool = false, hdr: Bool = false, props: [String: Any] = [:]) throws -> CIImage {
+        lock.lock(); defer { lock.unlock() }
         let ef = LookLibrary.effective(edit0)
         let edit = ef.edit
         let sc = Float(proxyIn.width) / Float(width)
@@ -365,6 +368,30 @@ final class DevelopSession {
         return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB])
     }
 
+    /// Miniatura de un filtro o look sobre esta foto (lado largo 200 px) para la tira de filtros.
+    func filterThumb(_ filterId: String?) -> CGImage? {
+        lock.lock(); defer { lock.unlock() }
+        if thumbIn == nil {
+            let long = Double(max(width, height)), k = 200.0 / long
+            let w = max(1, Int((Double(width) * k).rounded())), h = max(1, Int((Double(height) * k).rounded()))
+            if let t = engine.makeImage(w, h) { engine.render(source, into: t); thumbIn = t }
+        }
+        guard let tin = thumbIn, let out = engine.makeImage(tin.width, tin.height) else { return nil }
+        var e0 = Edit()
+        e0.filterId = filterId
+        let ef = LookLibrary.effective(e0)
+        let edit = ef.edit
+        let pl = Placement(w: tin.width, h: tin.height, cw: tin.width, ch: tin.height, m: (1, 0, 0, 1), ox: 0, oy: 0)
+        let zs = Double(max(tin.width, tin.height)) / Double(max(width, height))
+        do {
+            try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
+                           grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
+                           extras: extras(for: edit, scale: zs))
+        } catch { return nil }
+        let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+        return engine.context.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: engine.srgb)
+    }
+
     /// Miniatura JPEG (lado largo 480) para la galería.
     func thumbnail(_ edit: Edit) -> Data? {
         guard let img = try? preview(edit) else { return nil }
@@ -377,6 +404,7 @@ final class DevelopSession {
 
     /// Exportación SDR a resolución completa (JPEG Display P3).
     func exportSDR(_ edit0: Edit, props: [String: Any] = [:]) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
         let ef = LookLibrary.effective(edit0)
         let edit = ef.edit
         let pl = placement(edit, scale: 1, showAll: false)
@@ -398,6 +426,7 @@ final class DevelopSession {
 
     /// Exportación HDR: base SDR con la curva de VSCO + versión HDR; Core Image deriva el mapa de ganancia (HEIC Display P3).
     func exportHDR(_ edit0: Edit, props: [String: Any] = [:]) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
         let ef = LookLibrary.effective(edit0)
         let edit = ef.edit
         guard #available(iOS 18.0, *) else { throw EngineError.msg("El HDR en HEIC necesita iOS 18 o superior") }

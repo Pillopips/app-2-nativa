@@ -9,6 +9,7 @@ struct LibraryItem: Codable, Identifiable, Equatable {
     var file: String            // nombre del original dentro de Documents/originals
     var typeId: String?         // UTType del original (para revelar RAW)
     var assetId: String?        // identificador en Fotos, si lo hay
+    var name: String?           // nombre del archivo original (IMG_1234), si se conoce
     var edit = Edit()
     var added = Date()
     var modified = Date()
@@ -36,12 +37,13 @@ final class Library: ObservableObject {
     }
 
     /// Añade una foto nueva copiando su original dentro de la app.
-    func add(data: Data, type: UTType?, assetId: String?) -> LibraryItem? {
+    func add(data: Data, type: UTType?, assetId: String?, name originalName: String? = nil) -> LibraryItem? {
         let id = UUID()
         let ext = type?.preferredFilenameExtension ?? "img"
         let name = "\(id.uuidString).\(ext)"
         do { try data.write(to: originalsDir.appendingPathComponent(name), options: .atomic) } catch { return nil }
-        let item = LibraryItem(id: id, file: name, typeId: type?.identifier, assetId: assetId)
+        var item = LibraryItem(id: id, file: name, typeId: type?.identifier, assetId: assetId)
+        item.name = originalName
         items.insert(item, at: 0)
         persist()
         return item

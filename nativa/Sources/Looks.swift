@@ -31,6 +31,10 @@ enum LookLibrary {
         guard let f = filterId, f.hasPrefix("look:") else { return nil }
         let parts = f.split(separator: ":", maxSplits: 2).map(String.init)
         guard parts.count == 3 else { return nil }
+        if parts[1] == "dream" {
+            guard let l = UIData.dreamLooks.first(where: { $0.name == parts[2] }) else { return nil }
+            return LookDef(name: l.name, c: l.c, d: l.d)
+        }
         return all[parts[1]]?.first { $0.name == parts[2] }
     }
 

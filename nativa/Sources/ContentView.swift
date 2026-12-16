@@ -1,57 +1,38 @@
 import PhotosUI
 import SwiftUI
 
-extension Color {
-    init(hex: String) {
-        var s = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-        if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
-        var v: UInt64 = 0
-        Scanner(string: s).scanHexInt64(&v)
-        self.init(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
-    }
-    static let bg = Color(red: 0.06, green: 0.06, blue: 0.07)
-    static let soft = Color.white.opacity(0.62)
-    static let dim = Color.white.opacity(0.40)
-}
-
 /// Formato del valor de un ajuste, como en el editor web: ±100 para los de -1…1, grados para los tonos.
-/// Ajustes que son una lista de opciones: nombres y la opción que vale «0» (la de por defecto). Las de Dream empiezan en 1.
-let enumNames: [String: (names: [String], zeroIs: Int, oneBased: Bool)] = [
-    "leakType": (["Borde", "Esquina", "Franja", "Haz", "Velo", "Contorno", "Aleatoria"], 0, false),
-    "dzMode": (["Suave", "Sueño", "Inclinado", "Fantasma", "Lente", "Movimiento"], 1, true),
-    "dzGrainMode": (["Fino", "Medio", "Grueso", "Con color"], 2, true),
-    "dzGlowMode": (["Suave", "Niebla", "Color"], 1, true)
-]
-
 func formatValue(_ v: Float, _ d: ParamDef) -> String {
-    if let e = enumNames[d.id] {
-        var i = Int(v.rounded())
-        if e.oneBased { i = i < 1 ? e.zeroIs : i }
-        let k = e.oneBased ? i - 1 : i
-        return k >= 0 && k < e.names.count ? e.names[k] : "\(i)"
-    }
     if d.step >= 1 { return String(format: "%.0f", v) }
     if d.max - d.min > 2.5 { return String(format: d.min < 0 ? "%+.2f" : "%.2f", v) }
     let x = Int((v * 100).rounded())
-    return d.min < 0 && x > 0 ? "+\(x)" : "\(x)"
+    return d.min < 0 && x > 0 ? "+\(x)" : (x < 0 ? "−\(-x)" : "\(x)")
 }
 
 enum PanelTab: String, CaseIterable, Identifiable {
-    case filters = "Filtros"
-    case adjust = "Ajustes"
-    case effects = "Efectos"
-    case crop = "Recortar"
-    case history = "Historial"
+    case filters, adjust, fx, dream, crop, hist
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .filters: return "camera.filters"
-        case .adjust: return "slider.horizontal.3"
-        case .effects: return "sparkles"
-        case .crop: return "crop.rotate"
-        case .history: return "clock.arrow.circlepath"
+        case .filters: return "i-filters"
+        case .adjust: return "i-adjust"
+        case .fx: return "i-fx"
+        case .dream: return "i-dream"
+        case .crop: return "i-crop"
+        case .hist: return "i-hist"
         }
     }
+}
+
+/// Herramienta abierta («modo foco»): la foto crece y abajo quedan solo sus deslizadores con ✕ · nombre · ✓.
+struct Focus {
+    enum Special { case none, strength, hsl, split, frameStyle, frameColor }
+    var title: String
+    var items: [ToolItem]
+    var options: OptionRow? = nil
+    var seed: String? = nil
+    var special: Special = .none
+    var siblings: [ToolItem] = []      // para el menú del nombre (herramientas del mismo grupo)
 }
 
 /// Raíz: galería o editor.
@@ -64,13 +45,14 @@ struct ContentView: View {
         VStack(spacing: 0) {
             if let v = updates.newVersion {
                 HStack {
-                    Text("Hay una versión nueva: v\(v)").font(.caption.weight(.light))
+                    Text("Hay una versión nueva: v\(v)").font(.system(size: 12))
                     Spacer()
                     Button("Descargar") { if let u = updates.downloadURL { openURL(u) } }
-                        .font(.caption)
+                        .font(.system(size: 12, weight: .semibold))
                 }
-                .padding(.horizontal, 16).padding(.vertical, 6)
-                .background(Color.yellow.opacity(0.16))
+                .foregroundStyle(Color.txt)
+                .padding(.horizontal, 16).padding(.vertical, 7)
+                .background(Color.raise)
             }
             if model.openItem != nil {
                 EditorScreen(model: model)
@@ -84,411 +66,718 @@ struct ContentView: View {
     }
 }
 
+// MARK: - Editor
+
 struct EditorScreen: View {
     @ObservedObject var model: EditorModel
     @State private var tab: PanelTab = .filters
     @State private var adjustGroup = "Luz"
-    @State private var effectsGroup = "Efectos"
+    @State private var fxGroup = "Efectos"
+    @State private var dreamGroup = "Looks"
+    @State private var filterCat = "all"
+    @State private var focus: Focus?
+    @State private var focusStart = Edit()
+    @State private var focusIdx = 0           // dentro del foco: banda del HSL o zona del tono dividido
     @State private var curveCh = 0
-
-    private var curvesOpen: Bool { tab == .adjust && adjustGroup == "Curvas" }
+    @State private var askLook = false
+    @State private var lookName = ""
+    @State private var askExport = false
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if focus == nil { topBar }
             ZStack {
                 MetalCanvas(image: model.preview, tick: model.previewTick)
-                if model.hasPhoto && tab == .crop && !model.comparing {
-                    CropOverlay(model: model)
-                }
-                if model.hasPhoto && curvesOpen {
-                    CurvesOverlay(model: model, ch: curveCh)
-                }
+                if tab == .crop && focus == nil && !model.comparing { CropOverlay(model: model) }
                 if model.busy { ProgressView().tint(.white) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !model.info.isEmpty {
+            if !model.info.isEmpty && focus == nil {
                 Text(model.info)
-                    .font(.system(size: 10, weight: .light))
+                    .font(.system(size: 10.5))
                     .foregroundStyle(Color.dim)
                     .lineLimit(1)
                     .padding(.vertical, 3)
             }
-            panel
-                .frame(height: 132)
-            bottomBar
+            if let f = focus {
+                FocusPanel(model: model, focus: f, idx: $focusIdx,
+                           cancel: { model.edit = focusStart; model.commit(); focus = nil },
+                           done: { model.commit(); focus = nil },
+                           switchTo: { it in focus?.items = [it]; focus?.title = it.label })
+            } else {
+                chipRow.frame(height: 32)
+                strip.frame(height: stripHeight)
+                rail
+            }
         }
         .background(Color.bg.ignoresSafeArea())
         .onChange(of: tab) { t in model.cropMode = (t == .crop) }
+        .alert("Guardar look", isPresented: $askLook) {
+            TextField("Nombre", text: $lookName)
+            Button("Guardar") { model.saveLook(lookName) }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Guarda todos los ajustes de esta foto; al aplicarlo se cargan en los deslizadores.")
+        }
+        .confirmationDialog("Guardar en Fotos", isPresented: $askExport, titleVisibility: .visible) {
+            Button(model.hdrView ? "HDR (HEIC) · recomendado" : "HDR (HEIC)") { Task { await model.export(hdr: true) } }
+            Button(model.hdrView ? "SDR (JPEG)" : "SDR (JPEG) · recomendado") { Task { await model.export(hdr: false) } }
+        }
     }
 
-    // MARK: barra superior
+    private var stripHeight: CGFloat {
+        switch tab {
+        case .hist: return 260
+        case .crop: return 140
+        case .adjust where adjustGroup == "Curvas": return 198
+        default: return 82
+        }
+    }
 
-    private var header: some View {
-        HStack(spacing: 18) {
-            Button { model.close() } label: { Image(systemName: "chevron.left") }
+    // MARK: barra superior (← nombre · deshacer · rehacer · original · HDR · exportar · más)
+
+    private var topBar: some View {
+        HStack(spacing: 0) {
+            Button { model.close() } label: { Icon("i-back", size: 28, lw: 1.5).frame(width: 44, height: 44) }
+            Text(model.photoName)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.soft)
+                .lineLimit(1)
+                .padding(.leading, 2)
+            Spacer(minLength: 4)
+            Button { model.undo() } label: { Icon("i-undo", lw: 1.5).frame(width: 44, height: 44) }
+                .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.35)
+            Button { model.redo() } label: { Icon("i-redo", lw: 1.5).frame(width: 44, height: 44) }
+                .disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.35)
+            Icon("i-eye", lw: 1.5).frame(width: 44, height: 44)
+                .background(model.comparing ? Color.raise2 : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+                .onLongPressGesture(minimumDuration: 0, maximumDistance: 200, pressing: { model.comparing = $0 }, perform: {})
             Button { model.hdrView.toggle() } label: {
                 Text("HDR")
-                    .font(.system(size: 11, weight: model.hdrView ? .semibold : .light))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .overlay(Capsule().stroke(model.hdrView ? Color.white : Color.dim, lineWidth: 1))
-                    .foregroundStyle(model.hdrView ? Color.white : Color.dim)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .padding(.horizontal, 6).frame(height: 20)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(model.hdrView ? Color.txt : Color.dim, lineWidth: 1.2))
+                    .foregroundStyle(model.hdrView ? Color.txt : Color.dim)
+                    .frame(width: 44, height: 44)
             }
-            Spacer()
-            Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                .disabled(!model.canUndo)
-                .opacity(model.canUndo ? 1 : 0.3)
-            Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                .disabled(!model.canRedo)
-                .opacity(model.canRedo ? 1 : 0.3)
-            Image(systemName: model.comparing ? "eye.fill" : "eye")
-                .onLongPressGesture(minimumDuration: 0, maximumDistance: 200, pressing: { model.comparing = $0 }, perform: {})
+            Button { askExport = true } label: { Icon("i-export", lw: 1.5).frame(width: 44, height: 44) }
+                .disabled(model.busy)
             Menu {
-                Button("Guardar SDR (JPEG)") { Task { await model.export(hdr: false) } }
-                Button("Guardar HDR (HEIC)") { Task { await model.export(hdr: true) } }
-            } label: {
-                Text("Exportar").font(.subheadline.weight(.regular))
-                    .padding(.horizontal, 12).padding(.vertical, 5)
-                    .background(Color.white, in: Capsule())
-                    .foregroundStyle(Color.black)
-            } primaryAction: {
-                Task { await model.export(hdr: model.hdrView) }
-            }
-            .disabled(model.busy)
+                Button { lookName = ""; askLook = true } label: { Label("Guardar look", systemImage: "bookmark") }
+                Button(role: .destructive) { model.resetAll() } label: { Label("Restablecer todo", systemImage: "arrow.counterclockwise") }
+            } label: { Icon("i-more", lw: 1.5).frame(width: 44, height: 44) }
         }
-        .font(.system(size: 19, weight: .light))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16)
+        .foregroundStyle(Color.soft)
+        .padding(.horizontal, 4)
         .frame(height: 44)
     }
 
-    // MARK: panel de herramientas
+    // MARK: barra de navegación (solo iconos)
 
-    @ViewBuilder private var panel: some View {
-        switch tab {
-        case .filters:
-            FiltersPanel(model: model)
-        case .adjust:
-            VStack(spacing: 0) {
-                ChipRow(items: ["Luz", "Detalle", "Color", "Look", "Tono dividido", "HSL", "Curvas"], selected: $adjustGroup)
-                if adjustGroup == "Curvas" {
-                    CurveChannelRow(model: model, ch: $curveCh)
-                } else {
-                    ParamStrip(model: model, items: ParamTable.group(adjustGroup))
-                        .id(adjustGroup)
-                }
-            }
-        case .effects:
-            VStack(spacing: 0) {
-                ChipRow(items: ["Efectos", "Grano", "Dream", "Marco"], selected: $effectsGroup)
-                ParamStrip(model: model, items: effectItems).id(effectsGroup)
-            }
-        case .crop:
-            CropPanel(model: model)
-        case .history:
-            HistoryPanel(model: model)
-        }
-    }
-
-    private var effectItems: [ParamItem] {
-        switch effectsGroup {
-        case "Grano": return ParamTable.group("Grano") + ParamTable.group("Grano avanzado")
-        case "Dream": return ParamTable.group("Dream")
-        case "Marco": return ParamTable.group("Marco")
-        default: return ParamTable.group("Efectos")
-        }
-    }
-
-    private var bottomBar: some View {
+    private var rail: some View {
         HStack(spacing: 0) {
             ForEach(PanelTab.allCases) { t in
                 Button { tab = t } label: {
-                    Image(systemName: t.icon)
-                        .font(.system(size: 21, weight: .light))
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .foregroundStyle(tab == t ? Color.white : Color.white.opacity(0.38))
-                        .overlay(alignment: .topTrailing) {
-                            if dot(t) { Circle().fill(Color.yellow).frame(width: 5, height: 5).offset(x: -18, y: 9) }
+                    Icon(t.icon, size: 26, lw: 1.5)
+                        .foregroundStyle(tab == t ? Color.white : Color.railOff)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .overlay(alignment: .top) {
+                            if dot(t) {
+                                Circle().fill(Color.white).frame(width: 6, height: 6)
+                                    .overlay(Circle().stroke(Color.bg, lineWidth: 2))
+                                    .offset(x: 16, y: 9)
+                            }
                         }
                 }
-                .accessibilityLabel(t.rawValue)
+                .buttonStyle(.plain)
             }
         }
+        .frame(height: 48)
     }
 
-    /// Punto en el icono cuando esa pestaña tiene algo aplicado.
-    private func dot(_ t: PanelTab) -> Bool {
-        let e = model.edit
-        switch t {
-        case .filters: return e.filterId != nil
-        case .adjust:
-            let g: Set<String> = ["Luz", "Detalle", "Color", "Look", "Tono dividido", "HSL"]
-            return !e.curves.isIdentity || ParamTable.defs.enumerated().contains { g.contains($0.element.group) && abs(e.v[$0.offset] - $0.element.def) > 1e-4 }
-        case .effects:
-            let g: Set<String> = ["Efectos", "Grano", "Grano avanzado", "Dream", "Marco"]
-            return ParamTable.defs.enumerated().contains { g.contains($0.element.group) && abs(e.v[$0.offset] - $0.element.def) > 1e-4 }
-        case .crop: return !e.geo.isIdentity
-        case .history: return false
+    private func changed(_ ids: [String]) -> Bool {
+        ids.contains { id in
+            guard let i = ParamTable.index[id] else { return false }
+            return abs(model.edit.v[i] - ParamTable.defs[i].def) > 1e-4
         }
     }
-}
 
-// MARK: - Controles reutilizables
+    private func dot(_ t: PanelTab) -> Bool {
+        let e = model.edit
+        let dreamLook = e.filterId?.hasPrefix("look:dream:") ?? false
+        switch t {
+        case .filters: return e.filterId != nil && !dreamLook
+        case .adjust:
+            let ids = UIData.adjust.flatMap { $0.items.map { $0.id } } + ParamTable.defs.map { $0.id }.filter { $0.hasPrefix("hsl") }
+            return changed(ids) || !e.curves.isIdentity
+        case .fx:
+            let ids = UIData.fx.flatMap { $0.items.map { $0.id } } + grainIds + ["frStyle", "leakType"]
+            return changed(ids)
+        case .dream: return changed(ParamTable.group("Dream").map { $0.def.id }) || dreamLook
+        case .crop: return !e.geo.isIdentity
+        case .hist: return false
+        }
+    }
 
-struct ChipRow: View {
-    let items: [String]
-    @Binding var selected: String
-    var body: some View {
+    // MARK: fila de chips + acción
+
+    private var chipRow: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { chips }
+                    .padding(.leading, 14).padding(.trailing, 12)
+            }
+            action
+        }
+    }
+
+    @ViewBuilder private var chips: some View {
+        switch tab {
+        case .filters:
+            ForEach(filterCats, id: \.0) { c in WebChip(title: c.1, on: filterCat == c.0) { filterCat = c.0 } }
+        case .adjust:
+            ForEach(["Luz", "Color", "Detalle", "Look", "Tono dividido", "HSL", "Curvas"], id: \.self) { g in
+                WebChip(title: g, on: adjustGroup == g) { adjustGroup = g }
+            }
+        case .fx:
+            ForEach(["Efectos", "Grano", "Marco"], id: \.self) { g in WebChip(title: g, on: fxGroup == g) { fxGroup = g } }
+        case .dream:
+            ForEach(["Looks", "Ajustes"], id: \.self) { g in WebChip(title: g, on: dreamGroup == g) { dreamGroup = g } }
+        case .crop:
+            WebChip(title: "Recortar", on: true) {}
+        case .hist:
+            WebChip(title: "Historial", on: true) {}
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        if tab == .filters || tab == .hist {
+            ActionPill(icon: "i-bookmark", title: "Guardar look") { lookName = ""; askLook = true }.padding(.trailing, 12)
+        } else if tab == .crop {
+            ActionPill(icon: "i-reset", title: "Restablecer") { model.edit.geo = Geometry(); model.commit() }.padding(.trailing, 12)
+        } else if tab == .fx && fxGroup == "Grano" {
+            ActionPill(icon: "i-reset", title: "Restablecer") { resetIds(grainIds) }.padding(.trailing, 12)
+        }
+    }
+
+    private var filterCats: [(String, String)] {
+        var c = [("all", "Todos"), ("real", "Copias"), ("vsco", "VSCO"), ("film", "Película"), ("trend", "Tendencia"), ("look", "Looks")]
+        if !OwnLookStore.shared.looks.isEmpty { c.append(("mine", "Míos")) }
+        return c
+    }
+
+    private var grainIds: [String] { ParamTable.group("Grano").map { $0.def.id } + ParamTable.group("Grano avanzado").map { $0.def.id } }
+
+    private func resetIds(_ ids: [String]) {
+        for id in ids { if let i = ParamTable.index[id] { model.edit[i] = ParamTable.defs[i].def } }
+        model.commit()
+    }
+
+    // MARK: tira de herramientas
+
+    @ViewBuilder private var strip: some View {
+        switch tab {
+        case .filters: FilterStrip(model: model, cat: filterCat) { title in open(Focus(title: title, items: [], special: .strength)) }
+        case .adjust: adjustStrip
+        case .fx: fxStrip
+        case .dream: dreamStrip
+        case .crop: CropPanel(model: model)
+        case .hist: HistoryPanel(model: model)
+        }
+    }
+
+    private func open(_ f: Focus, at i: Int = 0) {
+        focusStart = model.edit
+        focusIdx = i
+        focus = f
+    }
+
+    private func knob(_ it: ToolItem, siblings: [ToolItem]) -> some View {
+        let def = it.def
+        let v = model.shown(it.index)
+        let mod = def.map { abs(v - $0.def) > 1e-4 } ?? false
+        return ToolKnob(icon: UIData.icon(it.id, it.label), label: it.label, modified: mod, value: def.map { formatValue(v, $0) }) {
+            open(Focus(title: it.label, items: [it], siblings: siblings))
+        }
+    }
+
+    private func pieceKnob(_ g: ToolGroup) -> some View {
+        ToolKnob(icon: g.icon, label: g.name, modified: changed(g.items.map { $0.id } + [g.options?.id].compactMap { $0 })) {
+            open(Focus(title: g.name, items: g.items, options: g.options, seed: g.seed))
+        }
+    }
+
+    private func row<C: View>(@ViewBuilder _ c: () -> C) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(items, id: \.self) { c in
-                    Button { selected = c } label: {
-                        Text(c)
-                            .font(.system(size: 12.5, weight: selected == c ? .regular : .light))
-                            .padding(.horizontal, 12).frame(height: 26)
-                            .background(selected == c ? Color(white: 0.95) : Color.clear, in: Capsule())
-                            .foregroundStyle(selected == c ? Color.black : Color.soft)
+            HStack(alignment: .center, spacing: 8) { c() }
+                .padding(.leading, 14).padding(.trailing, 18)
+                .frame(maxHeight: .infinity)
+        }
+    }
+
+    private func items(_ group: String) -> [ToolItem] {
+        ParamTable.group(group).map { ToolItem(id: $0.def.id, label: $0.def.label) }
+    }
+
+    @ViewBuilder private var adjustStrip: some View {
+        if adjustGroup == "Curvas" {
+            CurvesPanel(model: model, ch: $curveCh)
+        } else if adjustGroup == "HSL" {
+            row {
+                ForEach([("H", "Tono", "t-hue"), ("S", "Saturación", "t-sat"), ("L", "Luminosidad", "t-lum")], id: \.0) { k in
+                    let ids = (0..<8).map { "hsl\(k.0)\($0)" }
+                    ToolKnob(icon: k.2, label: k.1, modified: changed(ids)) {
+                        open(Focus(title: k.1, items: ids.map { ToolItem(id: $0, label: k.1) }, special: .hsl))
+                    }
+                }
+            }
+        } else if adjustGroup == "Tono dividido" {
+            row {
+                ForEach(Array([("sh", "Sombras", "t-shadows"), ("mid", "Medios", "t-mid"), ("hi", "Luces", "t-high")].enumerated()), id: \.0) { zi, z in
+                    ToolKnob(icon: z.2, label: z.1, modified: changed(["\(z.0)Sat"])) {
+                        open(Focus(title: "Tono dividido", items: [], special: .split), at: zi)
+                    }
+                }
+            }
+        } else {
+            let g = UIData.adjust.first { $0.name == adjustGroup }
+            row { ForEach(g?.items ?? []) { it in knob(it, siblings: g?.items ?? []) } }
+        }
+    }
+
+    @ViewBuilder private var fxStrip: some View {
+        if fxGroup == "Grano" {
+            row {
+                ForEach(items("Grano")) { it in knob(it, siblings: items("Grano")) }
+                Rectangle().fill(Color(hex: "#3a3a40")).frame(width: 1, height: 14).padding(.horizontal, 4)
+                ForEach(UIData.grainTypes) { gt in
+                    Button {
+                        for id in grainIds {
+                            if let i = ParamTable.index[id] { model.edit[i] = gt.p[id] ?? ParamTable.defs[i].def }
+                        }
+                        model.commit()
+                    } label: {
+                        Text(gt.name)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                            .padding(.horizontal, 9).frame(width: 112, height: 56, alignment: .leading)
+                            .background(Color.raise, in: RoundedRectangle(cornerRadius: 12))
+                            .foregroundStyle(Color.soft)
                     }
                     .buttonStyle(.plain)
                 }
+                Rectangle().fill(Color(hex: "#3a3a40")).frame(width: 1, height: 14).padding(.horizontal, 4)
+                ForEach(items("Grano avanzado")) { it in knob(it, siblings: items("Grano avanzado")) }
             }
-            .padding(.horizontal, 14)
+        } else if fxGroup == "Marco" {
+            row {
+                ToolKnob(icon: "i-frame", label: "Estilo", modified: changed(["frStyle", "frThick", "frFit"])) {
+                    open(Focus(title: "Estilo", items: [ToolItem(id: "frThick", label: "Grosor")], special: .frameStyle))
+                }
+                ToolKnob(icon: "t-hue", label: "Color", modified: changed(["frHue", "frSat", "frLum"])) {
+                    open(Focus(title: "Color", items: [ToolItem(id: "frHue", label: "Tono"), ToolItem(id: "frSat", label: "Intensidad"),
+                                                        ToolItem(id: "frLum", label: "Brillo")], special: .frameColor))
+                }
+                ToolKnob(icon: "t-vig", label: "Forma", modified: changed(["frRound", "frShadow"])) {
+                    open(Focus(title: "Forma", items: [ToolItem(id: "frRound", label: "Esquinas"), ToolItem(id: "frShadow", label: "Sombra")]))
+                }
+                ToolKnob(icon: "t-rough", label: "Variación", modified: changed(["frRough"])) {
+                    open(Focus(title: "Variación", items: [ToolItem(id: "frRough", label: "Irregularidad")], seed: "frSeed"))
+                }
+            }
+        } else {
+            row { ForEach(UIData.fx) { g in pieceKnob(g) } }
         }
-        .frame(height: 38)
+    }
+
+    @ViewBuilder private var dreamStrip: some View {
+        if dreamGroup == "Looks" {
+            FilterStrip(model: model, cat: "dream") { title in open(Focus(title: title, items: [], special: .strength)) }
+        } else {
+            row { ForEach(UIData.dream) { g in pieceKnob(g) } }
+        }
     }
 }
 
-/// Tira de ajustes al estilo VSCO: círculos con el valor; al tocar uno se abre su deslizador.
-struct ParamStrip: View {
+// MARK: - Modo herramienta (foco)
+
+struct FocusPanel: View {
     @ObservedObject var model: EditorModel
-    let items: [ParamItem]
-    @State private var focus: Int?
+    let focus: Focus
+    @Binding var idx: Int
+    let cancel: () -> Void
+    let done: () -> Void
+    let switchTo: (ToolItem) -> Void
+
+    private func binding(_ i: Int) -> Binding<Float> {
+        Binding(get: { model.shown(i) }, set: { model.setShown(i, $0) })
+    }
+
+    private func slider(_ it: ToolItem, label: String?, tint: Color? = nil) -> some View {
+        let d = it.def ?? ParamTable.defs[0]
+        let i = it.index
+        let isHue = d.id.hasSuffix("Hue") || d.id == "frHue"
+        return WebSlider(value: binding(i), range: d.min...d.max, origin: d.def, hue: isHue,
+                         tint: tint, label: label, valueText: formatValue(model.shown(i), d), onEnd: { model.commit() })
+    }
 
     var body: some View {
-        if let f = focus, let item = items.first(where: { $0.index == f }) {
-            FocusSlider(model: model, item: item) { focus = nil }
-        } else {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 6) { content }
+                    .padding(.horizontal, 26).padding(.top, 6)
+            }
+            .frame(maxHeight: 330)
+            .fixedSize(horizontal: false, vertical: true)
+            bar
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch focus.special {
+        case .strength:
+            WebSlider(value: Binding(get: { model.edit.strength * 100 }, set: { model.edit.strength = $0 / 100 }), range: 0...200, origin: 100,
+                      valueText: String(format: "%.0f", model.edit.strength * 100), onEnd: { model.commit() })
+        case .hsl:
+            hslContent
+        case .split:
+            splitContent
+        case .frameStyle:
+            frameStyleContent
+        case .frameColor:
+            ForEach(focus.items) { it in slider(it, label: it.label) }
+            HStack(spacing: 6) {
+                ForEach(UIData.frColors, id: \.name) { c in
+                    WebPill(title: c.name, on: false, height: 34) {
+                        model.edit[P.frHue] = c.hsl[0]; model.edit[P.frSat] = c.hsl[1]; model.edit[P.frLum] = c.hsl[2]; model.commit()
+                    }
+                }
+                Spacer()
+            }
+        case .none:
+            plainContent
+        }
+    }
+
+    @ViewBuilder private var hslContent: some View {
+        let b = UIData.bands.indices.contains(idx) ? UIData.bands[idx] : (name: "", color: "#ffffff")
+        if focus.items.indices.contains(idx) {
+            slider(focus.items[idx], label: b.name, tint: Color(hex: b.color))
+        }
+        HStack(spacing: 0) {
+            ForEach(UIData.bands.indices, id: \.self) { k in
+                Button { idx = k } label: {
+                    Circle().fill(Color(hex: UIData.bands[k].color))
+                        .frame(width: 30, height: 30)
+                        .overlay(Circle().stroke(Color.white, lineWidth: idx == k ? 2 : 0).padding(-4))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var splitContent: some View {
+        let z = ["sh", "mid", "hi"][min(max(idx, 0), 2)]
+        HStack(spacing: 6) {
+            ForEach(Array(["Sombras", "Medios", "Luces"].enumerated()), id: \.0) { k, n in
+                WebPill(title: n, on: idx == k, height: 34) { idx = k }.frame(maxWidth: 116)
+            }
+        }
+        .padding(.bottom, 4)
+        slider(ToolItem(id: "\(z)Hue", label: "Tono"), label: "Tono")
+        slider(ToolItem(id: "\(z)Sat", label: "Intensidad"), label: "Intensidad")
+    }
+
+    @ViewBuilder private var frameStyleContent: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(UIData.frVisible, id: \.self) { k in
+                    WebPill(title: UIData.frStyles.indices.contains(k) ? UIData.frStyles[k] : "\(k)",
+                            on: Int(model.edit[P.frStyle].rounded()) == k, height: 34) { pickFrame(k) }
+                }
+            }
+        }
+        HStack(spacing: 6) {
+            ForEach(Array(["Mantener formato", "Bordes iguales"].enumerated()), id: \.0) { k, n in
+                WebPill(title: n, on: Int(model.edit[P.frFit].rounded()) == k, height: 34) { model.edit[P.frFit] = Float(k); model.commit() }
+            }
+            Spacer()
+        }
+        ForEach(focus.items) { it in slider(it, label: it.label) }
+    }
+
+    @ViewBuilder private var plainContent: some View {
+        let multi = focus.items.count > 1
+        ForEach(focus.items) { it in slider(it, label: multi ? it.label : nil) }
+        if let o = focus.options {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(items) { item in
-                        let v = model.edit[item.index]
-                        let changed = abs(v - item.def.def) > 1e-4
-                        Button { focus = item.index } label: {
-                            VStack(spacing: 6) {
-                                Circle()
-                                    .stroke(changed ? Color.white : Color.white.opacity(0.25), lineWidth: changed ? 1.2 : 0.8)
-                                    .frame(width: 46, height: 46)
-                                    .overlay(Text(formatValue(v, item.def)).font(.system(size: 12, weight: .light)).monospacedDigit()
-                                        .lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 4))
-                                Text(item.def.label)
-                                    .font(.system(size: 10.5, weight: .light))
-                                    .foregroundStyle(changed ? Color.white : Color.soft)
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(2)
-                                    .frame(width: 64)
-                            }
+                HStack(spacing: 6) {
+                    ForEach(Array(o.names.enumerated()), id: \.0) { k, n in
+                        WebPill(title: n, on: optionIndex(o) == k, height: 34) { setOption(o, k) }
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        if let sd = focus.seed, let si = ParamTable.index[sd] {
+            HStack(spacing: 14) {
+                Text("Semilla").font(.system(size: 12.5)).foregroundStyle(Color.mut)
+                Button { model.edit[si] = max(0, model.edit[si] - 1); model.commit() } label: { Icon("i-minus", size: 20) }
+                Text(String(format: "%.0f", model.edit[si])).font(.system(size: 15, weight: .semibold)).monospacedDigit().frame(minWidth: 44)
+                Button { model.edit[si] = min(9999, model.edit[si] + 1); model.commit() } label: { Icon("i-plus", size: 20) }
+                Button { model.edit[si] = Float(Int.random(in: 1...9999)); model.commit() } label: { Icon("i-dice", size: 22) }
+            }
+            .foregroundStyle(Color.soft)
+            .frame(height: 48)
+        }
+    }
+
+    private func optionIndex(_ o: OptionRow) -> Int {
+        guard let i = ParamTable.index[o.id] else { return 0 }
+        let v = Int(model.shown(i).rounded())
+        if o.zeroIs > 0 { return (v < 1 ? o.zeroIs : v) - 1 }
+        return v
+    }
+
+    private func setOption(_ o: OptionRow, _ k: Int) {
+        guard let i = ParamTable.index[o.id] else { return }
+        model.setShown(i, Float(o.zeroIs > 0 ? k + 1 : k))
+        model.commit()
+    }
+
+    /// Cambiar de estilo: si el color no se había tocado, se pone el que sugiere el estilo; los estilos irregulares sacan semilla nueva.
+    private func pickFrame(_ k: Int) {
+        let prev = Int(model.edit[P.frStyle].rounded())
+        let cur = [model.edit[P.frHue], model.edit[P.frSat], model.edit[P.frLum]]
+        var untouched = prev == 0
+        if UIData.frSugg.indices.contains(prev) {
+            let s = UIData.frSugg[prev]
+            if abs(cur[0] - s[0]) < 0.6 && abs(cur[1] - s[1]) < 0.006 && abs(cur[2] - s[2]) < 0.006 { untouched = true }
+        }
+        if k > 0, untouched, UIData.frSugg.indices.contains(k) {
+            model.edit[P.frHue] = UIData.frSugg[k][0]; model.edit[P.frSat] = UIData.frSugg[k][1]; model.edit[P.frLum] = UIData.frSugg[k][2]
+        }
+        if k >= 6 { model.edit[P.frSeed] = Float(Int.random(in: 1...9999)) }
+        model.edit[P.frStyle] = Float(k)
+        model.commit()
+    }
+
+    private var bar: some View {
+        HStack {
+            Button(action: cancel) { Icon("i-x", size: 26, lw: 1.7).frame(width: 48, height: 48) }
+                .foregroundStyle(.white)
+            Spacer()
+            if focus.siblings.count > 1 {
+                Menu {
+                    ForEach(focus.siblings) { s in
+                        Button("\(s.label)  \(s.def.map { formatValue(model.shown(s.index), $0) } ?? "")") { switchTo(s) }
+                    }
+                } label: { titlePill(chevron: true) }
+            } else {
+                titlePill(chevron: false)
+            }
+            Spacer()
+            Button { reset() } label: { Icon("i-reset", size: 22, lw: 1.6).frame(width: 48, height: 48) }
+                .foregroundStyle(Color.soft)
+            Button(action: done) { Icon("i-check", size: 26, lw: 1.7).frame(width: 48, height: 48) }
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 58)
+    }
+
+    private func titlePill(chevron: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(focus.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            if chevron { Icon("i-chev", size: 16, lw: 2.2) }
+        }
+        .padding(.leading, 18).padding(.trailing, chevron ? 13 : 18).frame(height: 38)
+        .background(Color.chipOn, in: Capsule())
+        .foregroundStyle(Color.chipOnTxt)
+    }
+
+    /// Restablece lo que enseña el foco.
+    private func reset() {
+        switch focus.special {
+        case .strength:
+            model.edit.strength = 1
+        case .hsl:
+            if focus.items.indices.contains(idx) { model.edit[focus.items[idx].index] = 0 }
+        case .split:
+            let z = ["sh", "mid", "hi"][min(max(idx, 0), 2)]
+            for id in ["\(z)Hue", "\(z)Sat"] { if let i = ParamTable.index[id] { model.edit[i] = ParamTable.defs[i].def } }
+        default:
+            var ids = focus.items.map { $0.id }
+            if let o = focus.options { ids.append(o.id) }
+            if focus.special == .frameStyle { ids += ["frStyle", "frFit"] }
+            for id in ids { if let i = ParamTable.index[id] { model.edit[i] = ParamTable.defs[i].def } }
+        }
+        model.commit()
+    }
+}
+
+// MARK: - Filtros (la propia foto con cada filtro)
+
+struct FilterStrip: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var own = OwnLookStore.shared
+    let cat: String
+    let openStrength: (String) -> Void
+    private let lib = FilterLibrary.shared
+
+    struct Entry: Identifiable {
+        let fid: String?
+        let name: String
+        let colors: [String]
+        var id: String { fid ?? "" }
+    }
+    struct Group: Identifiable {
+        let id: String
+        let title: String
+        let entries: [Entry]
+    }
+
+    private func looks(_ key: String) -> [Entry] {
+        (LookLibrary.all[key] ?? []).map { Entry(fid: LookLibrary.id(key, $0.name), name: $0.name, colors: $0.c) }
+    }
+
+    private var groups: [Group] {
+        let real = Group(id: "real", title: "Copias exactas", entries: lib.filters.filter { $0.custom == true }.map { Entry(fid: $0.id, name: $0.name, colors: $0.c) })
+        let film = Group(id: "film", title: "Película analógica", entries: looks("film"))
+        let trend = Group(id: "trend", title: "Tendencia", entries: looks("trend"))
+        let look = Group(id: "look", title: "Looks", entries: looks("looks"))
+        switch cat {
+        case "real": return [real]
+        case "film": return [film]
+        case "trend": return [trend]
+        case "look": return [look]
+        case "vsco":
+            return lib.collections.filter { $0 != "Copias exactas" }.map { col in
+                Group(id: col, title: col, entries: lib.filters.filter { $0.col == col }.map { Entry(fid: $0.id, name: $0.name, colors: $0.c) })
+            }
+        case "dream":
+            var gs: [String] = []
+            for l in UIData.dreamLooks where !gs.contains(l.group) { gs.append(l.group) }
+            return gs.map { g in
+                Group(id: g, title: g, entries: UIData.dreamLooks.filter { $0.group == g }.map { Entry(fid: LookLibrary.id("dream", $0.name), name: $0.name, colors: $0.c) })
+            }
+        case "mine": return []
+        default: return [real, film, trend, look]
+        }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 8) {
+                tile(Entry(fid: nil, name: "Ninguno", colors: ["#2a2a2e", "#55555c"]))
+                if cat == "mine" {
+                    ForEach(own.looks) { l in
+                        Button { model.applyOwnLook(l) } label: { tileBody(name: l.name, image: nil, colors: ["#3a3a40", "#8a8a90"], on: false) }
+                            .buttonStyle(.plain)
+                            .contextMenu { Button(role: .destructive) { own.remove(l.id) } label: { Label("Eliminar look", systemImage: "trash") } }
+                    }
+                } else {
+                    ForEach(groups) { g in
+                        VerticalHeader(text: g.title)
+                        ForEach(g.entries) { e in tile(e) }
+                    }
+                }
+            }
+            .padding(.leading, 14).padding(.trailing, 18).padding(.top, 2)
+        }
+    }
+
+    private func tile(_ e: Entry) -> some View {
+        let on = model.edit.filterId == e.fid
+        return Button {
+            if on, e.fid != nil { openStrength(e.name) }
+            else { model.edit.filterId = e.fid; model.edit.strength = 1; model.commit() }
+        } label: {
+            tileBody(name: e.name, image: model.thumb(e.fid), colors: e.colors, on: on)
+        }
+        .buttonStyle(.plain)
+        .task { await model.loadThumb(e.fid) }
+    }
+
+    private func tileBody(name: String, image: UIImage?, colors: [String], on: Bool) -> some View {
+        VStack(spacing: 5) {
+            ZStack(alignment: .bottomTrailing) {
+                if let im = image {
+                    Image(uiImage: im).resizable().scaledToFill().frame(width: 66, height: 66).clipped()
+                } else {
+                    LinearGradient(colors: colors.map { Color(hex: $0) }, startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+                if on {
+                    Icon("i-adjust", size: 13, lw: 2).foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(Color.black.opacity(0.62), in: Circle())
+                        .padding(4)
+                }
+            }
+            .frame(width: 66, height: 66)
+            .clipShape(RoundedRectangle(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).stroke(on ? Color.white : Color.clear, lineWidth: 2))
+            Text(name).font(.system(size: 10.5)).lineLimit(1).frame(width: 66)
+                .foregroundStyle(on ? Color.white : Color.mut)
+        }
+    }
+}
+
+// MARK: - Curvas: el gráfico a la izquierda y los canales a la derecha
+
+struct CurvesPanel: View {
+    @ObservedObject var model: EditorModel
+    @Binding var ch: Int
+    @State private var drag: Int?
+    private let names = ["RGB", "R", "G", "B"]
+    private let colors: [Color] = [.white, Color(hex: "#ff5a5a"), Color(hex: "#4cc26b"), Color(hex: "#4a7de8")]
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            graph.frame(width: 180, height: 180)
+            VStack(spacing: 8) {
+                LazyVGrid(columns: [GridItem(.fixed(54)), GridItem(.fixed(54))], spacing: 0) {
+                    ForEach(0..<4, id: \.self) { i in
+                        Button { ch = i } label: {
+                            Text(names[i]).font(.system(size: 12.5, weight: ch == i ? .semibold : .regular))
+                                .frame(width: 54, height: 44)
+                                .background(ch == i ? Color.raise2 : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                                .foregroundStyle(ch == i ? colors[i] : Color.soft)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-            }
-        }
-    }
-}
-
-struct FocusSlider: View {
-    @ObservedObject var model: EditorModel
-    let item: ParamItem
-    let close: () -> Void
-
-    var body: some View {
-        let b = Binding<Float>(get: { model.edit[item.index] }, set: { model.edit[item.index] = $0 })
-        VStack(spacing: 10) {
-            HStack {
-                Text(item.def.label).font(.system(size: 13, weight: .light))
-                Spacer()
-                Text(formatValue(b.wrappedValue, item.def)).font(.system(size: 13, weight: .light)).monospacedDigit()
-            }
-            Slider(value: b, in: item.def.min...item.def.max) { editing in if !editing { model.commit() } }
-                .tint(.white)
-            HStack {
-                Button { b.wrappedValue = item.def.def; model.commit() } label: {
-                    Image(systemName: "arrow.counterclockwise").font(.system(size: 17, weight: .light))
-                }
-                Spacer()
-                Button(action: close) { Image(systemName: "checkmark").font(.system(size: 19, weight: .light)) }
-            }
-            .foregroundStyle(.white)
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 8)
-    }
-}
-
-// MARK: - Filtros
-
-struct FiltersPanel: View {
-    @ObservedObject var model: EditorModel
-    @ObservedObject var own = OwnLookStore.shared
-    @State private var col = "Instant"
-    @State private var showStrength = false
-    @State private var askName = false
-    @State private var newName = ""
-    private let lib = FilterLibrary.shared
-
-    private var collections: [String] {
-        ["Mis looks"] + LookLibrary.collections.map { $0.title } + lib.collections
-    }
-
-    var body: some View {
-        if showStrength, let fid = model.edit.filterId {
-            VStack(spacing: 10) {
-                HStack {
-                    Text(LookLibrary.displayName(fid)).font(.system(size: 13, weight: .light))
-                    Spacer()
-                    Text(String(format: "%.0f", model.edit.strength * 100)).font(.system(size: 13, weight: .light)).monospacedDigit()
-                }
-                Slider(value: $model.edit.strength, in: 0...2) { editing in if !editing { model.commit() } }
-                    .tint(.white)
-                HStack {
-                    Button { model.edit.strength = 1; model.commit() } label: { Image(systemName: "arrow.counterclockwise") }
-                    Spacer()
-                    Button { showStrength = false } label: { Image(systemName: "checkmark") }
-                }
-                .font(.system(size: 18, weight: .light))
-                .foregroundStyle(.white)
-            }
-            .padding(.horizontal, 22).padding(.top, 8)
-        } else {
-            VStack(spacing: 4) {
-                ChipRow(items: collections, selected: $col)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        if col == "Mis looks" {
-                            tile(name: "Guardar", colors: ["#1c1c20", "#1c1c20"], selected: false, icon: "plus") {
-                                newName = ""; askName = true
-                            }
-                            ForEach(own.looks) { l in
-                                tile(name: l.name, colors: ["#3a3a40", "#8a8a90"], selected: false) { model.applyOwnLook(l) }
-                                    .contextMenu {
-                                        Button(role: .destructive) { own.remove(l.id) } label: { Label("Eliminar look", systemImage: "trash") }
-                                    }
-                            }
-                        } else {
-                            tile(name: "Ninguno", colors: ["#2a2a2e", "#55555c"], selected: model.edit.filterId == nil) {
-                                model.edit.filterId = nil; model.commit()
-                            }
-                            ForEach(items, id: \.id) { f in
-                                tile(name: f.name, colors: f.colors, selected: model.edit.filterId == f.id) {
-                                    if model.edit.filterId == f.id { showStrength = true }
-                                    else { model.edit.filterId = f.id; model.edit.strength = 1; model.commit() }
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                }
-            }
-            .alert("Guardar look", isPresented: $askName) {
-                TextField("Nombre", text: $newName)
-                Button("Guardar") {
-                    let n = newName.trimmingCharacters(in: .whitespaces)
-                    own.add(name: n.isEmpty ? "Look \(own.looks.count + 1)" : n, edit: model.edit)
-                }
-                Button("Cancelar", role: .cancel) {}
-            } message: {
-                Text("Guarda todos los ajustes actuales; al aplicarlo se cargan en los deslizadores.")
-            }
-        }
-    }
-
-    private struct Item { let id: String; let name: String; let colors: [String] }
-
-    private var items: [Item] {
-        if let c = LookLibrary.collections.first(where: { $0.title == col }) {
-            return (LookLibrary.all[c.key] ?? []).map { Item(id: LookLibrary.id(c.key, $0.name), name: $0.name, colors: $0.c) }
-        }
-        return lib.filters.filter { $0.col == col }.map { Item(id: $0.id, name: $0.name, colors: $0.c) }
-    }
-
-    private func tile(name: String, colors: [String], selected: Bool, icon: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(LinearGradient(colors: colors.map { Color(hex: $0) }, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 58, height: 58)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? Color.white : Color.clear, lineWidth: 1.5))
-                    .overlay {
-                        if selected { Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .light)).foregroundStyle(.white) }
-                        else if let icon { Image(systemName: icon).font(.system(size: 20, weight: .light)).foregroundStyle(.white) }
-                    }
-                Text(name).font(.system(size: 10.5, weight: selected ? .regular : .light)).lineLimit(1).frame(width: 62)
-                    .foregroundStyle(selected ? Color.white : Color.soft)
-            }
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Curvas (el editor va encima de la foto)
-
-struct CurveChannelRow: View {
-    @ObservedObject var model: EditorModel
-    @Binding var ch: Int
-    private let names = ["RGB", "Rojo", "Verde", "Azul"]
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 6) {
-                ForEach(0..<4, id: \.self) { i in
-                    Button { ch = i } label: {
-                        Text(names[i])
-                            .font(.system(size: 12.5, weight: ch == i ? .regular : .light))
-                            .padding(.horizontal, 12).frame(height: 26)
-                            .background(ch == i ? Color(white: 0.95) : Color.clear, in: Capsule())
-                            .foregroundStyle(ch == i ? Color.black : Color.soft)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            HStack(spacing: 28) {
                 Button { model.edit.curves[ch] = CurveSet.identity; model.commit() } label: {
-                    Label("Restablecer canal", systemImage: "arrow.counterclockwise")
+                    HStack(spacing: 5) { Icon("i-reset", size: 16); Text("Este canal").font(.system(size: 12)) }
+                        .frame(width: 112, height: 40)
+                        .background(Color.raise, in: Capsule())
+                        .foregroundStyle(Color.soft)
                 }
-                Button { model.edit.curves = CurveSet(); model.commit() } label: {
-                    Label("Todas", systemImage: "trash")
-                }
+                .buttonStyle(.plain)
             }
-            .font(.system(size: 12, weight: .light))
-            .foregroundStyle(Color.soft)
-            Text("Toca para añadir un punto · arrástralo fuera para quitarlo")
-                .font(.system(size: 10, weight: .light)).foregroundStyle(Color.dim)
+            Spacer(minLength: 0)
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 14)
     }
-}
 
-struct CurvesOverlay: View {
-    @ObservedObject var model: EditorModel
-    let ch: Int
-    @State private var drag: Int?
-    private let colors: [Color] = [.white, Color(red: 1, green: 0.35, blue: 0.35), Color(red: 0.35, green: 0.9, blue: 0.4), Color(red: 0.4, green: 0.6, blue: 1)]
-
-    var body: some View {
+    private var graph: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height) * 0.86
+            let side = min(geo.size.width, geo.size.height)
             Canvas { ctx, size in
                 let s = size.width
-                ctx.fill(Path(CGRect(x: 0, y: 0, width: s, height: s)), with: .color(.black.opacity(0.35)))
+                ctx.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: s, height: s), cornerRadius: 8), with: .color(Color.raise))
                 var grid = Path()
                 for i in 1..<4 {
                     let t = s * CGFloat(i) / 4
                     grid.move(to: CGPoint(x: t, y: 0)); grid.addLine(to: CGPoint(x: t, y: s))
                     grid.move(to: CGPoint(x: 0, y: t)); grid.addLine(to: CGPoint(x: s, y: t))
                 }
-                ctx.stroke(grid, with: .color(.white.opacity(0.15)), lineWidth: 0.5)
-                ctx.stroke(Path(CGRect(x: 0, y: 0, width: s, height: s)), with: .color(.white.opacity(0.35)), lineWidth: 0.5)
+                ctx.stroke(grid, with: .color(.white.opacity(0.08)), lineWidth: 1)
+                var diag = Path()
+                diag.move(to: CGPoint(x: 0, y: s)); diag.addLine(to: CGPoint(x: s, y: 0))
+                ctx.stroke(diag, with: .color(.white.opacity(0.12)), lineWidth: 1)
                 let pts = model.edit.curves[ch]
                 let f = CurveSet.evaluator(pts)
                 var path = Path()
@@ -497,10 +786,12 @@ struct CurvesOverlay: View {
                     let p = CGPoint(x: CGFloat(x) * s, y: (1 - CGFloat(min(1, max(0, f(x))))) * s)
                     if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
                 }
-                ctx.stroke(path, with: .color(colors[ch]), lineWidth: 1.5)
+                ctx.stroke(path, with: .color(colors[ch]), lineWidth: 2)
                 for p in pts {
                     let c = CGPoint(x: CGFloat(p[0]) * s, y: (1 - CGFloat(p[1])) * s)
-                    ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(colors[ch]), lineWidth: 1.5)
+                    let r = CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)
+                    ctx.fill(Path(ellipseIn: r), with: .color(Color.bg))
+                    ctx.stroke(Path(ellipseIn: r), with: .color(colors[ch]), lineWidth: 2)
                 }
             }
             .frame(width: side, height: side)
@@ -508,7 +799,6 @@ struct CurvesOverlay: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in move(v.location, side) }
                 .onEnded { v in finish(v.location, side) })
-            .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
     }
 
@@ -516,7 +806,8 @@ struct CurvesOverlay: View {
         let x = Float(min(1, max(0, loc.x / side))), y = Float(min(1, max(0, 1 - loc.y / side)))
         var pts = model.edit.curves[ch].sorted { $0[0] < $1[0] }
         if drag == nil {
-            var best = -1, bd: Float = 0.08
+            var best = -1
+            var bd: Float = 0.09
             for (i, p) in pts.enumerated() {
                 let d = ((p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y)).squareRoot()
                 if d < bd { bd = d; best = i }
@@ -542,154 +833,42 @@ struct CurvesOverlay: View {
     }
 }
 
-// MARK: - Recortar
+// MARK: - Recortar (proporciones como en la web; enderezar, giro y espejo como en la app)
 
 struct CropPanel: View {
     @ObservedObject var model: EditorModel
-    @State private var aspect = "orig"
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(Geometry.aspects) { a in
-                        let on = model.edit.geo.aspect == a.id
-                        Button {
+                        WebPill(title: a.label, on: model.edit.geo.aspect == a.id) {
                             model.edit.geo.aspect = a.id; model.edit.geo.resetCrop(); model.commit()
-                        } label: {
-                            Text(a.label)
-                                .font(.system(size: 12.5, weight: on ? .regular : .light))
-                                .padding(.horizontal, 12).frame(height: 26)
-                                .background(on ? Color(white: 0.95) : Color.clear, in: Capsule())
-                                .foregroundStyle(on ? Color.black : Color.soft)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 14)
             }
-            .frame(height: 34)
             HStack(spacing: 12) {
-                Text("Enderezar").font(.system(size: 12, weight: .light)).foregroundStyle(Color.soft)
+                Icon("t-angle", size: 20).foregroundStyle(Color.mut)
                 Slider(value: Binding(get: { model.edit.geo.angle },
                                       set: { model.edit.geo.angle = ($0 * 10).rounded() / 10; model.edit.geo.resetCrop() }),
                        in: -45...45) { editing in if !editing { model.commit() } }
                     .tint(.white)
-                Text(String(format: "%+.1f°", model.edit.geo.angle)).font(.system(size: 12, weight: .light)).monospacedDigit()
+                Text(String(format: "%+.1f°", model.edit.geo.angle)).font(.system(size: 12)).monospacedDigit()
+                    .foregroundStyle(Color.soft)
                     .frame(width: 48, alignment: .trailing)
             }
             .padding(.horizontal, 18)
-            HStack(spacing: 34) {
-                Button { model.edit.geo.quarter = (model.edit.geo.quarter + 1) % 4; model.edit.geo.resetCrop(); model.commit() } label: {
-                    Image(systemName: "rotate.right")
-                }
-                Button { model.edit.geo.flip.toggle(); model.edit.geo.resetCrop(); model.commit() } label: {
-                    Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
-                }
-                Button { model.edit.geo = Geometry(); model.commit() } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                }
+            HStack(spacing: 30) {
+                Button { model.edit.geo.quarter = (model.edit.geo.quarter + 3) % 4; model.edit.geo.resetCrop(); model.commit() } label: { Icon("i-rotl", size: 24) }
+                Button { model.edit.geo.quarter = (model.edit.geo.quarter + 1) % 4; model.edit.geo.resetCrop(); model.commit() } label: { Icon("i-rotr", size: 24) }
+                Button { model.edit.geo.flip.toggle(); model.edit.geo.resetCrop(); model.commit() } label: { Icon("i-flip", size: 24) }
             }
-            .font(.system(size: 20, weight: .light))
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.soft)
         }
-        .padding(.top, 4)
-    }
-}
-
-/// Marco de recorte encima del encuadre completo: se mueve arrastrando dentro y se redimensiona desde las esquinas.
-struct CropOverlay: View {
-    @ObservedObject var model: EditorModel
-    @State private var mode = 0              // 0 nada, 1 mover, 2 esquina
-    @State private var start = (w: Float(0), h: Float(0), ox: Float(0), oy: Float(0))
-    @State private var fixed = (x: Float(0), y: Float(0))
-    @State private var sign = (x: Float(1), y: Float(1))
-
-    var body: some View {
-        GeometryReader { geo in
-            let g = model.edit.geo
-            let fr = g.frame(model.photoW, model.photoH)
-            let fit = min(geo.size.width / CGFloat(fr.0), geo.size.height / CGFloat(fr.1))   // puntos por píxel de la foto
-            let cx = geo.size.width / 2, cy = geo.size.height / 2
-            let r = g.resolved(model.photoW, model.photoH, showAll: false)
-            let rect = CGRect(x: cx + CGFloat(r.ox - r.w / 2) * fit, y: cy + CGFloat(r.oy - r.h / 2) * fit,
-                              width: CGFloat(r.w) * fit, height: CGFloat(r.h) * fit)
-            ZStack {
-                Path { p in
-                    p.addRect(CGRect(origin: .zero, size: geo.size))
-                    p.addRect(rect)
-                }
-                .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
-                Path { p in
-                    for i in 1..<3 {
-                        let x = rect.minX + rect.width * CGFloat(i) / 3, y = rect.minY + rect.height * CGFloat(i) / 3
-                        p.move(to: CGPoint(x: x, y: rect.minY)); p.addLine(to: CGPoint(x: x, y: rect.maxY))
-                        p.move(to: CGPoint(x: rect.minX, y: y)); p.addLine(to: CGPoint(x: rect.maxX, y: y))
-                    }
-                }
-                .stroke(Color.white.opacity(0.35), lineWidth: 0.5)
-                Rectangle().path(in: rect).stroke(Color.white, lineWidth: 1)
-                ForEach(0..<4, id: \.self) { i in
-                    let px = i % 2 == 0 ? rect.minX : rect.maxX, py = i < 2 ? rect.minY : rect.maxY
-                    Path { p in
-                        let dx: CGFloat = i % 2 == 0 ? 16 : -16, dy: CGFloat = i < 2 ? 16 : -16
-                        p.move(to: CGPoint(x: px + dx, y: py)); p.addLine(to: CGPoint(x: px, y: py)); p.addLine(to: CGPoint(x: px, y: py + dy))
-                    }
-                    .stroke(Color.white, lineWidth: 3)
-                }
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in changed(v, rect: rect, fit: Float(fit), r: r) }
-                .onEnded { _ in mode = 0; model.commit() })
-        }
-    }
-
-    private func changed(_ v: DragGesture.Value, rect: CGRect, fit: Float, r: (w: Float, h: Float, ox: Float, oy: Float)) {
-        let W = model.photoW, H = model.photoH
-        if mode == 0 {
-            start = r
-            let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
-                           CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]
-            var best = -1, bd: CGFloat = 36
-            for (i, c) in corners.enumerated() {
-                let d = hypot(c.x - v.startLocation.x, c.y - v.startLocation.y)
-                if d < bd { bd = d; best = i }
-            }
-            if best >= 0 {
-                mode = 2
-                sign = (best % 2 == 0 ? -1 : 1, best < 2 ? -1 : 1)
-                fixed = (r.ox - sign.x * r.w / 2, r.oy - sign.y * r.h / 2)   // esquina opuesta
-            } else if rect.contains(v.startLocation) {
-                mode = 1
-            } else { mode = -1 }
-        }
-        var g = model.edit.geo
-        let tx = Float(v.translation.width) / fit, ty = Float(v.translation.height) / fit
-        if mode == 1 {
-            // mover: la mayor fracción del desplazamiento que deja el recorte dentro de la foto
-            var lo: Float = 0, hi: Float = 1
-            if g.fits(W, H, cx: start.ox + tx, cy: start.oy + ty, a: start.w / 2, b: start.h / 2) { lo = 1 }
-            else { for _ in 0..<14 { let m = (lo + hi) / 2; if g.fits(W, H, cx: start.ox + tx * m, cy: start.oy + ty * m, a: start.w / 2, b: start.h / 2) { lo = m } else { hi = m } } }
-            g.w = start.w; g.h = start.h; g.ox = start.ox + tx * lo; g.oy = start.oy + ty * lo
-        } else if mode == 2 {
-            let qx = start.ox + sign.x * start.w / 2 + tx, qy = start.oy + sign.y * start.h / 2 + ty
-            var w = max(64, (qx - fixed.x) * sign.x), h = max(64, (qy - fixed.y) * sign.y)
-            if let ar = g.ratio(W, H) { if w / h > ar { w = h * ar } else { h = w / ar } }
-            func place(_ k: Float) -> (Float, Float, Float, Float) {
-                let ww = w * k, hh = h * k
-                return (ww, hh, fixed.x + sign.x * ww / 2, fixed.y + sign.y * hh / 2)
-            }
-            var k: Float = 1
-            var c = place(1)
-            if !g.fits(W, H, cx: c.2, cy: c.3, a: c.0 / 2, b: c.1 / 2) {
-                var lo: Float = 0.02, hi: Float = 1
-                for _ in 0..<16 { let m = (lo + hi) / 2; let t = place(m); if g.fits(W, H, cx: t.2, cy: t.3, a: t.0 / 2, b: t.1 / 2) { lo = m } else { hi = m } }
-                k = lo; c = place(k)
-            }
-            g.w = c.0; g.h = c.1; g.ox = c.2; g.oy = c.3
-        } else { return }
-        model.edit.geo = g
+        .padding(.top, 6)
     }
 }
 
@@ -700,6 +879,7 @@ struct HistoryPanel: View {
 
     private struct Row: Identifiable {
         let id: String
+        let icon: String
         let title: String
         let value: String
         let reset: () -> Void
@@ -709,18 +889,17 @@ struct HistoryPanel: View {
         var out: [Row] = []
         let e = model.edit
         if let f = e.filterId {
-            let name = LookLibrary.displayName(f)
-            out.append(Row(id: "filter", title: "Filtro · \(name)", value: String(format: "%.0f", e.strength * 100)) {
+            out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.0f", e.strength * 100)) {
                 model.edit.filterId = nil; model.commit()
             })
         }
         for (i, d) in ParamTable.defs.enumerated() where abs(e.v[i] - d.def) > 1e-4 {
-            out.append(Row(id: d.id, title: "\(d.group) · \(d.label)", value: formatValue(e.v[i], d)) {
+            out.append(Row(id: d.id, icon: UIData.icon(d.id, d.label), title: d.label, value: formatValue(e.v[i], d)) {
                 model.edit[i] = d.def; model.commit()
             })
         }
         if !e.curves.isIdentity {
-            out.append(Row(id: "curves", title: "Curvas", value: "") { model.edit.curves = CurveSet(); model.commit() })
+            out.append(Row(id: "curves", icon: "i-curves", title: "Curvas", value: "") { model.edit.curves = CurveSet(); model.commit() })
         }
         if !e.geo.isIdentity {
             var parts: [String] = []
@@ -728,7 +907,7 @@ struct HistoryPanel: View {
             if e.geo.quarter % 4 != 0 { parts.append("\(e.geo.quarter * 90)°") }
             if e.geo.flip { parts.append("espejo") }
             if e.geo.w > 0 || e.geo.aspect != "orig" { parts.append(Geometry.aspects.first { $0.id == e.geo.aspect }?.label ?? "") }
-            out.append(Row(id: "geo", title: "Recorte", value: parts.joined(separator: " · ")) { model.edit.geo = Geometry(); model.commit() })
+            out.append(Row(id: "geo", icon: "i-crop", title: "Recorte", value: parts.joined(separator: " · ")) { model.edit.geo = Geometry(); model.commit() })
         }
         return out
     }
@@ -736,25 +915,25 @@ struct HistoryPanel: View {
     var body: some View {
         let r = rows
         if r.isEmpty {
-            Text("Sin ajustes aplicados").font(.system(size: 13, weight: .light)).foregroundStyle(Color.dim)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("Todavía no has cambiado ningún ajuste de esta foto.")
+                .font(.system(size: 13)).foregroundStyle(Color.mut)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 14)
         } else {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(r) { row in
-                        HStack {
-                            Text(row.title).font(.system(size: 13, weight: .light))
+                        HStack(spacing: 12) {
+                            Icon(row.icon, size: 18, lw: 1.6).foregroundStyle(Color.mut)
+                            Text(row.title).font(.system(size: 13.5)).foregroundStyle(Color.txt)
                             Spacer()
-                            Text(row.value).font(.system(size: 13, weight: .light)).monospacedDigit().foregroundStyle(Color.soft)
-                            Button(action: row.reset) {
-                                Image(systemName: "xmark").font(.system(size: 12, weight: .light)).foregroundStyle(Color.dim)
-                                    .frame(width: 32, height: 32)
-                            }
+                            Text(row.value).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.soft)
+                            Button(action: row.reset) { Icon("i-x", size: 16, lw: 2).foregroundStyle(Color.dim).frame(width: 32, height: 40) }
                         }
-                        .padding(.horizontal, 18)
-                        Divider().overlay(Color.white.opacity(0.06)).padding(.horizontal, 18)
+                        Divider().overlay(Color.white.opacity(0.07))
                     }
                 }
+                .padding(.horizontal, 18)
             }
         }
     }
