@@ -1,8 +1,62 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import CoreVideo
+import ImageIO
 import Metal
 
-/// Motor de imagen: Core Image sobre Metal, en espacio lineal ampliado (conserva el HDR).
+/// Parámetros extra del sombreador (el orden y el tamaño coinciden con `struct Extra` de Develop.metal: 16 Float).
+struct Extra {
+    var lutAmt: Float = 0
+    var capOn: Float = 0
+    var capY: Float = 1
+    var capZ: Float = 1
+    var imgMean: Float = 0.5
+    var imgBlack: Float = 0.02
+    var imgWhite: Float = 0.98
+    var imgChroma: Float = 0.1
+    var hslAny: Float = 0
+    var hdr: Float = 0
+    var bodyK: Float = 1
+    var hdrAmt: Float = 1
+    var curveOn: Float = 0
+    var blurScale: Float = 0
+    var pad0: Float = 0
+    var pad1: Float = 0
+}
+
+struct ImageStats {
+    var mean: Float = 0.5
+    var black: Float = 0.02
+    var white: Float = 0.98
+    var chroma: Float = 0.1
+
+    static func compute(rgba: [UInt8]) -> ImageStats {
+        let n = rgba.count / 4
+        guard n > 0 else { return ImageStats() }
+        var hist = [Int](repeating: 0, count: 256)
+        var sum: Float = 0, chr: Float = 0
+        for i in 0..<n {
+            let r = Float(rgba[i * 4]) / 255, g = Float(rgba[i * 4 + 1]) / 255, b = Float(rgba[i * 4 + 2]) / 255
+            let l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            sum += l
+            hist[min(255, Int((l * 255).rounded()))] += 1
+            chr += ((r - l) * (r - l) + (g - l) * (g - l) + (b - l) * (b - l)).squareRoot()
+        }
+        func pct(_ q: Float) -> Float {
+            var a = 0
+            for i in 0..<256 { a += hist[i]; if Float(a) >= q * Float(n) { return Float(i) / 255 } }
+            return 1
+        }
+        return ImageStats(mean: sum / Float(n), black: pct(0.02), white: pct(0.98), chroma: chr / Float(n))
+    }
+}
+
+enum EngineError: LocalizedError {
+    case msg(String)
+    var errorDescription: String? { if case .msg(let m) = self { return m }; return nil }
+}
+
+/// Motor: Core Image para abrir y escribir archivos, un sombreador Metal propio para el revelado.
 final class ImageEngine {
     static let shared = ImageEngine()
 
@@ -10,54 +64,201 @@ final class ImageEngine {
     let queue: MTLCommandQueue
     let context: CIContext
     let displayP3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    let extSRGB = CGColorSpace(name: CGColorSpace.extendedSRGB)!
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    let extLinearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+    private(set) var cache: CVMetalTextureCache?
+    private(set) var pipeline: MTLComputePipelineState?
+    private(set) var initError: String?
+    private var dummy2D: MTLTexture?
+    private var dummy3D: MTLTexture?
+    private(set) var identityCurve = [Float](repeating: 0, count: 768)
 
     private init() {
         let dev = MTLCreateSystemDefaultDevice()!
         device = dev
         queue = dev.makeCommandQueue()!
-        let working = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
         context = CIContext(mtlCommandQueue: queue, options: [
-            .workingColorSpace: working,
+            .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!,
             .workingFormat: CIFormat.RGBAh,
             .cacheIntermediates: false
         ])
+        var c: CVMetalTextureCache?
+        CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &c)
+        cache = c
+        if cache == nil { initError = "No se pudo crear la caché de texturas" }
+        if let lib = dev.makeDefaultLibrary(), let fn = lib.makeFunction(name: "develop") {
+            do { pipeline = try dev.makeComputePipelineState(function: fn) }
+            catch { initError = "Sombreador: \(error.localizedDescription)" }
+        } else { initError = "No se encontró el sombreador Metal" }
+        let d2 = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+        d2.usage = [.shaderRead, .shaderWrite]
+        dummy2D = dev.makeTexture(descriptor: d2)
+        let d3 = MTLTextureDescriptor()
+        d3.textureType = .type3D; d3.pixelFormat = .rgba8Unorm; d3.width = 1; d3.height = 1; d3.depth = 1; d3.usage = .shaderRead
+        dummy3D = dev.makeTexture(descriptor: d3)
+        for ch in 0..<3 { for i in 0..<256 { identityCurve[ch * 256 + i] = Float(i) / 255 } }
     }
 
-    /// Aplica los ajustes a la imagen. Es perezoso: no calcula nada hasta que se dibuja o se exporta.
-    func apply(_ a: Adjustments, to src: CIImage) -> CIImage {
-        var img = src
-        if a.exposure != 0 {
-            let f = CIFilter.exposureAdjust()
-            f.inputImage = img
-            f.ev = Float(a.exposure)
-            img = f.outputImage ?? img
-        }
-        if a.contrast != 1 || a.saturation != 1 || a.brightness != 0 {
-            let f = CIFilter.colorControls()
-            f.inputImage = img
-            f.contrast = Float(a.contrast)
-            f.saturation = Float(a.saturation)
-            f.brightness = Float(a.brightness)
-            img = f.outputImage ?? img
-        }
-        return img
+    func makeImage(_ w: Int, _ h: Int) -> GPUImage? {
+        guard let c = cache else { return nil }
+        return GPUImage(width: w, height: h, cache: c)
     }
 
-    /// Exporta a resolución completa en HEIC (Display P3).
-    func exportHEIC(_ image: CIImage) throws -> Data {
-        var fmt = CIFormat.RGBA8
-        if #available(iOS 17.0, *) { fmt = .RGB10 }   // 10 bits por canal cuando el sistema lo permite
-        do {
-            if let d = try context.heifRepresentation(of: image, format: fmt, colorSpace: displayP3, options: [:]) { return d }
-            throw EngineError.msg("Core Image no devolvió datos")
-        } catch {
-            if error is EngineError { throw error }
-            throw EngineError.msg("Core Image no pudo crear el HEIC (\(error.localizedDescription))")
+    /// Pinta una imagen de Core Image (reescalada si hace falta) dentro de una GPUImage, en sRGB extendido.
+    func render(_ img: CIImage, into g: GPUImage) {
+        let e = img.extent
+        var im = img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+        if Int(e.width.rounded()) != g.width || Int(e.height.rounded()) != g.height {
+            let f = CIFilter.lanczosScaleTransform()
+            f.inputImage = im
+            f.scale = Float(Double(g.height) / Double(e.height))
+            f.aspectRatio = Float((Double(g.width) / Double(e.width)) / (Double(g.height) / Double(e.height)))
+            im = f.outputImage ?? im
         }
+        context.render(im, to: g.pixelBuffer, bounds: CGRect(x: 0, y: 0, width: g.width, height: g.height), colorSpace: extSRGB)
+    }
+
+    /// Ejecuta el revelado. Con `hdr` escribe `base` y `hdrOut`; si no, `out`.
+    func run(src: GPUImage, blur: MTLTexture, lut: MTLTexture?, edit: Edit, stats: ImageStats,
+             out: GPUImage?, base: GPUImage?, hdrOut: GPUImage?, hdr: Bool) throws {
+        guard let pipe = pipeline, let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder(),
+              let d2 = dummy2D, let d3 = dummy3D else { throw EngineError.msg(initError ?? "Motor no disponible") }
+        var x = Extra()
+        x.lutAmt = lut != nil ? edit.strength : 0
+        x.imgMean = stats.mean; x.imgBlack = stats.black; x.imgWhite = stats.white; x.imgChroma = stats.chroma
+        x.hslAny = edit.hslAny ? 1 : 0
+        x.hdr = hdr ? 1 : 0
+        let longSide = Float(max(src.width, src.height)), blurLong = Float(max(blur.width, blur.height))
+        x.blurScale = max(0, log2(longSide / blurLong))
+        enc.setComputePipelineState(pipe)
+        enc.setTexture(src.texture, index: 0)
+        enc.setTexture(blur, index: 1)
+        enc.setTexture(lut ?? d3, index: 2)
+        enc.setTexture(out?.texture ?? d2, index: 3)
+        enc.setTexture(base?.texture ?? d2, index: 4)
+        enc.setTexture(hdrOut?.texture ?? d2, index: 5)
+        edit.v.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 0) }
+        enc.setBytes(&x, length: MemoryLayout<Extra>.stride, index: 1)
+        identityCurve.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 2) }
+        let tg = MTLSize(width: 16, height: 16, depth: 1)
+        enc.dispatchThreads(MTLSize(width: src.width, height: src.height, depth: 1), threadsPerThreadgroup: tg)
+        enc.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        if let e = cb.error { throw EngineError.msg("Metal: \(e.localizedDescription)") }
     }
 }
 
-enum EngineError: LocalizedError {
-    case msg(String)
-    var errorDescription: String? { if case .msg(let m) = self { return m }; return nil }
+/// Una foto abierta: original de Core Image, copia reducida para la vista previa y textura de desenfoque.
+final class DevelopSession {
+    let engine = ImageEngine.shared
+    let source: CIImage
+    let width: Int
+    let height: Int
+    let stats: ImageStats
+    private let proxyIn: GPUImage
+    private let blurTex: MTLTexture
+    private var outs: [GPUImage] = []
+    private var outIdx = 0
+
+    init?(image: CIImage) {
+        let e = image.extent
+        guard e.width >= 1, e.height >= 1, e.width.isFinite, e.height.isFinite else { return nil }
+        let eng = ImageEngine.shared
+        let moved = image.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+        let w0 = Int(e.width.rounded()), h0 = Int(e.height.rounded())
+        source = moved
+        width = w0; height = h0
+        let long = Double(max(w0, h0))
+        func size(_ maxSide: Double) -> (Int, Int) {
+            let k = min(1.0, maxSide / long)
+            return (max(1, Int((Double(w0) * k).rounded())), max(1, Int((Double(h0) * k).rounded())))
+        }
+        let (pw, ph) = size(2048)
+        guard let pin = eng.makeImage(pw, ph) else { return nil }
+        eng.render(moved, into: pin)
+        proxyIn = pin
+        let (bw, bh) = size(1024)
+        guard let small = eng.makeImage(bw, bh) else { return nil }
+        eng.render(moved, into: small)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: bw, height: bh, mipmapped: true)
+        desc.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        guard let bt = eng.device.makeTexture(descriptor: desc), let cb = eng.queue.makeCommandBuffer(),
+              let blit = cb.makeBlitCommandEncoder() else { return nil }
+        blit.copy(from: small.texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: bw, height: bh, depth: 1), to: bt, destinationSlice: 0, destinationLevel: 0,
+                  destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.generateMipmaps(for: bt)
+        blit.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        blurTex = bt
+        // estadísticas de la foto original (96 px de lado largo)
+        let k = 96.0 / long
+        let sw = max(1, Int((Double(w0) * k).rounded())), sh = max(1, Int((Double(h0) * k).rounded()))
+        var buf = [UInt8](repeating: 0, count: sw * sh * 4)
+        let f = CIFilter.lanczosScaleTransform()
+        f.inputImage = moved
+        f.scale = Float(Double(sh) / Double(h0))
+        f.aspectRatio = Float((Double(sw) / Double(w0)) / (Double(sh) / Double(h0)))
+        let tiny = f.outputImage ?? moved
+        eng.context.render(tiny, toBitmap: &buf, rowBytes: sw * 4, bounds: CGRect(x: 0, y: 0, width: sw, height: sh),
+                           format: .RGBA8, colorSpace: eng.srgb)
+        stats = ImageStats.compute(rgba: buf)
+        for _ in 0..<3 { if let o = eng.makeImage(pw, ph) { outs.append(o) } }
+        if outs.isEmpty { return nil }
+    }
+
+    private func lut(for edit: Edit) -> MTLTexture? {
+        guard let id = edit.filterId else { return nil }
+        return FilterLibrary.shared.texture(for: id, device: engine.device)
+    }
+
+    /// Vista previa rápida (sobre la copia reducida).
+    func preview(_ edit: Edit) throws -> CIImage {
+        let o = outs[outIdx % outs.count]
+        outIdx += 1
+        try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o, base: nil, hdrOut: nil, hdr: false)
+        return CIImage(cvPixelBuffer: o.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+    }
+
+    /// Exportación SDR a resolución completa (JPEG Display P3).
+    func exportSDR(_ edit: Edit) throws -> Data {
+        guard let full = engine.makeImage(width, height), let out = engine.makeImage(width, height) else {
+            throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
+        }
+        engine.render(source, into: full)
+        try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false)
+        let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+        let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        guard let d = engine.context.jpegRepresentation(of: ci, colorSpace: engine.displayP3, options: [q: 0.95]) else {
+            throw EngineError.msg("Core Image no pudo crear el JPEG")
+        }
+        return d
+    }
+
+    /// Exportación HDR: base SDR con la curva de VSCO + versión HDR; Core Image deriva el mapa de ganancia (HEIC Display P3).
+    func exportHDR(_ edit: Edit) throws -> Data {
+        guard #available(iOS 18.0, *) else { throw EngineError.msg("El HDR en HEIC necesita iOS 18 o superior") }
+        guard let base = engine.makeImage(width, height), let hdr = engine.makeImage(width, height) else {
+            throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
+        }
+        do {   // la copia a tamaño completo del original se libera al salir de este bloque
+            guard let src = engine.makeImage(width, height) else {
+                throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
+            }
+            engine.render(source, into: src)
+            try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true)
+        }
+        let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+        let hdrCI = CIImage(cvPixelBuffer: hdr.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
+        do {
+            if let d = try engine.context.heifRepresentation(of: baseCI, format: .RGBA8, colorSpace: engine.displayP3, options: [.hdrImage: hdrCI]) { return d }
+            throw EngineError.msg("Core Image no devolvió datos")
+        } catch {
+            if error is EngineError { throw error }
+            throw EngineError.msg("Core Image no pudo escribir el HEIC con HDR (\(error.localizedDescription))")
+        }
+    }
 }

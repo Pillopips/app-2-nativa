@@ -4,13 +4,28 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum AppInfo {
+    static let version = "0.2"
+}
+
 @MainActor
 final class EditorModel: ObservableObject {
-    @Published var adjustments = Adjustments()
-    @Published var source: CIImage?
-    @Published var sourceID = 0
+    @Published var edit = Edit() {
+        didSet { if edit != oldValue { requestRender() } }
+    }
+    @Published var preview: CIImage?
+    @Published var previewTick = 0
     @Published var info = "Elige una foto"
     @Published var busy = false
+    @Published var hasPhoto = false
+
+    private var session: DevelopSession?
+    private var pending: Edit?
+    private var rendering = false
+
+    init() {
+        if let e = ImageEngine.shared.initError { info = "Error del motor: \(e)" }
+    }
 
     func load(_ item: PhotosPickerItem) async {
         busy = true
@@ -21,49 +36,75 @@ final class EditorModel: ObservableObject {
         let isRaw = type?.conforms(to: .rawImage) ?? false
         let hint = type?.identifier
         let t0 = Date()
-        let img = await Task.detached(priority: .userInitiated) {
-            PhotoLoader.load(data: data, isRaw: isRaw, typeHint: hint)
+        let made: (DevelopSession, CGSize)? = await Task.detached(priority: .userInitiated) { () -> (DevelopSession, CGSize)? in
+            guard let img = PhotoLoader.load(data: data, isRaw: isRaw, typeHint: hint),
+                  let s = DevelopSession(image: img) else { return nil }
+            return (s, img.extent.size)
         }.value
-        guard let img else { info = "Formato no compatible"; return }
-        source = img
-        sourceID += 1
-        adjustments = Adjustments()
-        let mp = img.extent.width * img.extent.height / 1_000_000
+        guard let (s, size) = made else { info = "Formato no compatible"; return }
+        session = s
+        hasPhoto = true
+        edit = Edit()
+        requestRender()
+        let mp = size.width * size.height / 1_000_000
         info = String(format: "%.0f × %.0f px · %.1f MP%@ · abierta en %.1f s",
-                      img.extent.width, img.extent.height, mp, isRaw ? " · RAW" : "", Date().timeIntervalSince(t0))
+                      size.width, size.height, mp, isRaw ? " · RAW" : "", Date().timeIntervalSince(t0))
     }
 
-    func export() async {
-        guard let src = source else { return }
+    private func requestRender() {
+        pending = edit
+        guard !rendering, session != nil else { return }
+        rendering = true
+        Task { await drain() }
+    }
+
+    private func drain() async {
+        while let e = pending {
+            pending = nil
+            guard let s = session else { break }
+            let result: Result<CIImage, Error> = await Task.detached(priority: .userInitiated) {
+                do { return .success(try s.preview(e)) } catch { return .failure(error) }
+            }.value
+            switch result {
+            case .success(let img): preview = img; previewTick += 1
+            case .failure(let err): info = "Error: \(err.localizedDescription)"
+            }
+        }
+        rendering = false
+    }
+
+    func export(hdr: Bool) async {
+        guard let s = session else { return }
         busy = true
         defer { busy = false }
-        info = "Exportando a resolución completa…"
-        let adj = adjustments
+        info = hdr ? "Exportando HDR a resolución completa…" : "Exportando a resolución completa…"
+        let e = edit
         let t0 = Date()
         let result: Result<Data, Error> = await Task.detached(priority: .userInitiated) {
             do {
-                let out = ImageEngine.shared.apply(adj, to: src)
-                return .success(try ImageEngine.shared.exportHEIC(out))
+                if hdr { return .success(try s.exportHDR(e)) }
+                return .success(try s.exportSDR(e))
             } catch { return .failure(error) }
         }.value
         switch result {
-        case .failure(let e):
-            info = "Error al exportar: \(e.localizedDescription)"
+        case .failure(let err):
+            info = "Error al exportar: \(err.localizedDescription)"
         case .success(let data):
-            let ok = await Self.save(data)
+            let ok = await Self.save(data, type: hdr ? .heic : .jpeg)
             let mb = Double(data.count) / 1_000_000
-            info = ok ? String(format: "Guardada en Fotos · %.1f MB · %.1f s", mb, Date().timeIntervalSince(t0)) : "No se pudo guardar en Fotos (revisa el permiso)"
+            info = ok ? String(format: "Guardada en Fotos (%@) · %.1f MB · %.1f s", hdr ? "HDR" : "SDR", mb, Date().timeIntervalSince(t0))
+                      : "No se pudo guardar en Fotos (revisa el permiso)"
         }
     }
 
-    private static func save(_ data: Data) async -> Bool {
+    private static func save(_ data: Data, type: UTType) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { return false }
         return await withCheckedContinuation { cont in
             PHPhotoLibrary.shared().performChanges({
                 let req = PHAssetCreationRequest.forAsset()
                 let opts = PHAssetResourceCreationOptions()
-                opts.uniformTypeIdentifier = UTType.heic.identifier
+                opts.uniformTypeIdentifier = type.identifier
                 req.addResource(with: .photo, data: data, options: opts)
             }, completionHandler: { ok, _ in cont.resume(returning: ok) })
         }

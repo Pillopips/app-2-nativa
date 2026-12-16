@@ -2,11 +2,10 @@ import CoreImage
 import MetalKit
 import SwiftUI
 
-/// Lienzo Metal: dibuja la foto (a cualquier resolución) ajustada al tamaño de la pantalla.
+/// Lienzo Metal: dibuja la foto revelada ajustada al tamaño de la pantalla.
 struct MetalCanvas: UIViewRepresentable {
-    var source: CIImage?
-    var sourceID: Int
-    var adjustments: Adjustments
+    var image: CIImage?
+    var tick: Int
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -22,14 +21,12 @@ struct MetalCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ v: MTKView, context: Context) {
-        context.coordinator.source = source
-        context.coordinator.adjustments = adjustments
+        context.coordinator.image = image
         v.setNeedsDisplay()
     }
 
     final class Coordinator: NSObject, MTKViewDelegate {
-        var source: CIImage?
-        var adjustments = Adjustments()
+        var image: CIImage?
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
@@ -39,8 +36,7 @@ struct MetalCanvas: UIViewRepresentable {
             let w = CGFloat(drawable.texture.width), h = CGFloat(drawable.texture.height)
             let bounds = CGRect(x: 0, y: 0, width: w, height: h)
             var out = CIImage(color: CIColor(red: 0.06, green: 0.06, blue: 0.07)).cropped(to: bounds)
-            if let src = source {
-                let img = engine.apply(adjustments, to: src)
+            if let img = image {
                 let e = img.extent
                 let s = min(w / e.width, h / e.height)
                 let fit = img
