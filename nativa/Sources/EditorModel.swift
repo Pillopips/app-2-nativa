@@ -5,7 +5,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum AppInfo {
-    static let version = "0.3"
+    static var version: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0"
+    }
 }
 
 @MainActor

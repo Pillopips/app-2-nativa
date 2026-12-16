@@ -47,11 +47,42 @@ jobs:
           path: build-nativa.log
           if-no-files-found: ignore
 
+      - name: Generar source.json (fuente para AltStore / SideStore y para el aviso de actualización de la app)
+        run: |
+          VER=$(grep -m1 'MARKETING_VERSION' nativa/project.yml | sed 's/.*"\(.*\)".*/\1/')
+          SIZE=$(stat -f%z Editor2.ipa)
+          URL="https://github.com/${{ github.repository }}/releases/download/ipa-nativa-latest/Editor2.ipa"
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          cat > source.json <<EOF
+          {
+            "name": "Editor 2",
+            "identifier": "com.pillopips.editor2.source",
+            "apps": [{
+              "name": "Editor 2",
+              "bundleIdentifier": "com.pillopips.editor2",
+              "developerName": "Pillopips",
+              "subtitle": "Editor de fotos con filtros VSCO, grano y HDR",
+              "localizedDescription": "Editor de fotos nativo.",
+              "iconURL": "https://github.com/Pillopips.png",
+              "tintColor": "#222222",
+              "screenshotURLs": [],
+              "version": "$VER",
+              "versionDate": "$DATE",
+              "downloadURL": "$URL",
+              "size": $SIZE,
+              "versions": [{ "version": "$VER", "date": "$DATE", "downloadURL": "$URL", "size": $SIZE, "minOSVersion": "16.0" }]
+            }],
+            "news": []
+          }
+          EOF
+          sed -i '' 's/^          //' source.json
+          cat source.json
+
       - name: Publicar el .ipa en Releases (descarga directa)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ipa-nativa-latest -y --cleanup-tag || true
-          gh release create ipa-nativa-latest Editor2.ipa --prerelease \
+          gh release create ipa-nativa-latest Editor2.ipa source.json --prerelease \
             -t "Editor 2 nativa (última compilación)" \
             -n "Compilado desde $(git rev-parse --short HEAD). Instálalo con Sideloadly."

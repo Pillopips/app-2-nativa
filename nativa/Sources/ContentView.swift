@@ -33,10 +33,22 @@ struct ContentView: View {
     @StateObject private var model = EditorModel()
     @State private var pick: PhotosPickerItem?
     @State private var tab: PanelTab = .filters
+    @StateObject private var updates = UpdateChecker()
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 6) {
             header
+            if let v = updates.newVersion {
+                HStack {
+                    Text("Hay una versión nueva: v\(v)").font(.caption)
+                    Spacer()
+                    Button("Descargar") { if let u = updates.downloadURL { openURL(u) } }
+                        .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background(Color.yellow.opacity(0.18))
+            }
             MetalCanvas(image: model.preview, tick: model.previewTick)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay { if model.busy { ProgressView().tint(.white) } }
@@ -62,6 +74,7 @@ struct ContentView: View {
         .padding(.bottom, 4)
         .background(Color(red: 0.06, green: 0.06, blue: 0.07).ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .task { await updates.check() }
         .onChange(of: pick) { item in
             guard let item else { return }
             Task { await model.load(item) }
