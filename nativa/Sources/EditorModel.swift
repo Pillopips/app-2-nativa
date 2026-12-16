@@ -5,7 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum AppInfo {
-    static let version = "0.2"
+    static let version = "0.3"
 }
 
 @MainActor
@@ -18,6 +18,13 @@ final class EditorModel: ObservableObject {
     @Published var info = "Elige una foto"
     @Published var busy = false
     @Published var hasPhoto = false
+    @Published var comparing = false {
+        didSet { if comparing != oldValue { requestRender() } }
+    }
+    @Published private(set) var canUndo = false
+    @Published private(set) var canRedo = false
+    private var history: [Edit] = [Edit()]
+    private var hIdx = 0
 
     private var session: DevelopSession?
     private var pending: Edit?
@@ -44,6 +51,8 @@ final class EditorModel: ObservableObject {
         guard let (s, size) = made else { info = "Formato no compatible"; return }
         session = s
         hasPhoto = true
+        history = [Edit()]; hIdx = 0
+        syncHistory()
         edit = Edit()
         requestRender()
         let mp = size.width * size.height / 1_000_000
@@ -51,8 +60,43 @@ final class EditorModel: ObservableObject {
                       size.width, size.height, mp, isRaw ? " · RAW" : "", Date().timeIntervalSince(t0))
     }
 
+    /// Guarda el estado actual en el historial (se llama al soltar un deslizador o elegir un filtro).
+    func commit() {
+        guard edit != history[hIdx] else { return }
+        if hIdx < history.count - 1 { history.removeSubrange((hIdx + 1)...) }
+        history.append(edit)
+        if history.count > 100 { history.removeFirst() }
+        hIdx = history.count - 1
+        syncHistory()
+    }
+
+    func undo() {
+        commit()
+        guard hIdx > 0 else { return }
+        hIdx -= 1
+        edit = history[hIdx]
+        syncHistory()
+    }
+
+    func redo() {
+        guard hIdx < history.count - 1 else { return }
+        hIdx += 1
+        edit = history[hIdx]
+        syncHistory()
+    }
+
+    func resetAll() {
+        edit = Edit()
+        commit()
+    }
+
+    private func syncHistory() {
+        canUndo = hIdx > 0
+        canRedo = hIdx < history.count - 1
+    }
+
     private func requestRender() {
-        pending = edit
+        pending = comparing ? Edit() : edit
         guard !rendering, session != nil else { return }
         rendering = true
         Task { await drain() }

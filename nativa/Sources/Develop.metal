@@ -19,9 +19,13 @@ struct Extra {
     float bodyK;       // 0..1: cuánto de la curva de VSCO lleva la base del HDR
     float hdrAmt;      // realce de luces de la parte que no es «cuerpo»
     float curveOn;
-    float blurScale;   // log2(lado largo de la foto / lado largo de la textura de desenfoque)
-    float pad0;
-    float pad1;
+    float blurScale;   // log2(lado largo de esta textura / lado largo de la textura de desenfoque)
+    float grainLod;    // nivel de mipmap del grano (vista previa reducida)
+    float grainGain;   // ganancia del grano al reducir
+    float grainScale;  // píxeles de la foto completa por píxel de esta textura
+    float refLong;     // lado largo de la foto completa
+    float r0; float r1; float r2; float r3; float r4; float r5; float r6;
+    float r7; float r8; float r9; float r10; float r11; float r12; float r13;
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
@@ -113,7 +117,7 @@ inline float gsh(float e) {
     return GY[11];
 }
 
-inline float3 readC(texture2d<float, access::read> t, int2 p, int2 mx) {
+inline float3 readC(texture2d<float, access::sample> t, int2 p, int2 mx) {
     return clamp(t.read(uint2(clamp(p, int2(0), mx))).rgb, float3(0.0f), float3(1.0f));
 }
 
@@ -123,7 +127,134 @@ inline float tbl(constant float *T, float v) {
     return mix(T[i], T[i + 1], x - float(i));
 }
 
-kernel void develop(texture2d<float, access::read> src [[texture(0)]],
+
+constexpr sampler sGrain(coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest);
+
+inline float3 blurAt(texture2d<float> bt, float2 uv, float lod, float2 size, float blurScale) {
+    float2 o = exp2(lod) * 0.6f / size;
+    float l = max(lod - blurScale, 0.0f);
+    float3 s = bt.sample(sLin, uv, level(l)).rgb * 0.4f;
+    s += bt.sample(sLin, uv + float2(o.x, 0.0f), level(l)).rgb * 0.15f;
+    s += bt.sample(sLin, uv - float2(o.x, 0.0f), level(l)).rgb * 0.15f;
+    s += bt.sample(sLin, uv + float2(0.0f, o.y), level(l)).rgb * 0.15f;
+    s += bt.sample(sLin, uv - float2(0.0f, o.y), level(l)).rgb * 0.15f;
+    return s;
+}
+
+// ---------- grano (modelo medido en exportaciones de VSCO) ----------
+constant float GN[33] = {0.0f, 0.083f, 0.156f, 0.227f, 0.304f, 0.375f, 0.451f, 0.522f, 0.588f, 0.655f, 0.716f, 0.771f, 0.833f, 0.874f, 0.908f, 0.944f,
+                         0.968f, 0.986f, 0.996f, 1.0f, 0.989f, 0.966f, 0.943f, 0.908f, 0.864f, 0.81f, 0.746f, 0.667f, 0.585f, 0.493f, 0.385f, 0.275f, 0.146f};
+constant float GRAIN_AMP = 0.117f;
+constant float GRAIN_PERCH = 0.85f;
+inline float grainCurve(float l) {
+    float x = clamp(l, 0.0f, 1.0f) * 32.0f;
+    int i = int(min(floor(x), 31.0f));
+    return mix(GN[i], GN[i + 1], x - float(i));
+}
+inline float4 grainCell(texture2d<float> t, float2 uv, float2 cell, float lod) {
+    float2 f = uv - cell;
+    float4 h = fract(sin(float4(dot(cell, float2(127.1f, 311.7f)), dot(cell, float2(269.5f, 183.3f)),
+                                dot(cell, float2(419.2f, 371.9f)), dot(cell, float2(83.7f, 229.1f)))) * 43758.5453f);
+    f = mix(f, 1.0f - f, select(float2(0.0f), float2(1.0f), h.xy >= float2(0.5f))) + h.zw;
+    return t.sample(sGrain, f, level(lod));
+}
+inline float4 grainFetch(texture2d<float> t, float2 uv, float lod) {
+    float2 cell = floor(uv), f = uv - cell;
+    const float B = 0.07f;
+    float2 nb = float2(0.0f), w1 = float2(0.0f);
+    if (f.x < B) { nb.x = -1.0f; w1.x = 0.5f * (1.0f - f.x / B); } else if (f.x > 1.0f - B) { nb.x = 1.0f; w1.x = 0.5f * (1.0f - (1.0f - f.x) / B); }
+    if (f.y < B) { nb.y = -1.0f; w1.y = 0.5f * (1.0f - f.y / B); } else if (f.y > 1.0f - B) { nb.y = 1.0f; w1.y = 0.5f * (1.0f - (1.0f - f.y) / B); }
+    w1 = w1 * w1 * (3.0f - 2.0f * w1);
+    if (w1.x + w1.y == 0.0f) return grainCell(t, uv, cell, lod);
+    float2 w0 = 1.0f - w1;
+    float wa = w0.x * w0.y, wb = w1.x * w0.y, wc = w0.x * w1.y, wd = w1.x * w1.y;
+    float4 r = wa * grainCell(t, uv, cell, lod);
+    if (wb > 0.0f) r += wb * grainCell(t, uv, cell + float2(nb.x, 0.0f), lod);
+    if (wc > 0.0f) r += wc * grainCell(t, uv, cell + float2(0.0f, nb.y), lod);
+    if (wd > 0.0f) r += wd * grainCell(t, uv, cell + nb, lod);
+    return r * rsqrt(wa * wa + wb * wb + wc * wc + wd * wd);
+}
+
+// ---------- generador de la textura de grano (ruido blanco -> diferencia de gaussianas) ----------
+inline uint2 pcg2d(uint2 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v = v ^ (v >> 16u);
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v = v ^ (v >> 16u);
+    return v;
+}
+inline float u01(uint h) { return (float(h >> 8u) + 0.5f) / 16777216.0f; }
+
+kernel void grainNoise(texture2d<float, access::write> o [[texture(0)]],
+                       constant uint &seed [[buffer(0)]],
+                       uint2 gid [[thread_position_in_grid]])
+{
+    uint2 h = pcg2d(uint2(gid.x + seed * 2654435769u, gid.y ^ (seed * 2246822519u)));
+    uint2 g = pcg2d(h ^ uint2(2713283251u, 1672901429u));
+    float r0 = sqrt(-2.0f * log(u01(h.x))), t0 = 6.2831853f * u01(h.y);
+    float r1 = sqrt(-2.0f * log(u01(g.x))), t1 = 6.2831853f * u01(g.y);
+    o.write(float4(r0 * cos(t0), r0 * sin(t0), r1 * cos(t1), r1 * sin(t1)), gid);
+}
+
+struct BlurP { int T; int dx; int dy; int R; float sig; float scale; float p0; float p1; };
+
+kernel void grainBlur(texture2d<float, access::read> s [[texture(0)]],
+                      texture2d<float, access::write> o [[texture(1)]],
+                      constant BlurP &p [[buffer(0)]],
+                      uint2 gid [[thread_position_in_grid]])
+{
+    int2 pp = int2(gid);
+    float4 a = float4(0.0f);
+    float sum = 0.0f;
+    float inv = 0.5f / (p.sig * p.sig);
+    int2 mask = int2(p.T - 1);
+    for (int k = -p.R; k <= p.R; k++) {
+        float fk = float(k);
+        float w = exp(-fk * fk * inv);
+        a += w * s.read(uint2((pp + int2(p.dx, p.dy) * k) & mask));
+        sum += w;
+    }
+    o.write(a / sum * p.scale, gid);
+}
+
+struct FinP { int T; int R1; int R2; int pad; float sig1; float sig2; float w2; float invN;
+              float clump; float clumpN; float outl; float outlN; float platy; float platyN; float q0; float q1; };
+
+kernel void grainFinal(texture2d<float, access::read> h1 [[texture(0)]],
+                       texture2d<float, access::read> h2 [[texture(1)]],
+                       texture2d<float, access::read> cl [[texture(2)]],
+                       texture2d<float, access::write> o [[texture(3)]],
+                       constant FinP &p [[buffer(0)]],
+                       uint2 gid [[thread_position_in_grid]])
+{
+    int2 pp = int2(gid);
+    float4 a1 = float4(0.0f), a2 = float4(0.0f);
+    float s1 = 0.0f, s2 = 0.0f;
+    float i1 = 0.5f / (p.sig1 * p.sig1), i2 = 0.5f / (p.sig2 * p.sig2);
+    int R = max(p.R1, p.R2);
+    for (int k = -R; k <= R; k++) {
+        int y = (pp.y + k) & (p.T - 1);
+        float fk = float(k);
+        if (abs(k) <= p.R1) { float w = exp(-fk * fk * i1); a1 += w * h1.read(uint2(pp.x, y)); s1 += w; }
+        if (abs(k) <= p.R2) { float w = exp(-fk * fk * i2); a2 += w * h2.read(uint2(pp.x, y)); s2 += w; }
+    }
+    float4 z = (a1 / s1 + p.w2 * (a2 / s2)) * p.invN;
+    if (p.clump > 0.0f) z.r = (z.r + p.clump * cl.read(gid).r) * p.clumpN;
+    z = clamp(z, float4(-4.0f), float4(4.0f));
+    z = clamp((z + p.outl * 0.25f * (z * z * z - 3.0f * z)) * p.outlN, float4(-5.0f), float4(5.0f));
+    o.write((z - p.platy * z * z * z) * p.platyN, gid);
+}
+
+inline float tonalWeight(float l, float gs, float gm, float gh) {
+    float ws = 1.0f - smoothstep(0.08f, 0.45f, l);
+    float wh = smoothstep(0.55f, 0.9f, l);
+    float wm = max(1.0f - ws - wh, 0.0f);
+    return gs * ws + gm * wm + gh * wh;
+}
+
+kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
+                    texture2d<float> grainT [[texture(6)]],
                     texture2d<float> blurT [[texture(1)]],
                     texture3d<float> lut [[texture(2)]],
                     texture2d<float, access::write> outSDR [[texture(3)]],
@@ -142,6 +273,15 @@ kernel void develop(texture2d<float, access::read> src [[texture(0)]],
     float maxdim = max(size.x, size.y);
 
     float3 base = readC(src, int2(gid), mx);
+    // Aberración cromática lateral: rojo y azul se desplazan en sentidos opuestos hacia los bordes
+    if (P[P_aberration] > 0.0f) {
+        float2 dv = uv - 0.5f;
+        float ak = P[P_aberration] * 0.012f;
+        float3 ab = base;
+        ab.r = clamp(src.sample(sLin, uv + dv * ak, level(0)).r, 0.0f, 1.0f);
+        ab.b = clamp(src.sample(sLin, uv - dv * ak, level(0)).b, 0.0f, 1.0f);
+        base = mix(base, ab, P[P_aberOp]);
+    }
     float3 org = base;
     float3 c = base;
 
@@ -163,6 +303,36 @@ kernel void develop(texture2d<float, access::read> src [[texture(0)]],
         c += (lb - lbl) * P[P_clarity] * 1.6f * mm;
     }
 
+    // Resplandor (difusión tipo filtro de niebla) y halación (aureola rojiza alrededor de las luces fuertes)
+    if (P[P_glow] > 0.0f || P[P_halation] > 0.0f) {
+        float texLong = maxdim;
+        if (P[P_glow] > 0.0f) {
+            float3 c0 = c;
+            float3 bl = blurAt(blurT, uv, clamp(log2(texLong * (0.012f + 0.05f * P[P_glowSize])), 2.0f, 9.0f), size, X.blurScale);
+            float3 gc = bl * smoothstep(0.2f, 0.85f, dot(bl, LUMA));
+            c = 1.0f - (1.0f - c) * (1.0f - clamp(gc * P[P_glow] * 0.95f, float3(0.0f), float3(1.0f)));
+            c = mix(c, bl, P[P_glow] * 0.18f);
+            c = mix(c0, c, P[P_glowOp]);
+        }
+        if (P[P_halation] > 0.0f) {
+            float3 hb = blurAt(blurT, uv, clamp(log2(texLong * (0.012f + 0.036f * P[P_halSize])), 2.0f, 9.0f), size, X.blurScale);
+            c += float3(1.0f, 0.30f, 0.08f) * smoothstep(0.55f, 0.95f, dot(hb, LUMA)) * P[P_halation] * P[P_halOp] * 0.6f;
+        }
+    }
+
+    // Dreamy (efecto Orton): versión muy desenfocada y más luminosa mezclada en pantalla; colores pastel
+    if (P[P_dream] > 0.0f) {
+        float3 d0 = c;
+        float3 bd = blurAt(blurT, uv, clamp(log2(maxdim * (0.010f + 0.075f * P[P_dreamSize])), 2.0f, 9.0f), size, X.blurScale);
+        float lbd = dot(bd, LUMA);
+        float3 bs = mix(float3(lbd), bd, 1.0f + 0.30f * P[P_dream]) * (1.0f + 0.45f * P[P_dream]);
+        float3 scr = 1.0f - (1.0f - c) * (1.0f - clamp(bs * (0.85f * P[P_dream]), float3(0.0f), float3(1.0f)));
+        float3 soft = mix(c, bd, 0.62f * P[P_dream]);
+        c = mix(scr, soft, 0.45f);
+        c = mix(c, float3(dot(c, LUMA)), 0.10f * P[P_dream]);
+        c = mix(d0, c, P[P_dreamOp]);
+    }
+
     // Filtro de VSCO: tabla de color 3D (25x25x25) medida en las exportaciones
     if (X.lutAmt > 0.0f) {
         float3 q = clamp(c, float3(0.0f), float3(1.0f)) * (24.0f / 25.0f) + 0.5f / 25.0f;
@@ -178,7 +348,17 @@ kernel void develop(texture2d<float, access::read> src [[texture(0)]],
     lin.g *= 1.0f - P[P_tint] * 0.15f;
     lin.r *= 1.0f + P[P_tint] * 0.05f;
     lin.b *= 1.0f + P[P_tint] * 0.05f;
-    float risk = clamp(0.35f * max(P[P_exposure], 0.0f), 0.0f, 1.0f);
+    // Flash directo: la luz se suma en lineal con el color de cada píxel y cae hacia los bordes
+    if (P[P_flash] > 0.0f) {
+        float3 lin0 = lin;
+        float fr = length(uv - float2(0.5f, 0.48f)) * 1.4142f;
+        float fo = exp(-pow(fr / (0.35f + 0.65f * P[P_flashSize]), 2.0f));
+        float3 fl = pow(max(lin, float3(0.0f)), float3(0.72f));
+        lin = lin * (1.0f - 0.8f * P[P_flash] * (1.0f - fo)) + fl * (2.3f * P[P_flash] * fo);
+        lin = mix(lin0, lin, P[P_flashOp]);
+    }
+    float risk = clamp(P[P_flash] * P[P_flashOp] + 0.35f * max(P[P_exposure], 0.0f) + 0.4f * P[P_halation] * P[P_halOp]
+                       + 0.3f * P[P_glow] * P[P_glowOp] + 0.25f * P[P_dream] * P[P_dreamOp], 0.0f, 1.0f);
     if (risk > 0.0f) lin = highlightCompress(lin, 1.0f - 0.45f * risk);
     c = toSrgb22(lin);
 
@@ -229,6 +409,10 @@ kernel void develop(texture2d<float, access::read> src [[texture(0)]],
     if (dk > 0.0f) dk *= 1.0f - 0.22f * smoothstep(0.78f, 1.0f, g0) - 0.18f * (1.0f - smoothstep(0.0f, 0.12f, g0));
     k = 1.0f + dk;
     c = max(mix(float3(g0), c, k), float3(0.0f));
+    if (P[P_flash] > 0.0f) {   // con flash las luces fuertes se queman hacia blanco
+        float gl2 = dot(c, LUMA);
+        c = mix(c, float3(gl2), smoothstep(0.7f, 1.05f, gl2) * 0.55f * P[P_flash] * P[P_flashOp]);
+    }
 
     // HSL por colores
     if (X.hslAny > 0.5f) {
@@ -291,6 +475,19 @@ kernel void develop(texture2d<float, access::read> src [[texture(0)]],
     float2 fuv = uv;
     float r = length(fuv - 0.5f) * 1.4142f;
     c *= 1.0f + P[P_vignette] * 0.8f * smoothstep(0.25f, 1.0f, r);
+
+    // GRANO (modelo medido en exportaciones de VSCO): casi solo de brillo, de paso de banda, anclado a los píxeles de la foto completa
+    if (P[P_grain] > 0.0f) {
+        float3 cg = clamp(c, float3(0.0f), float3(1.0f));
+        float lum = dot(cg, LUMA);
+        float2 posFull = (float2(gid) + 0.5f) * X.grainScale;
+        float4 gt = grainFetch(grainT, posFull / 1024.0f, X.grainLod);
+        float3 g3 = float3(gt.r);
+        if (P[P_grainColor] > 0.0f) g3 = sqrt(1.0f - P[P_grainColor]) * float3(gt.r) + sqrt(P[P_grainColor]) * gt.gba;
+        float3 curve = mix(float3(grainCurve(lum)), float3(grainCurve(cg.r), grainCurve(cg.g), grainCurve(cg.b)), GRAIN_PERCH);
+        float ampL = clamp(pow(X.refLong / 4032.0f, -0.33f), 0.5f, 2.5f);
+        c += g3 * curve * (P[P_grain] * GRAIN_AMP * ampL * X.grainGain * tonalWeight(lum, P[P_grainShadow], P[P_grainMid], P[P_grainHigh]));
+    }
 
     float3 res = clamp(c, float3(0.0f), float3(1.0f));
     if (X.hdr < 0.5f) outSDR.write(float4(res, 1.0f), gid);

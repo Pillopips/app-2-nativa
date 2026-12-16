@@ -36,6 +36,7 @@ struct Edit: Codable, Equatable {
     var v: [Float] = ParamTable.defaults
     var filterId: String? = nil
     var strength: Float = 1
+    var curves = CurveSet()
 
     subscript(i: Int) -> Float {
         get { v[i] }

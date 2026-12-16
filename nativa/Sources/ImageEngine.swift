@@ -20,8 +20,12 @@ struct Extra {
     var hdrAmt: Float = 1
     var curveOn: Float = 0
     var blurScale: Float = 0
-    var pad0: Float = 0
-    var pad1: Float = 0
+    var grainLod: Float = 0
+    var grainGain: Float = 1
+    var grainScale: Float = 1
+    var refLong: Float = 4032
+    var r0: Float = 0, r1: Float = 0, r2: Float = 0, r3: Float = 0, r4: Float = 0, r5: Float = 0, r6: Float = 0
+    var r7: Float = 0, r8: Float = 0, r9: Float = 0, r10: Float = 0, r11: Float = 0, r12: Float = 0, r13: Float = 0
 }
 
 struct ImageStats {
@@ -121,7 +125,7 @@ final class ImageEngine {
 
     /// Ejecuta el revelado. Con `hdr` escribe `base` y `hdrOut`; si no, `out`.
     func run(src: GPUImage, blur: MTLTexture, lut: MTLTexture?, edit: Edit, stats: ImageStats,
-             out: GPUImage?, base: GPUImage?, hdrOut: GPUImage?, hdr: Bool) throws {
+             out: GPUImage?, base: GPUImage?, hdrOut: GPUImage?, hdr: Bool, grain: GrainParams?, fullLong: Float) throws {
         guard let pipe = pipeline, let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder(),
               let d2 = dummy2D, let d3 = dummy3D else { throw EngineError.msg(initError ?? "Motor no disponible") }
         var x = Extra()
@@ -131,7 +135,13 @@ final class ImageEngine {
         x.hdr = hdr ? 1 : 0
         let longSide = Float(max(src.width, src.height)), blurLong = Float(max(blur.width, blur.height))
         x.blurScale = max(0, log2(longSide / blurLong))
+        x.refLong = fullLong
+        x.grainScale = fullLong / longSide
+        if let g = grain { x.grainLod = g.lod; x.grainGain = g.gain }
+        var curve = identityCurve
+        if !edit.curves.isIdentity { curve = edit.curves.table(); x.curveOn = 1 }
         enc.setComputePipelineState(pipe)
+        enc.setTexture(grain?.texture ?? d2, index: 6)
         enc.setTexture(src.texture, index: 0)
         enc.setTexture(blur, index: 1)
         enc.setTexture(lut ?? d3, index: 2)
@@ -140,7 +150,7 @@ final class ImageEngine {
         enc.setTexture(hdrOut?.texture ?? d2, index: 5)
         edit.v.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 0) }
         enc.setBytes(&x, length: MemoryLayout<Extra>.stride, index: 1)
-        identityCurve.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 2) }
+        curve.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 2) }
         let tg = MTLSize(width: 16, height: 16, depth: 1)
         enc.dispatchThreads(MTLSize(width: src.width, height: src.height, depth: 1), threadsPerThreadgroup: tg)
         enc.endEncoding()
@@ -161,6 +171,7 @@ final class DevelopSession {
     private let blurTex: MTLTexture
     private var outs: [GPUImage] = []
     private var outIdx = 0
+    private let grainBaker = GrainBaker()
 
     init?(image: CIImage) {
         let e = image.extent
@@ -215,11 +226,23 @@ final class DevelopSession {
         return FilterLibrary.shared.texture(for: id, device: engine.device)
     }
 
+    private var fullLong: Float { Float(max(width, height)) }
+
+    /// Textura de grano para esta edición (nil si no hay grano). `scale` = tamaño de la vista / tamaño de la foto.
+    private func grain(for edit: Edit, scale: Double) -> GrainParams? {
+        guard edit[P.grain] > 0, let t = grainBaker.ensure(size: edit[P.grainSize], rough: edit[P.grainRough], soft: edit[P.grainSoft],
+                                                          clump: edit[P.grainClump], outlier: edit[P.grainOutlier], long: fullLong) else { return nil }
+        let lg = grainBaker.lodGain(scale: scale)
+        return GrainParams(texture: t, lod: lg.lod, gain: lg.gain)
+    }
+
     /// Vista previa rápida (sobre la copia reducida).
     func preview(_ edit: Edit) throws -> CIImage {
         let o = outs[outIdx % outs.count]
         outIdx += 1
-        try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o, base: nil, hdrOut: nil, hdr: false)
+        let zs = Double(max(proxyIn.width, proxyIn.height)) / Double(max(width, height))
+        try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o, base: nil, hdrOut: nil, hdr: false,
+                       grain: grain(for: edit, scale: zs), fullLong: fullLong)
         return CIImage(cvPixelBuffer: o.pixelBuffer, options: [.colorSpace: engine.extSRGB])
     }
 
@@ -229,7 +252,8 @@ final class DevelopSession {
             throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
         }
         engine.render(source, into: full)
-        try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false)
+        try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
+                       grain: grain(for: edit, scale: 1), fullLong: fullLong)
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         guard let d = engine.context.jpegRepresentation(of: ci, colorSpace: engine.displayP3, options: [q: 0.95]) else {
@@ -249,7 +273,8 @@ final class DevelopSession {
                 throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
             }
             engine.render(source, into: src)
-            try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true)
+            try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
+                           grain: grain(for: edit, scale: 1), fullLong: fullLong)
         }
         let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         let hdrCI = CIImage(cvPixelBuffer: hdr.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
