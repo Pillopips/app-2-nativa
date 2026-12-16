@@ -380,7 +380,8 @@ final class DevelopSession {
         var e0 = Edit()
         e0.filterId = filterId
         let ef = LookLibrary.effective(e0)
-        let edit = ef.edit
+        var edit = ef.edit
+        edit[P.grain] = 0; edit[P.dzGrain] = 0; edit[P.frStyle] = 0     // a 66 px el grano no se ve y el marco sobra
         let pl = Placement(w: tin.width, h: tin.height, cw: tin.width, ch: tin.height, m: (1, 0, 0, 1), ox: 0, oy: 0)
         let zs = Double(max(tin.width, tin.height)) / Double(max(width, height))
         do {
