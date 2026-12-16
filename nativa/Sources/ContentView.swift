@@ -349,9 +349,10 @@ struct EditorScreen: View {
 
     /// Tira continua con anclas: se desliza hasta el final y los chips saltan a cada sección.
     private func continuous<C: View>(onSection: @escaping (String) -> Void, @ViewBuilder _ c: () -> C) -> some View {
-        ScrollViewReader { proxy in
+        let content = c()
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .center, spacing: 8) { c() }
+                HStack(alignment: .center, spacing: 8) { content }
                     .padding(.leading, 8).padding(.trailing, 18)
                     .frame(maxHeight: .infinity)
             }
