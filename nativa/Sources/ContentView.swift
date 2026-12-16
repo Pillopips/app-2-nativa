@@ -72,9 +72,12 @@ struct ContentView: View {
 
 // MARK: - Editor
 
-/// Una sección de una tira continua (Ajustes, Efectos): los chips de arriba saltan a ella.
-struct StripSection: Identifiable {
-    let id: String
+/// Posición de cada sección en una tira continua, para encender el chip de la sección que está a la vista.
+struct SectionPosKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
 }
 
 struct EditorScreen: View {
@@ -92,6 +95,7 @@ struct EditorScreen: View {
     @State private var lookName = ""
     @State private var askExport = false
     @State private var scrollTarget: String?  // chip pulsado: la tira salta a esa sección
+    @State private var chipLock = Date.distantPast   // mientras salta, el chip pulsado no cambia
 
     private let adjustSections = ["Luz", "Color", "Detalle", "Look", "Tono dividido", "HSL", "Curvas", "Grano"]
     private let fxSections = ["Efectos", "Marco"]
@@ -259,10 +263,12 @@ struct EditorScreen: View {
             ForEach(filterCats, id: \.0) { c in WebChip(title: c.1, on: filterCat == c.0) { filterCat = c.0 } }
         case .adjust:
             ForEach(adjustSections, id: \.self) { g in
-                WebChip(title: g, on: adjustGroup == g) { adjustGroup = g; scrollTarget = g }
+                WebChip(title: g, on: adjustGroup == g) { adjustGroup = g; chipLock = Date().addingTimeInterval(0.8); scrollTarget = g }
             }
         case .fx:
-            ForEach(fxSections, id: \.self) { g in WebChip(title: g, on: fxGroup == g) { fxGroup = g; scrollTarget = g } }
+            ForEach(fxSections, id: \.self) { g in
+                WebChip(title: g, on: fxGroup == g) { fxGroup = g; chipLock = Date().addingTimeInterval(0.8); scrollTarget = g }
+            }
         case .dream:
             ForEach(["Looks", "Ajustes"], id: \.self) { g in WebChip(title: g, on: dreamGroup == g) { dreamGroup = g } }
         case .crop:
@@ -331,21 +337,30 @@ struct EditorScreen: View {
         ParamTable.group(group).map { ToolItem(id: $0.def.id, label: $0.def.label) }
     }
 
-    /// Separador entre secciones de una tira continua (marca la sección al aparecer en pantalla).
-    private func sectionHeader(_ name: String, onShow: @escaping () -> Void) -> some View {
+    /// Separador entre secciones de una tira continua; informa de su posición para encender su chip.
+    private func sectionHeader(_ name: String, onShow: @escaping () -> Void = {}) -> some View {
         VerticalHeader(text: name)
             .padding(.leading, 6)
             .id(name)
-            .onAppear(perform: onShow)
+            .background(GeometryReader { g in
+                Color.clear.preference(key: SectionPosKey.self, value: [name: g.frame(in: .named("strip")).minX])
+            })
     }
 
     /// Tira continua con anclas: se desliza hasta el final y los chips saltan a cada sección.
-    private func continuous<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+    private func continuous<C: View>(onSection: @escaping (String) -> Void, @ViewBuilder _ c: () -> C) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .center, spacing: 8) { c() }
+                HStack(alignment: .center, spacing: 8) { c() }
                     .padding(.leading, 8).padding(.trailing, 18)
                     .frame(maxHeight: .infinity)
+            }
+            .coordinateSpace(name: "strip")
+            .onPreferenceChange(SectionPosKey.self) { pos in
+                // la sección encendida es la última cuyo comienzo ya ha pasado el primer tercio de la pantalla
+                let visible = pos.filter { $0.value < 130 }
+                if let cur = visible.max(by: { $0.value < $1.value })?.key { onSection(cur) }
+                else if let first = pos.min(by: { $0.value < $1.value })?.key { onSection(first) }
             }
             .onChange(of: scrollTarget) { t in
                 guard let t else { return }
@@ -356,20 +371,20 @@ struct EditorScreen: View {
     }
 
     private var adjustStrip: some View {
-        continuous {
+        continuous(onSection: { g in if adjustGroup != g && Date() > chipLock { adjustGroup = g } }) {
             ForEach(UIData.adjust) { g in
-                sectionHeader(g.name) { adjustGroup = g.name }
+                sectionHeader(g.name)
                 ForEach(g.items) { it in knob(it, siblings: g.items) }
             }
-            sectionHeader("HSL") { adjustGroup = "HSL" }
+            sectionHeader("HSL")
             ToolKnob(icon: "t-hue", label: "HSL", modified: changed(ParamTable.defs.map { $0.id }.filter { $0.hasPrefix("hsl") })) {
                 open(Focus(title: "HSL", items: [], special: .hsl))
             }
-            sectionHeader("Curvas") { adjustGroup = "Curvas" }
+            sectionHeader("Curvas")
             ToolKnob(icon: "i-curves", label: "Curvas", modified: !model.edit.curves.isIdentity) {
                 open(Focus(title: "Curvas", items: [], special: .curves))
             }
-            sectionHeader("Grano") { adjustGroup = "Grano" }
+            sectionHeader("Grano")
             ForEach(items("Grano")) { it in knob(it, siblings: items("Grano")) }
             ForEach(UIData.grainTypes) { gt in
                 Button { model.applyGrainType(gt) } label: {
@@ -387,10 +402,10 @@ struct EditorScreen: View {
     }
 
     private var fxStrip: some View {
-        continuous {
-            sectionHeader("Efectos") { fxGroup = "Efectos" }
+        continuous(onSection: { g in if fxGroup != g && Date() > chipLock { fxGroup = g } }) {
+            sectionHeader("Efectos")
             ForEach(UIData.fx) { g in pieceKnob(g) }
-            sectionHeader("Marco") { fxGroup = "Marco" }
+            sectionHeader("Marco")
             ToolKnob(icon: "i-frame", label: "Estilo", modified: changed(["frStyle", "frThick", "frFit"])) {
                 open(Focus(title: "Estilo", items: [ToolItem(id: "frThick", label: "Grosor")], special: .frameStyle))
             }
