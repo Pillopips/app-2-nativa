@@ -141,10 +141,17 @@ final class GrainBaker {
         if let e = cb.makeComputeCommandEncoder() {
             var raw = [UInt32](repeating: 0, count: 16)
             raw[0] = UInt32(T); raw[1] = UInt32(R1y); raw[2] = UInt32(R2y)
-            let f: [Float] = [Float(s1y), Float(s2y), Float(w2), Float(1 / N.squareRoot()),
-                              Float(wc > 0.001 ? wc : 0), Float(1 / (1 + wc * wc).squareRoot()),
-                              Float(outl), Float(1 / (1 + outl * outl * 0.375).squareRoot()),
-                              Float(pl), Float(1 / (1 - 6 * pl + 15 * pl * pl).squareRoot()), 0, 0]
+            let invSdN: Float = Float(1 / N.squareRoot())
+            let clumpV: Float = wc > 0.001 ? Float(wc) : 0
+            let clumpN: Float = Float(1 / (1 + wc * wc).squareRoot())
+            let outlV: Float = Float(outl)
+            let outlN: Float = Float(1 / (1 + outl * outl * 0.375).squareRoot())
+            let platV: Float = Float(pl)
+            let platN: Float = Float(1 / (1 - 6 * pl + 15 * pl * pl).squareRoot())
+            var f = [Float]()
+            f.append(Float(s1y)); f.append(Float(s2y)); f.append(Float(w2)); f.append(invSdN)
+            f.append(clumpV); f.append(clumpN); f.append(outlV); f.append(outlN)
+            f.append(platV); f.append(platN); f.append(0); f.append(0)
             for (i, v) in f.enumerated() { raw[4 + i] = v.bitPattern }
             e.setComputePipelineState(pf)
             e.setTexture(h1, index: 0); e.setTexture(h2, index: 1); e.setTexture(wc > 0.001 ? (cl ?? h1) : h1, index: 2); e.setTexture(out, index: 3)
