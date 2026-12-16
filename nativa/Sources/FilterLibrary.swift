@@ -21,6 +21,7 @@ final class FilterLibrary {
     private var indexOf: [String: Int] = [:]
     private var cache: [String: MTLTexture] = [:]
     private var order: [String] = []
+    private let lock = NSLock()            // varias sesiones (editor, miniaturas, compartir) piden tablas a la vez
 
     private init() {
         var list: [FilterDef] = []
@@ -41,6 +42,7 @@ final class FilterLibrary {
     }
 
     func texture(for id: String, device: MTLDevice) -> MTLTexture? {
+        lock.lock(); defer { lock.unlock() }
         if let t = cache[id] { return t }
         let n = FilterLibrary.n, per = n * n * n * 3
         var rgb = [UInt8](repeating: 0, count: per)

@@ -17,7 +17,7 @@ struct Geometry: Codable, Equatable {
     var ox: Float = 0             // centro del recorte
     var oy: Float = 0
 
-    var isIdentity: Bool { angle == 0 && quarter % 4 == 0 && !flip && w == 0 }
+    var isIdentity: Bool { angle == 0 && quarter % 4 == 0 && !flip && w == 0 && (aspect == "orig" || aspect == "free") }
 
     static let aspects: [AspectOption] = [
         AspectOption(id: "free", label: "Libre"), AspectOption(id: "orig", label: "Original"), AspectOption(id: "1:1", label: "1:1"),

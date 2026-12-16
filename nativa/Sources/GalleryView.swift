@@ -28,7 +28,7 @@ struct GalleryView: View {
     @State private var pick: PhotosPickerItem?
     @State private var selected: [UUID] = []
     @State private var confirmDelete = false
-    @State private var backupDoc: BackupFile?
+    @State private var backupURL: URL?
     @State private var showExporter = false
     @State private var showImporter = false
 
@@ -84,7 +84,7 @@ struct GalleryView: View {
                 if !selected.isEmpty { actionBar }
             }
             if selected.isEmpty {
-                PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
+                PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
                     Icon("i-plus", size: 28, lw: 1.8)
                         .foregroundStyle(Color.white)
                         .frame(width: 64, height: 64)
@@ -108,18 +108,24 @@ struct GalleryView: View {
         .sheet(isPresented: Binding(get: { !model.shareURLs.isEmpty }, set: { if !$0 { model.shareURLs = [] } })) {
             ShareSheet(items: model.shareURLs)
         }
-        .fileExporter(isPresented: $showExporter, document: backupDoc, contentType: UTType(filenameExtension: "efotos") ?? .data,
-                      defaultFilename: "Editor2.efotos") { _ in }
+        .fileMover(isPresented: $showExporter, file: backupURL) { res in
+            if case .success = res { model.info = "Copia guardada" }
+        }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data, .item]) { res in
             if case .success(let url) = res {
-                do {
-                    let l = try library.restore(from: url)
-                    var all = looks.looks
-                    for x in l where !all.contains(where: { $0.id == x.id }) { all.append(x) }
-                    looks.replaceAll(all)
-                    model.info = "Copia restaurada"
-                    Task { await model.ensureThumbnails() }
-                } catch { model.info = "No se pudo restaurar: \(error.localizedDescription)" }
+                model.busy = true
+                model.info = "Restaurando…"
+                Task {
+                    defer { model.busy = false }
+                    do {
+                        let l = try await library.restore(from: url)
+                        var all = looks.looks
+                        for x in l where !all.contains(where: { $0.id == x.id }) { all.append(x) }
+                        looks.replaceAll(all)
+                        model.info = "Copia restaurada"
+                        await model.ensureThumbnails()
+                    } catch { model.info = "No se pudo restaurar: \(error.localizedDescription)" }
+                }
             }
         }
         .task { await model.ensureThumbnails() }
@@ -187,10 +193,15 @@ struct GalleryView: View {
     }
 
     private func makeBackup() {
-        do {
-            let url = try library.makeBackup(looks: looks.looks)
-            backupDoc = BackupFile(url: url)
-            showExporter = true
-        } catch { model.info = "No se pudo crear la copia: \(error.localizedDescription)" }
+        model.info = "Preparando la copia…"
+        model.busy = true
+        Task {
+            defer { model.busy = false }
+            do {
+                backupURL = try await library.makeBackup(looks: looks.looks)
+                model.info = ""
+                showExporter = true
+            } catch { model.info = "No se pudo crear la copia: \(error.localizedDescription)" }
+        }
     }
 }

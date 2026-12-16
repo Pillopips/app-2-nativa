@@ -85,6 +85,7 @@ struct Placement {
     var h: Int
     var cw: Int = 0      // lienzo (con marco «Bordes iguales» es mayor que el recorte)
     var ch: Int = 0
+    var refLong: Float = 0   // lado largo del recorte en píxeles de la foto completa (tamaño y fuerza del grano)
     var m: (Float, Float, Float, Float)
     var ox: Float
     var oy: Float
@@ -136,9 +137,15 @@ final class ImageEngine {
         for ch in 0..<3 { for i in 0..<256 { identityCurve[ch * 256 + i] = Float(i) / 255 } }
     }
 
-    func makeImage(_ w: Int, _ h: Int) -> GPUImage? {
+    func makeImage(_ w: Int, _ h: Int, eightBit: Bool = false) -> GPUImage? {
         guard let c = cache else { return nil }
-        return GPUImage(width: w, height: h, cache: c)
+        return GPUImage(width: w, height: h, cache: c, eightBit: eightBit)
+    }
+
+    /// Suelta cachés de Core Image y de texturas tras un trabajo grande (exportar, miniaturas de la galería).
+    func trim() {
+        context.clearCaches()
+        if let c = cache { CVMetalTextureCacheFlush(c, 0) }
     }
 
     /// Pinta una imagen de Core Image (reescalada si hace falta) dentro de una GPUImage, en sRGB extendido.
@@ -168,11 +175,11 @@ final class ImageEngine {
         x.hslAny = edit.hslAny ? 1 : 0
         x.hdr = hdr ? 1 : 0
         let longSide = Float(max(src.width, src.height)), blurLong = Float(max(blur.width, blur.height))
-        x.blurScale = max(0, log2(longSide / blurLong))
+        x.blurScale = log2(longSide / blurLong)      // puede ser negativo (miniaturas): el sombreador ya acota el nivel
         x.outW = Float(place.w); x.outH = Float(place.h)
         x.m0 = place.m.0; x.m1 = place.m.1; x.m2 = place.m.2; x.m3 = place.m.3
         x.offX = place.ox; x.offY = place.oy
-        x.refLong = fullLong
+        x.refLong = place.refLong > 0 ? place.refLong : fullLong
         x.grainScale = fullLong / longSide
         if let g = grain { x.grainLod = g.lod; x.grainGain = g.gain }
         var curve = identityCurve
@@ -233,7 +240,9 @@ final class DevelopSession {
     private var thumbIn: GPUImage?
     private let dzGrainBaker = GrainBaker(seed: 7, mMin: 0.12)
     private let dreamBaker = DreamBaker()
+    private let thumbDreamBaker = DreamBaker()      // las miniaturas no pisan las capas de Dream de la vista previa
     var skinGain: Float = 1
+    var fileName: String?                         // IMG_1234: número de fotograma en los marcos de película
 
     init?(image: CIImage) {
         let e = image.extent
@@ -254,7 +263,8 @@ final class DevelopSession {
         proxyIn = pin
         let (bw, bh) = size(1024)
         guard let small = eng.makeImage(bw, bh) else { return nil }
-        eng.render(moved, into: small)
+        let proxyCI = CIImage(cvPixelBuffer: pin.pixelBuffer, options: [.colorSpace: eng.extSRGB])
+        eng.render(proxyCI, into: small)
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: bw, height: bh, mipmapped: true)
         desc.usage = [.shaderRead, .shaderWrite, .renderTarget]
         guard let bt = eng.device.makeTexture(descriptor: desc), let cb = eng.queue.makeCommandBuffer(),
@@ -272,10 +282,11 @@ final class DevelopSession {
         let sw = max(1, Int((Double(w0) * k).rounded())), sh = max(1, Int((Double(h0) * k).rounded()))
         var buf = [UInt8](repeating: 0, count: sw * sh * 4)
         let f = CIFilter.lanczosScaleTransform()
-        f.inputImage = moved
-        f.scale = Float(Double(sh) / Double(h0))
-        f.aspectRatio = Float((Double(sw) / Double(w0)) / (Double(sh) / Double(h0)))
-        let tiny = f.outputImage ?? moved
+        let pe = proxyCI.extent
+        f.inputImage = proxyCI
+        f.scale = Float(Double(sh) / Double(pe.height))
+        f.aspectRatio = Float((Double(sw) / Double(pe.width)) / (Double(sh) / Double(pe.height)))
+        let tiny = f.outputImage ?? proxyCI
         eng.context.render(tiny, toBitmap: &buf, rowBytes: sw * 4, bounds: CGRect(x: 0, y: 0, width: sw, height: sh),
                            format: .RGBA8, colorSpace: eng.srgb)
         stats = ImageStats.compute(rgba: buf)
@@ -290,29 +301,36 @@ final class DevelopSession {
 
     private var fullLong: Float { Float(max(width, height)) }
 
+    /// Lado largo del recorte a tamaño completo: el grano se mide sobre la foto que sale, como en la web.
+    private func cropLong(_ edit: Edit) -> Float {
+        let r = edit.geo.resolved(Float(width), Float(height), showAll: false)
+        return max(1, max(r.w, r.h))
+    }
+
     /// Textura de grano para esta edición (nil si no hay grano). `scale` = tamaño de la vista / tamaño de la foto.
     private func grain(for edit: Edit, scale: Double) -> GrainParams? {
         guard edit[P.grain] > 0, let t = grainBaker.ensure(size: edit[P.grainSize], rough: edit[P.grainRough], soft: edit[P.grainSoft],
-                                                          clump: edit[P.grainClump], outlier: edit[P.grainOutlier], long: fullLong) else { return nil }
+                                                          clump: edit[P.grainClump], outlier: edit[P.grainOutlier], long: cropLong(edit)) else { return nil }
         let lg = grainBaker.lodGain(scale: scale)
         return GrainParams(texture: t, lod: lg.lod, gain: lg.gain)
     }
 
     /// Tamaño y colocación de la salida para una textura de entrada `scale` veces la foto completa.
     /// Texturas extra para esta edición (grano de Dream, piel…). `scale` = tamaño de la vista / tamaño de la foto.
-    private func extras(for edit: Edit, scale: Double, props: [String: Any] = [:], showAll: Bool = false, preview: Bool = false) -> RunExtras {
+    private func extras(for edit: Edit, scale: Double, props: [String: Any] = [:], showAll: Bool = false, preview: Bool = false,
+                        forThumb: Bool = false) -> RunExtras {
         var r = RunExtras()
         r.frameOn = FrameCanvas.isOn(edit, enabled: !showAll)
         r.frameEdge = preview
         if r.frameOn {
-            r.frameText = FrameText.make(edit: edit, props: props, fileName: nil, fileDate: nil, device: engine.device, queue: engine.queue)
+            r.frameText = FrameText.make(edit: edit, props: props, fileName: fileName, fileDate: nil, device: engine.device, queue: engine.queue)
         }
         r.skinGain = skinGain
-        r.dream = dreamBaker.ensure(edit: edit, source: blurTex, fullW: width, fullH: height)
+        r.dream = (forThumb ? thumbDreamBaker : dreamBaker).ensure(edit: edit, source: blurTex, fullW: width, fullH: height)
         if edit[P.dzGrain] > 0 {
             let gm = edit[P.dzGrainMode] < 0.5 ? 2 : Int(edit[P.dzGrainMode].rounded())
             let k: Float = gm == 3 ? 1.1 : (gm == 1 ? 0.9 : 1)
-            if let t = dzGrainBaker.ensure(size: edit[P.dzGrainSize] * k * 3.06, rough: 0.75, soft: 0, clump: 0, outlier: 0, long: fullLong) {
+            if let t = dzGrainBaker.ensure(size: edit[P.dzGrainSize] * k * 3.06, rough: 0.75, soft: 0, clump: 0, outlier: 0, long: cropLong(edit)) {
                 let lg = dzGrainBaker.lodGain(scale: scale)
                 r.dzGrain = GrainParams(texture: t, lod: lg.lod, gain: lg.gain)
             }
@@ -324,7 +342,9 @@ final class DevelopSession {
         let r = edit.geo.resolved(Float(width), Float(height), showAll: showAll)
         let w = max(1, Int((r.w * sc).rounded())), h = max(1, Int((r.h * sc).rounded()))
         let cv = FrameCanvas.size(edit: edit, outW: w, outH: h, enabled: !showAll)
-        return Placement(w: w, h: h, cw: cv.w, ch: cv.h, m: edit.geo.matrix, ox: r.ox * sc, oy: r.oy * sc)
+        var pl = Placement(w: w, h: h, cw: cv.w, ch: cv.h, m: edit.geo.matrix, ox: r.ox * sc, oy: r.oy * sc)
+        pl.refLong = cropLong(edit)
+        return pl
     }
 
     /// Tamaño de la foto con el encuadre y el recorte aplicados (para la información de la pantalla).
@@ -334,17 +354,25 @@ final class DevelopSession {
     }
 
     /// Pool de salidas de la vista previa (6 = 3 pares base/HDR), se rehace si cambia el tamaño.
-    private func previewOuts(_ w: Int, _ h: Int) -> (GPUImage, GPUImage)? {
-        let key = "\(w)x\(h)"
+    /// Salidas de la vista previa: 4 en rotación (el lienzo puede estar pintando la anterior); en HDR, pares base/HDR.
+    private func previewOuts(_ w: Int, _ h: Int, hdr: Bool) -> (GPUImage, GPUImage?)? {
+        let key = "\(w)x\(h)x\(hdr)"
         if key != outKey {
             outs = []
-            for _ in 0..<6 { if let o = engine.makeImage(w, h) { outs.append(o) } }
+            outKey = ""
+            let n = hdr ? 6 : 4
+            for _ in 0..<n { if let o = engine.makeImage(w, h) { outs.append(o) } }
+            guard outs.count == n else { outs = []; return nil }     // sin memoria: se vuelve a intentar la próxima vez
             outKey = key
         }
-        guard outs.count == 6 else { return nil }
-        let k = outIdx % 3
+        if hdr {
+            let k = outIdx % 3
+            outIdx += 1
+            return (outs[k * 2], outs[k * 2 + 1])
+        }
+        let o = outs[outIdx % outs.count]
         outIdx += 1
-        return (outs[k * 2], outs[k * 2 + 1])
+        return (o, nil)
     }
 
     /// Vista previa rápida (sobre la copia reducida). `showAll` = encuadre completo (Recortar); `hdr` = imagen HDR (lineal extendida).
@@ -354,9 +382,9 @@ final class DevelopSession {
         let edit = ef.edit
         let sc = Float(proxyIn.width) / Float(width)
         let pl = placement(edit, scale: sc, showAll: showAll)
-        guard let (o1, o2) = previewOuts(pl.cw, pl.ch) else { throw EngineError.msg("Sin memoria para la vista previa") }
+        guard let (o1, o2opt) = previewOuts(pl.cw, pl.ch, hdr: hdr) else { throw EngineError.msg("Sin memoria para la vista previa") }
         let zs = Double(max(proxyIn.width, proxyIn.height)) / Double(max(width, height))
-        if hdr {
+        if hdr, let o2 = o2opt {
             try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: o1, hdrOut: o2, hdr: true,
                            grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
                            extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true))
@@ -374,7 +402,10 @@ final class DevelopSession {
         if thumbIn == nil {
             let long = Double(max(width, height)), k = 200.0 / long
             let w = max(1, Int((Double(width) * k).rounded())), h = max(1, Int((Double(height) * k).rounded()))
-            if let t = engine.makeImage(w, h) { engine.render(source, into: t); thumbIn = t }
+            if let t = engine.makeImage(w, h) {
+                engine.render(CIImage(cvPixelBuffer: proxyIn.pixelBuffer, options: [.colorSpace: engine.extSRGB]), into: t)
+                thumbIn = t
+            }
         }
         guard let tin = thumbIn, let out = engine.makeImage(tin.width, tin.height) else { return nil }
         var e0 = Edit()
@@ -387,15 +418,16 @@ final class DevelopSession {
         do {
             try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
                            grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: zs))
+                           extras: extras(for: edit, scale: zs, forThumb: true))
         } catch { return nil }
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         return engine.context.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: engine.srgb)
     }
 
     /// Miniatura JPEG (lado largo 480) para la galería.
-    func thumbnail(_ edit: Edit) -> Data? {
-        guard let img = try? preview(edit) else { return nil }
+    func thumbnail(_ edit: Edit, props: [String: Any] = [:]) -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        guard let img = try? preview(edit, props: props) else { return nil }
         let e = img.extent
         let k = 480 / max(e.width, e.height)
         let small = img.transformed(by: CGAffineTransform(scaleX: k, y: k))
@@ -432,7 +464,7 @@ final class DevelopSession {
         let edit = ef.edit
         guard #available(iOS 18.0, *) else { throw EngineError.msg("El HDR en HEIC necesita iOS 18 o superior") }
         let pl = placement(edit, scale: 1, showAll: false)
-        guard let base = engine.makeImage(pl.cw, pl.ch), let hdr = engine.makeImage(pl.cw, pl.ch) else {
+        guard let base = engine.makeImage(pl.cw, pl.ch, eightBit: true), let hdr = engine.makeImage(pl.cw, pl.ch) else {
             throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
         }
         do {   // la copia a tamaño completo del original se libera al salir de este bloque
@@ -444,7 +476,7 @@ final class DevelopSession {
                            grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
                            extras: extras(for: edit, scale: 1, props: props))
         }
-        let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+        let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.srgb])
         let hdrCI = CIImage(cvPixelBuffer: hdr.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
         do {
             if let d = try engine.context.heifRepresentation(of: baseCI, format: .RGBA8, colorSpace: engine.displayP3, options: [.hdrImage: hdrCI]) { return d }

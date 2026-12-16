@@ -4,7 +4,10 @@ import SwiftUI
 /// Formato del valor de un ajuste, como en el editor web: ±100 para los de -1…1, grados para los tonos.
 func formatValue(_ v: Float, _ d: ParamDef) -> String {
     if d.step >= 1 { return String(format: "%.0f", v) }
-    if d.max - d.min > 2.5 { return String(format: d.min < 0 ? "%+.2f" : "%.2f", v) }
+    if d.max - d.min > 2.5 {
+        let t = String(format: "%.2f", abs(v))
+        return v < -0.005 ? "−" + t : (d.min < 0 && v > 0.005 ? "+" + t : t)
+    }
     let x = Int((v * 100).rounded())
     return d.min < 0 && x > 0 ? "+\(x)" : (x < 0 ? "−\(-x)" : "\(x)")
 }
@@ -70,13 +73,14 @@ struct ContentView: View {
 
 struct EditorScreen: View {
     @ObservedObject var model: EditorModel
+    @ObservedObject private var own = OwnLookStore.shared
     @State private var tab: PanelTab = .filters
     @State private var adjustGroup = "Luz"
     @State private var fxGroup = "Efectos"
     @State private var dreamGroup = "Looks"
     @State private var filterCat = "all"
     @State private var focus: Focus?
-    @State private var focusStart = Edit()
+    @State private var focusMark = 0
     @State private var focusIdx = 0           // dentro del foco: banda del HSL o zona del tono dividido
     @State private var curveCh = 0
     @State private var askLook = false
@@ -101,9 +105,9 @@ struct EditorScreen: View {
             }
             if let f = focus {
                 FocusPanel(model: model, focus: f, idx: $focusIdx,
-                           cancel: { model.edit = focusStart; model.commit(); focus = nil },
+                           cancel: { model.revert(to: focusMark); focus = nil },
                            done: { model.commit(); focus = nil },
-                           switchTo: { it in focus?.items = [it]; focus?.title = it.label })
+                           switchTo: { it in focusMark = model.focusMark(); focus?.items = [it]; focus?.title = it.label })
             } else {
                 chipRow.frame(height: 32)
                 strip.frame(height: stripHeight)
@@ -120,7 +124,9 @@ struct EditorScreen: View {
             Text("Guarda todos los ajustes de esta foto; al aplicarlo se cargan en los deslizadores.")
         }
         .confirmationDialog("Guardar en Fotos", isPresented: $askExport, titleVisibility: .visible) {
-            Button(model.hdrView ? "HDR (HEIC) · recomendado" : "HDR (HEIC)") { Task { await model.export(hdr: true) } }
+            if model.hdrCapable {
+                Button(model.hdrView ? "HDR (HEIC) · recomendado" : "HDR (HEIC)") { Task { await model.export(hdr: true) } }
+            }
             Button(model.hdrView ? "SDR (JPEG)" : "SDR (JPEG) · recomendado") { Task { await model.export(hdr: false) } }
         }
     }
@@ -151,7 +157,11 @@ struct EditorScreen: View {
                 .disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.35)
             Icon("i-eye", lw: 1.5).frame(width: 44, height: 44)
                 .background(model.comparing ? Color.raise2 : Color.clear, in: RoundedRectangle(cornerRadius: 12))
-                .onLongPressGesture(minimumDuration: 0, maximumDistance: 200, pressing: { model.comparing = $0 }, perform: {})
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in if !model.comparing { model.comparing = true } }
+                    .onEnded { _ in model.comparing = false })
+            if model.hdrCapable {
             Button { model.hdrView.toggle() } label: {
                 Text("HDR")
                     .font(.system(size: 10.5, weight: .bold))
@@ -159,6 +169,7 @@ struct EditorScreen: View {
                     .overlay(RoundedRectangle(cornerRadius: 5).stroke(model.hdrView ? Color.txt : Color.dim, lineWidth: 1.2))
                     .foregroundStyle(model.hdrView ? Color.txt : Color.dim)
                     .frame(width: 44, height: 44)
+            }
             }
             Button { askExport = true } label: { Icon("i-export", lw: 1.5).frame(width: 44, height: 44) }
                 .disabled(model.busy)
@@ -262,7 +273,7 @@ struct EditorScreen: View {
 
     private var filterCats: [(String, String)] {
         var c = [("all", "Todos"), ("real", "Copias"), ("vsco", "VSCO"), ("film", "Película"), ("trend", "Tendencia"), ("look", "Looks")]
-        if !OwnLookStore.shared.looks.isEmpty { c.append(("mine", "Míos")) }
+        if !own.looks.isEmpty { c.append(("mine", "Míos")) }
         return c
     }
 
@@ -287,7 +298,7 @@ struct EditorScreen: View {
     }
 
     private func open(_ f: Focus, at i: Int = 0) {
-        focusStart = model.edit
+        focusMark = model.focusMark()
         focusIdx = i
         focus = f
     }
@@ -351,12 +362,7 @@ struct EditorScreen: View {
                 ForEach(items("Grano")) { it in knob(it, siblings: items("Grano")) }
                 Rectangle().fill(Color(hex: "#3a3a40")).frame(width: 1, height: 14).padding(.horizontal, 4)
                 ForEach(UIData.grainTypes) { gt in
-                    Button {
-                        for id in grainIds {
-                            if let i = ParamTable.index[id] { model.edit[i] = gt.p[id] ?? ParamTable.defs[i].def }
-                        }
-                        model.commit()
-                    } label: {
+                    Button { model.applyGrainType(gt) } label: {
                         Text(gt.name)
                             .font(.system(size: 11.5, weight: .semibold))
                             .lineLimit(2).multilineTextAlignment(.leading)
@@ -437,7 +443,18 @@ struct FocusPanel: View {
         switch focus.special {
         case .strength:
             WebSlider(value: Binding(get: { model.edit.strength * 100 }, set: { model.edit.strength = $0 / 100 }), range: 0...200, origin: 100,
+                      label: LookLibrary.lookHasGrain(model.edit) ? "Intensidad" : nil,
                       valueText: String(format: "%.0f", model.edit.strength * 100), onEnd: { model.commit() })
+            if LookLibrary.lookHasGrain(model.edit) {
+                WebSlider(value: Binding(get: { model.edit.fGrain * 100 }, set: { model.edit.fGrain = $0 / 100 }), range: 0...150, origin: 100,
+                          label: "Grano del filtro", valueText: String(format: "%.0f%%", model.edit.fGrain * 100), onEnd: { model.commit() })
+                HStack {
+                    WebPill(title: model.edit.fGrain > 0 ? "Quitar el grano del filtro" : "Devolver el grano del filtro", on: false, height: 34) {
+                        model.edit.fGrain = model.edit.fGrain > 0 ? 0 : 1; model.commit()
+                    }
+                    Spacer()
+                }
+            }
         case .hsl:
             hslContent
         case .split:
@@ -448,7 +465,8 @@ struct FocusPanel: View {
             ForEach(focus.items) { it in slider(it, label: it.label) }
             HStack(spacing: 6) {
                 ForEach(UIData.frColors, id: \.name) { c in
-                    WebPill(title: c.name, on: false, height: 34) {
+                    WebPill(title: c.name, on: abs(model.edit[P.frHue] - c.hsl[0]) < 0.6 && abs(model.edit[P.frSat] - c.hsl[1]) < 0.006
+                                                && abs(model.edit[P.frLum] - c.hsl[2]) < 0.006, height: 34) {
                         model.edit[P.frHue] = c.hsl[0]; model.edit[P.frSat] = c.hsl[1]; model.edit[P.frLum] = c.hsl[2]; model.commit()
                     }
                 }
@@ -612,7 +630,7 @@ struct FocusPanel: View {
             var ids = focus.items.map { $0.id }
             if let o = focus.options { ids.append(o.id) }
             if focus.special == .frameStyle { ids += ["frStyle", "frFit"] }
-            for id in ids { if let i = ParamTable.index[id] { model.edit[i] = ParamTable.defs[i].def } }
+            for id in ids { if let i = ParamTable.index[id] { model.setShown(i, ParamTable.defs[i].def) } }
         }
         model.commit()
     }
@@ -672,13 +690,15 @@ struct FilterStrip: View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 8) {
                 tile(Entry(fid: nil, name: "Ninguno", colors: ["#2a2a2e", "#55555c"]))
-                if cat == "mine" {
+                if cat == "mine" || cat == "all" {
+                    if cat == "all" && !own.looks.isEmpty { VerticalHeader(text: "Míos") }
                     ForEach(own.looks) { l in
                         Button { model.applyOwnLook(l) } label: { tileBody(name: l.name, image: nil, colors: ["#3a3a40", "#8a8a90"], on: false) }
                             .buttonStyle(.plain)
                             .contextMenu { Button(role: .destructive) { own.remove(l.id) } label: { Label("Eliminar look", systemImage: "trash") } }
                     }
-                } else {
+                }
+                if cat != "mine" {
                     ForEach(groups) { g in
                         VerticalHeader(text: g.title)
                         ForEach(g.entries) { e in tile(e) }
@@ -693,7 +713,7 @@ struct FilterStrip: View {
         let on = model.edit.filterId == e.fid
         return Button {
             if on, e.fid != nil { openStrength(e.name) }
-            else { model.edit.filterId = e.fid; model.edit.strength = 1; model.commit() }
+            else { model.pickFilter(e.fid) }
         } label: {
             tileBody(name: e.name, image: model.thumb(e.fid), colors: e.colors, on: on)
         }
@@ -813,8 +833,10 @@ struct CurvesPanel: View {
                 if d < bd { bd = d; best = i }
             }
             if best < 0 {
-                pts.append([x, y]); pts.sort { $0[0] < $1[0] }
-                best = pts.firstIndex { $0[0] == x && $0[1] == y } ?? 0
+                let nx = min(0.99, max(0.01, x))
+                guard !pts.contains(where: { abs($0[0] - nx) < 0.01 }) else { return }
+                pts.append([nx, y]); pts.sort { $0[0] < $1[0] }
+                best = pts.firstIndex { $0[0] == nx && $0[1] == y } ?? 0
             }
             drag = best
         }

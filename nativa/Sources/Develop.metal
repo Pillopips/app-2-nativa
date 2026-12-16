@@ -91,7 +91,7 @@ inline float3 highlightCompress(float3 x, float knee) {
     float m = max(x.r, max(x.g, x.b));
     if (m <= knee) return x;
     float a = max(1.0f - knee, 1e-3f);
-    float m2 = knee + a * tanh((m - knee) / a);
+    float m2 = knee + a * precise::tanh((m - knee) / a);
     float3 y = x * (m2 / m);
     return mix(y, float3(m2), smoothstep(1.0f, 2.2f, m));
 }
@@ -143,11 +143,12 @@ constexpr sampler sGrain(coord::normalized, address::repeat, min_filter::nearest
 inline float3 blurAt(texture2d<float> bt, float2 uv, float lod, float2 size, float blurScale) {
     float2 o = exp2(lod) * 0.6f / size;
     float l = max(lod - blurScale, 0.0f);
-    float3 s = bt.sample(sLin, uv, level(l)).rgb * 0.4f;
-    s += bt.sample(sLin, uv + float2(o.x, 0.0f), level(l)).rgb * 0.15f;
-    s += bt.sample(sLin, uv - float2(o.x, 0.0f), level(l)).rgb * 0.15f;
-    s += bt.sample(sLin, uv + float2(0.0f, o.y), level(l)).rgb * 0.15f;
-    s += bt.sample(sLin, uv - float2(0.0f, o.y), level(l)).rgb * 0.15f;
+    float3 z = float3(0.0f), u = float3(1.0f);
+    float3 s = clamp(bt.sample(sLin, uv, level(l)).rgb, z, u) * 0.4f;
+    s += clamp(bt.sample(sLin, uv + float2(o.x, 0.0f), level(l)).rgb, z, u) * 0.15f;
+    s += clamp(bt.sample(sLin, uv - float2(o.x, 0.0f), level(l)).rgb, z, u) * 0.15f;
+    s += clamp(bt.sample(sLin, uv + float2(0.0f, o.y), level(l)).rgb, z, u) * 0.15f;
+    s += clamp(bt.sample(sLin, uv - float2(0.0f, o.y), level(l)).rgb, z, u) * 0.15f;
     return s;
 }
 
@@ -300,8 +301,14 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         if (X.frEdge > 0.5f) frL = frEdgeLine(frL, dO, fg.cv, 1.0f);
     }
     bool inCrop = fuv.x >= 0.0f && fuv.x <= 1.0f && fuv.y >= 0.0f && fuv.y <= 1.0f;
-    if (!inCrop || uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f) {
-        if (!fg.on) { if (X.hdr < 0.5f) outSDR.write(float4(0.06f, 0.06f, 0.07f, 1.0f), gid); return; }
+    float2 ep = 1.5f / size;
+    if (!inCrop || uv.x < -ep.x || uv.y < -ep.y || uv.x > 1.0f + ep.x || uv.y > 1.0f + ep.y) {
+        if (!fg.on) {
+            float4 bgc = float4(0.06f, 0.06f, 0.07f, 1.0f);
+            if (X.hdr < 0.5f) outSDR.write(bgc, gid);
+            else { outBase.write(bgc, gid); outHDR.write(float4(s2l(bgc.rgb), 1.0f), gid); }
+            return;
+        }
         float3 fo = clamp(frL.rgb, float3(0.0f), float3(1.0f));
         if (X.hdr < 0.5f) { outSDR.write(float4(fo, 1.0f), gid); return; }
         float3 pcf = float3(pcurve(PCR, fo.r), pcurve(PCG, fo.g), pcurve(PCB, fo.b));
@@ -332,7 +339,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
 
     // Nitidez (máscara de enfoque ligera; el radio crece con el tamaño de la foto)
     if (P[P_sharpen] > 0.0f) {
-        float2 t = max(1.0f, maxdim / 1600.0f) / size;
+        float2 t = max(1.0f, max(outSize.x, outSize.y) * X.grainScale / 1600.0f) / (X.grainScale * size);
         float3 bl = (clamp(src.sample(sLin, uv + float2(t.x, 0.0f), level(0)).rgb, float3(0.0f), float3(1.0f))
                    + clamp(src.sample(sLin, uv - float2(t.x, 0.0f), level(0)).rgb, float3(0.0f), float3(1.0f))
                    + clamp(src.sample(sLin, uv + float2(0.0f, t.y), level(0)).rgb, float3(0.0f), float3(1.0f))
@@ -343,7 +350,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     // Claridad (contraste local con un desenfoque grande)
     if (fabs(P[P_clarity]) > 0.001f) {
         float lod = clamp(log2(maxdim / 120.0f), 2.0f, 9.0f);
-        float3 bl = blurT.sample(sLin, uv, level(max(lod - X.blurScale, 0.0f))).rgb;
+        float3 bl = clamp(blurT.sample(sLin, uv, level(max(lod - X.blurScale, 0.0f))).rgb, float3(0.0f), float3(1.0f));
         float lb = dot(c, LUMA), lbl = dot(bl, LUMA);
         float mm = 1.0f - pow(fabs(2.0f * clamp(lb, 0.0f, 1.0f) - 1.0f), 2.0f) * 0.7f;
         c += (lb - lbl) * P[P_clarity] * 1.6f * mm;
@@ -441,7 +448,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (P[P_rolloff] > 0.0f) {
         float kn = 1.0f - 0.5f * pow(P[P_rolloff], 0.7f);
         float3 over = max(c - kn, float3(0.0f));
-        c = c - over + (1.0f - kn) * tanh(over / (1.0f - kn));
+        c = c - over + (1.0f - kn) * precise::tanh(over / (1.0f - kn));
     }
 
     // Desvanecido: levanta las sombras con el color del tono de sombras
@@ -513,7 +520,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
             float budget = mix(0.115f, 0.022f, smoothstep(0.60f, 0.95f, lq)) * clamp(lq / 0.4f, 0.2f, 1.0f) * X.capZ;
             float allow = co * X.capY + budget;
             float xq = cn / allow;
-            float yq = xq < 0.7f ? xq : 0.7f + 0.3f * tanh((xq - 0.7f) / 0.3f);
+            float yq = xq < 0.7f ? xq : 0.7f + 0.3f * precise::tanh((xq - 0.7f) / 0.3f);
             c = lc + cn3 * (yq * allow / cn);
         }
     }
@@ -543,7 +550,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (P[P_grain] > 0.0f) {
         float3 cg = clamp(c, float3(0.0f), float3(1.0f));
         float lum = dot(cg, LUMA);
-        float2 posFull = (dP + 0.5f * outSize) * X.grainScale;
+        float2 posFull = (dU + 0.5f * outSize) * X.grainScale;
         float4 gt = grainFetch(grainT, posFull / 1024.0f, X.grainLod);
         float3 g3 = float3(gt.r);
         if (P[P_grainColor] > 0.0f) g3 = sqrt(1.0f - P[P_grainColor]) * float3(gt.r) + sqrt(P[P_grainColor]) * gt.gba;
@@ -556,7 +563,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (P[P_dzGrain] > 0.0f) {
         float3 cg = clamp(c, float3(0.0f), float3(1.0f));
         float lum = dot(cg, LUMA);
-        float2 posFull = (dP + 0.5f * outSize) * X.grainScale;
+        float2 posFull = (dU + 0.5f * outSize) * X.grainScale;
         float4 gt = grainFetch(dzGrainT, posFull / 1024.0f, X.dzGrainLod);
         float gmode = P[P_dzGrainMode] < 0.5f ? 2.0f : floor(P[P_dzGrainMode] + 0.5f);
         float colAmt = gmode > 3.5f ? 0.25f : 0.017f;

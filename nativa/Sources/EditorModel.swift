@@ -61,6 +61,8 @@ final class EditorModel: ObservableObject {
     @Published var hdrView = false {
         didSet { if hdrView != oldValue { requestRender() } }
     }
+    /// La foto admite HDR (trae mapa de ganancia o es RAW) y el sistema puede escribirlo (iOS 18).
+    @Published private(set) var hdrCapable = false
     @Published private(set) var photoW: Float = 1
     @Published private(set) var photoH: Float = 1
     @Published private(set) var photoProps: [String: Any] = [:]
@@ -70,6 +72,10 @@ final class EditorModel: ObservableObject {
     @Published private(set) var photoName = ""
     @Published private(set) var thumbs: [String: UIImage] = [:]
     private var thumbsPending: Set<String> = []
+    private var thumbQueue: [String?] = []
+    private var thumbsFilling = false
+    private var thumbsInFlight: Set<UUID> = []
+    private var thumbWorking = false
     @Published var clipboard: Edit?
 
     private var history: [Edit] = [Edit()]
@@ -90,7 +96,10 @@ final class EditorModel: ObservableObject {
         busy = true
         defer { busy = false }
         guard let data = try? await pick.loadTransferable(type: Data.self) else { info = "No se pudo leer la foto"; return }
-        let type = pick.supportedContentTypes.first { $0.conforms(to: .rawImage) } ?? pick.supportedContentTypes.first
+        // el tipo se saca de los bytes que de verdad han llegado (no de lo que anuncia el selector)
+        var type: UTType? = nil
+        if let src = CGImageSourceCreateWithData(data as CFData, nil), let t = CGImageSourceGetType(src) { type = UTType(t as String) }
+        if type == nil { type = pick.supportedContentTypes.first }
         var name: String? = nil
         let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         if let aid = pick.itemIdentifier, st == .authorized || st == .limited,
@@ -110,12 +119,14 @@ final class EditorModel: ObservableObject {
         let typeId = it.typeId
         let opened: OpenedPhoto? = await Task.detached(priority: .userInitiated) { PhotoOpener.open(data: data, typeId: typeId) }.value
         guard let o = opened else { info = "Formato no compatible"; return }
+        o.session.fileName = it.name
         session = o.session
         photoW = Float(o.session.width); photoH = Float(o.session.height)
         photoProps = o.props
-        thumbs = [:]; thumbsPending = []
+        thumbs = [:]; thumbsPending = []; thumbQueue = []
         photoName = it.name ?? Self.dateName(o.props) ?? "Foto"
-        hdrView = o.isHDR
+        if #available(iOS 18.0, *) { hdrCapable = o.isHDR } else { hdrCapable = false }
+        hdrView = hdrCapable
         openItem = id
         hasPhoto = true
         history = [it.edit]; hIdx = 0
@@ -132,12 +143,19 @@ final class EditorModel: ObservableObject {
         commit()
         if let id = openItem, let s = session {
             library.update(id, edit: edit)
-            let e = edit
+            let e = edit, props = photoProps
+            thumbsInFlight.insert(id)
             Task {
-                let jpg: Data? = await Task.detached(priority: .utility) { s.thumbnail(e) }.value
-                if let j = jpg { library.setThumbnail(id, jpeg: j) }
+                defer { thumbsInFlight.remove(id) }
+                let jpg: Data? = await Task.detached(priority: .utility) { () -> Data? in
+                    let d = s.thumbnail(e, props: props)
+                    ImageEngine.shared.trim()
+                    return d
+                }.value
+                if let j = jpg, library.item(id) != nil { library.setThumbnail(id, jpeg: j) }
             }
         }
+        thumbQueue = []
         openItem = nil
         hasPhoto = false
         preview = nil
@@ -158,26 +176,81 @@ final class EditorModel: ObservableObject {
 
     func thumb(_ filterId: String?) -> UIImage? { thumbs[filterId ?? ""] }
 
-    func loadThumb(_ filterId: String?) async {
+    /// Pide la miniatura de un filtro; se hacen de una en una para no frenar la vista previa.
+    func loadThumb(_ filterId: String?) {
         let key = filterId ?? ""
-        guard thumbs[key] == nil, !thumbsPending.contains(key), let s = session else { return }
+        guard thumbs[key] == nil, !thumbsPending.contains(key), session != nil else { return }
         thumbsPending.insert(key)
-        let cg: CGImage? = await Task.detached(priority: .utility) { s.filterThumb(filterId) }.value
-        if let cg { thumbs[key] = UIImage(cgImage: cg) }
-        thumbsPending.remove(key)
+        thumbQueue.append(filterId)
+        if !thumbWorking {
+            thumbWorking = true
+            Task { await runThumbs() }
+        }
+    }
+
+    private func runThumbs() async {
+        while !thumbQueue.isEmpty {
+            let f = thumbQueue.removeLast()          // la última pedida es la que está a la vista
+            guard let s = session else { break }
+            let cg: CGImage? = await Task.detached(priority: .utility) { s.filterThumb(f) }.value
+            if s === session, let cg { thumbs[f ?? ""] = UIImage(cgImage: cg) }
+            if s === session { thumbsPending.remove(f ?? "") }
+        }
+        thumbWorking = false
     }
 
     // MARK: valores que enseñan los deslizadores (los de Dream enseñan el valor efectivo, con el look incluido)
 
+    /// Como getE/setE de la web: los de Dream enseñan el valor efectivo (con el look); el resto, solo tus ajustes.
     func shown(_ i: Int) -> Float {
+        guard i < edit.v.count, i < ParamTable.defs.count else { return 0 }
         guard ParamTable.defs[i].id.hasPrefix("dz"), LookLibrary.look(for: edit.filterId) != nil else { return edit[i] }
         return LookLibrary.effective(edit).edit.v[i]
     }
 
     func setShown(_ i: Int, _ v: Float) {
-        guard ParamTable.defs[i].id.hasPrefix("dz"), LookLibrary.look(for: edit.filterId) != nil else { edit[i] = v; return }
-        let delta = LookLibrary.effective(edit).edit.v[i] - edit[i]
-        edit[i] = v - delta
+        guard i < edit.v.count, i < ParamTable.defs.count else { return }
+        guard ParamTable.defs[i].id.hasPrefix("dz") else { edit[i] = v; return }
+        edit[i] = v - LookLibrary.layerDelta(i, edit)
+    }
+
+    // MARK: modo herramienta: ✕ vuelve exactamente a como estaba, sin dejar rastro en el historial
+
+    /// Marca el punto del historial al abrir una herramienta.
+    func focusMark() -> Int {
+        commit()
+        return hIdx
+    }
+
+    /// ✕: vuelve a la marca y descarta lo hecho desde entonces.
+    func revert(to mark: Int) {
+        guard mark >= 0, mark < history.count else { return }
+        if hIdx > mark { history.removeSubrange((mark + 1)...) }
+        hIdx = mark
+        edit = history[mark]
+        syncHistory()
+        if let id = openItem { library.update(id, edit: edit) }
+    }
+
+    /// Elegir un tipo de grano sustituye al grano del look (como en la web).
+    func applyGrainType(_ gt: GrainType) {
+        edit.fGrain = 0
+        for id in LookLibrary.grainKeys {
+            if let i = ParamTable.index[id] { edit[i] = gt.p[id] ?? ParamTable.defs[i].def }
+        }
+        commit()
+    }
+
+    /// Elegir un filtro o look: la intensidad se conserva; si trae grano propio y habías quitado el suyo por un tipo de grano, vuelve el del look.
+    func pickFilter(_ fid: String?) {
+        var e = edit
+        e.filterId = fid
+        if e.fGrain <= 0 && LookLibrary.lookHasGrain(e) {
+            e.fGrain = 1
+            for id in LookLibrary.grainKeys { if let i = ParamTable.index[id] { e[i] = ParamTable.defs[i].def } }
+        }
+        edit = e
+        commit()
     }
 
     func saveLook(_ name: String) {
@@ -217,7 +290,9 @@ final class EditorModel: ObservableObject {
     }
 
     func resetAll() {
-        edit = Edit()
+        var e = Edit()
+        e.geo = Geometry()
+        edit = e
         commit()
     }
 
@@ -255,6 +330,7 @@ final class EditorModel: ObservableObject {
             let result: Result<CIImage, Error> = await Task.detached(priority: .userInitiated) {
                 do { return .success(try s.preview(e, showAll: showAll, hdr: hdr, props: props)) } catch { return .failure(error) }
             }.value
+            guard s === session else { continue }        // la foto se cerró o cambió mientras tanto
             switch result {
             case .success(let img): preview = img; previewIsHDR = hdr; previewTick += 1
             case .failure(let err): info = "Error: \(err.localizedDescription)"
@@ -275,6 +351,7 @@ final class EditorModel: ObservableObject {
         let t0 = Date()
         let result: Result<Data, Error> = await Task.detached(priority: .userInitiated) {
             do {
+                defer { ImageEngine.shared.trim() }
                 if hdr { return .success(try s.exportHDR(e, props: props)) }
                 return .success(try s.exportSDR(e, props: props))
             } catch { return .failure(error) }
@@ -297,20 +374,25 @@ final class EditorModel: ObservableObject {
         busy = true
         defer { busy = false }
         var urls: [URL] = []
+        var failed = 0
         for id in ids {
-            guard let it = library.item(id), let data = library.originalData(it) else { continue }
-            let typeId = it.typeId, e = it.edit
+            guard let it = library.item(id), let data = library.originalData(it) else { failed += 1; continue }
+            let typeId = it.typeId, e = it.edit, name = it.name
+            info = "Preparando \(urls.count + 1) de \(ids.count)…"
             let out: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
+                defer { ImageEngine.shared.trim() }
                 guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
-                if hdr, let d = try? o.session.exportHDR(e, props: o.props) { return d }
+                o.session.fileName = name
+                if hdr { return try? o.session.exportHDR(e, props: o.props) }
                 return try? o.session.exportSDR(e, props: o.props)
             }.value
-            guard let d = out else { continue }
+            guard let d = out else { failed += 1; continue }
             let isHeic = d.count > 12 && String(data: d.subdata(in: 4..<12), encoding: .ascii)?.hasPrefix("ftyp") == true
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Editor2-\(id.uuidString.prefix(8)).\(isHeic ? "heic" : "jpg")")
             try? d.write(to: url, options: .atomic)
             urls.append(url)
         }
+        info = failed > 0 ? "\(failed) foto(s) no se pudieron preparar\(hdr ? " en HDR" : "")" : ""
         shareURLs = urls
     }
 
@@ -331,7 +413,8 @@ final class EditorModel: ObservableObject {
             e.geo = it.edit.geo
             library.update(id, edit: e)
             let typeId = it.typeId
-            let jpg: Data? = await Task.detached(priority: .utility) { PhotoOpener.open(data: data, typeId: typeId)?.session.thumbnail(e) }.value
+            let name = it.name
+            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name) }.value
             if let j = jpg { library.setThumbnail(id, jpeg: j) }
         }
     }
@@ -340,11 +423,25 @@ final class EditorModel: ObservableObject {
 
     /// Rehace las miniaturas que falten (por ejemplo, fotos importadas de una copia sin miniatura).
     func ensureThumbnails() async {
-        for it in library.items where library.thumbnail(it.id) == nil {
+        guard !thumbsFilling else { return }
+        thumbsFilling = true
+        defer { thumbsFilling = false }
+        for it in library.items where library.thumbnail(it.id) == nil && !thumbsInFlight.contains(it.id) {
+            if Task.isCancelled || openItem != nil { break }
             guard let data = library.originalData(it) else { continue }
-            let typeId = it.typeId, e = it.edit
-            let jpg: Data? = await Task.detached(priority: .utility) { PhotoOpener.open(data: data, typeId: typeId)?.session.thumbnail(e) }.value
-            if let j = jpg { library.setThumbnail(it.id, jpeg: j) }
+            let typeId = it.typeId, e = it.edit, name = it.name
+            thumbsInFlight.insert(it.id)
+            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name) }.value
+            thumbsInFlight.remove(it.id)
+            if let j = jpg, library.item(it.id) != nil { library.setThumbnail(it.id, jpeg: j) }
         }
+    }
+
+    /// Miniatura de una foto de la galería sin abrirla en el editor.
+    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?) -> Data? {
+        defer { ImageEngine.shared.trim() }
+        guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
+        o.session.fileName = name
+        return o.session.thumbnail(e, props: o.props)
     }
 }

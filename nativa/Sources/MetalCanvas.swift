@@ -33,7 +33,7 @@ struct MetalCanvas: UIViewRepresentable {
     final class Coordinator: NSObject, MTKViewDelegate {
         var image: CIImage?
 
-        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.setNeedsDisplay() }
 
         func draw(in view: MTKView) {
             let engine = ImageEngine.shared

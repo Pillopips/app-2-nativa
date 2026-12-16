@@ -43,6 +43,7 @@ struct Edit: Codable, Equatable {
     var strength: Float = 1
     var curves = CurveSet()
     var geo = Geometry()
+    var fGrain: Float = 1          // grano propio del look: 0 = quitado (p. ej. al elegir un tipo de grano), 1 = el suyo, hasta 1,5
 
     subscript(i: Int) -> Float {
         get { v[i] }
@@ -52,5 +53,67 @@ struct Edit: Codable, Equatable {
     var hslAny: Bool {
         for i in P.hslH0...P.hslL7 where abs(v[i]) > 0.001 { return true }
         return false
+    }
+}
+
+// MARK: - Lectura tolerante: una versión nueva de la app nunca pierde ediciones guardadas por otra anterior
+
+extension Edit {
+    private enum K: String, CodingKey { case values, v, filterId, strength, curves, geo, fGrain }
+
+    /// Los ajustes se guardan por nombre ({"exposure": 0.3, …}), así que añadir o reordenar ajustes no rompe nada.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        var vals = ParamTable.defaults
+        if let byName = try? c.decodeIfPresent([String: Float].self, forKey: .values) {
+            for (k, x) in byName { if let i = ParamTable.index[k], i < vals.count { vals[i] = x } }
+        } else if let arr = try? c.decodeIfPresent([Float].self, forKey: .v) {
+            for i in 0..<min(arr.count, vals.count) { vals[i] = arr[i] }     // formato antiguo (por posición)
+        }
+        v = vals
+        filterId = (try? c.decodeIfPresent(String.self, forKey: .filterId)) ?? nil
+        strength = (try? c.decodeIfPresent(Float.self, forKey: .strength)) ?? 1
+        curves = (try? c.decodeIfPresent(CurveSet.self, forKey: .curves)) ?? CurveSet()
+        geo = (try? c.decodeIfPresent(Geometry.self, forKey: .geo)) ?? Geometry()
+        fGrain = (try? c.decodeIfPresent(Float.self, forKey: .fGrain)) ?? 1
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: K.self)
+        var byName: [String: Float] = [:]
+        for (i, d) in ParamTable.defs.enumerated() where i < v.count { byName[d.id] = v[i] }
+        if byName.isEmpty { try c.encode(v, forKey: .v) } else { try c.encode(byName, forKey: .values) }
+        try c.encodeIfPresent(filterId, forKey: .filterId)
+        try c.encode(strength, forKey: .strength)
+        try c.encode(curves, forKey: .curves)
+        try c.encode(geo, forKey: .geo)
+        try c.encode(fGrain, forKey: .fGrain)
+    }
+}
+
+extension Geometry {
+    private enum K: String, CodingKey { case angle, quarter, flip, aspect, w, h, ox, oy }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        angle = (try? c.decodeIfPresent(Float.self, forKey: .angle)) ?? 0
+        quarter = (try? c.decodeIfPresent(Int.self, forKey: .quarter)) ?? 0
+        flip = (try? c.decodeIfPresent(Bool.self, forKey: .flip)) ?? false
+        aspect = (try? c.decodeIfPresent(String.self, forKey: .aspect)) ?? "orig"
+        w = (try? c.decodeIfPresent(Float.self, forKey: .w)) ?? 0
+        h = (try? c.decodeIfPresent(Float.self, forKey: .h)) ?? 0
+        ox = (try? c.decodeIfPresent(Float.self, forKey: .ox)) ?? 0
+        oy = (try? c.decodeIfPresent(Float.self, forKey: .oy)) ?? 0
+    }
+}
+
+extension CurveSet {
+    private enum K: String, CodingKey { case m, r, g, b }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        func pts(_ k: K) -> CurvePoints {
+            guard let p = try? c.decodeIfPresent(CurvePoints.self, forKey: k), p.count >= 2, p.allSatisfy({ $0.count == 2 }) else { return CurveSet.identity }
+            return p
+        }
+        m = pts(.m); r = pts(.r); g = pts(.g); b = pts(.b)
     }
 }
