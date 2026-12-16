@@ -23,6 +23,12 @@ final class EditorModel: ObservableObject {
     @Published var comparing = false {
         didSet { if comparing != oldValue { requestRender() } }
     }
+    /// Modo Recortar: se ve el encuadre completo (sin recortar) con el marco de recorte encima.
+    @Published var cropMode = false {
+        didSet { if cropMode != oldValue { requestRender() } }
+    }
+    @Published private(set) var photoW: Float = 1
+    @Published private(set) var photoH: Float = 1
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
     private var history: [Edit] = [Edit()]
@@ -52,6 +58,7 @@ final class EditorModel: ObservableObject {
         }.value
         guard let (s, size) = made else { info = "Formato no compatible"; return }
         session = s
+        photoW = Float(s.width); photoH = Float(s.height)
         hasPhoto = true
         history = [Edit()]; hIdx = 0
         syncHistory()
@@ -98,18 +105,21 @@ final class EditorModel: ObservableObject {
     }
 
     private func requestRender() {
-        pending = comparing ? Edit() : edit
+        pending = edit
         guard !rendering, session != nil else { return }
         rendering = true
         Task { await drain() }
     }
 
     private func drain() async {
-        while let e = pending {
+        while let e0 = pending {
             pending = nil
             guard let s = session else { break }
+            let showAll = cropMode && !comparing
+            var e = e0
+            if comparing { e = Edit(); e.geo = e0.geo }   // el original con el mismo encuadre
             let result: Result<CIImage, Error> = await Task.detached(priority: .userInitiated) {
-                do { return .success(try s.preview(e)) } catch { return .failure(error) }
+                do { return .success(try s.preview(e, showAll: showAll)) } catch { return .failure(error) }
             }.value
             switch result {
             case .success(let img): preview = img; previewTick += 1

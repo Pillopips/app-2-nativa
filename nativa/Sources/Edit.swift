@@ -37,6 +37,7 @@ struct Edit: Codable, Equatable {
     var filterId: String? = nil
     var strength: Float = 1
     var curves = CurveSet()
+    var geo = Geometry()
 
     subscript(i: Int) -> Float {
         get { v[i] }

@@ -24,8 +24,10 @@ struct Extra {
     float grainGain;   // ganancia del grano al reducir
     float grainScale;  // píxeles de la foto completa por píxel de esta textura
     float refLong;     // lado largo de la foto completa
-    float r0; float r1; float r2; float r3; float r4; float r5; float r6;
-    float r7; float r8; float r9; float r10; float r11; float r12; float r13;
+    float outW; float outH;   // tamaño de la salida (recorte)
+    float m0; float m1; float m2; float m3;   // giro/volteo: posición en la foto = M · (d + off)
+    float offX; float offY;
+    float r0; float r1; float r2; float r3; float r4; float r5;
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
@@ -265,17 +267,23 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     constant float *CRV [[buffer(2)]],
                     uint2 gid [[thread_position_in_grid]])
 {
-    uint W = src.get_width(), H = src.get_height();
-    if (gid.x >= W || gid.y >= H) return;
-    float2 size = float2(float(W), float(H));
-    float2 uv = (float2(gid) + 0.5f) / size;
-    int2 mx = int2(int(W) - 1, int(H) - 1);
+    float2 outSize = float2(X.outW, X.outH);
+    if (float(gid.x) >= outSize.x || float(gid.y) >= outSize.y) return;
+    float2 size = float2(float(src.get_width()), float(src.get_height()));
+    float2 dd = float2(gid) + 0.5f - 0.5f * outSize + float2(X.offX, X.offY);
+    float2 sp = 0.5f * size + float2(X.m0 * dd.x + X.m1 * dd.y, X.m2 * dd.x + X.m3 * dd.y);
+    float2 uv = sp / size;                                  // posición en la foto original
+    float2 fuv = (float2(gid) + 0.5f) / outSize;            // posición en el encuadre de salida
+    if (uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f) {
+        if (X.hdr < 0.5f) outSDR.write(float4(0.06f, 0.06f, 0.07f, 1.0f), gid);
+        return;
+    }
     float maxdim = max(size.x, size.y);
 
-    float3 base = readC(src, int2(gid), mx);
+    float3 base = clamp(src.sample(sLin, uv, level(0)).rgb, float3(0.0f), float3(1.0f));
     // Aberración cromática lateral: rojo y azul se desplazan en sentidos opuestos hacia los bordes
     if (P[P_aberration] > 0.0f) {
-        float2 dv = uv - 0.5f;
+        float2 dv = fuv - 0.5f;
         float ak = P[P_aberration] * 0.012f;
         float3 ab = base;
         ab.r = clamp(src.sample(sLin, uv + dv * ak, level(0)).r, 0.0f, 1.0f);
@@ -287,10 +295,11 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
 
     // Nitidez (máscara de enfoque ligera; el radio crece con el tamaño de la foto)
     if (P[P_sharpen] > 0.0f) {
-        int t = int(round(max(1.0f, maxdim / 1600.0f)));
-        int2 g = int2(gid);
-        float3 bl = (readC(src, g + int2(t, 0), mx) + readC(src, g - int2(t, 0), mx)
-                   + readC(src, g + int2(0, t), mx) + readC(src, g - int2(0, t), mx)) * 0.25f;
+        float2 t = max(1.0f, maxdim / 1600.0f) / size;
+        float3 bl = (clamp(src.sample(sLin, uv + float2(t.x, 0.0f), level(0)).rgb, float3(0.0f), float3(1.0f))
+                   + clamp(src.sample(sLin, uv - float2(t.x, 0.0f), level(0)).rgb, float3(0.0f), float3(1.0f))
+                   + clamp(src.sample(sLin, uv + float2(0.0f, t.y), level(0)).rgb, float3(0.0f), float3(1.0f))
+                   + clamp(src.sample(sLin, uv - float2(0.0f, t.y), level(0)).rgb, float3(0.0f), float3(1.0f))) * 0.25f;
         c += (c - bl) * P[P_sharpen] * 2.0f;
     }
 
@@ -351,7 +360,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     // Flash directo: la luz se suma en lineal con el color de cada píxel y cae hacia los bordes
     if (P[P_flash] > 0.0f) {
         float3 lin0 = lin;
-        float fr = length(uv - float2(0.5f, 0.48f)) * 1.4142f;
+        float fr = length(fuv - float2(0.5f, 0.52f)) * 1.4142f;
         float fo = exp(-pow(fr / (0.35f + 0.65f * P[P_flashSize]), 2.0f));
         float3 fl = pow(max(lin, float3(0.0f)), float3(0.72f));
         lin = lin * (1.0f - 0.8f * P[P_flash] * (1.0f - fo)) + fl * (2.3f * P[P_flash] * fo);
@@ -472,7 +481,6 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     }
 
     // Viñeta
-    float2 fuv = uv;
     float r = length(fuv - 0.5f) * 1.4142f;
     c *= 1.0f + P[P_vignette] * 0.8f * smoothstep(0.25f, 1.0f, r);
 
