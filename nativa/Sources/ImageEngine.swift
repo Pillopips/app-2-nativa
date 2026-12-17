@@ -337,7 +337,7 @@ final class DevelopSession {
                         forThumb: Bool = false) -> RunExtras {
         var r = RunExtras()
         r.frameOn = FrameCanvas.isOn(edit, enabled: !showAll && !(preview && previewNoFrame))
-        if let m = mask, m.any || (preview && maskView) {
+        if Features.layers, let m = mask, m.any || (preview && maskView) {
             r.mask = m.texture(device: engine.device)
             r.maskOn = preview && maskView ? 2 : 1
             r.skinReg = m.anyS ? 1 : 0
@@ -347,7 +347,7 @@ final class DevelopSession {
             r.frameText = FrameText.make(edit: edit, props: props, fileName: fileName, fileDate: nil, device: engine.device, queue: engine.queue)
         }
         r.skinGain = skinGain
-        if !edit.layers.isEmpty && !showAll { r.layers = LayerRun.make(edit.layers, device: engine.device, queue: engine.queue) }
+        if Features.layers && !edit.layers.isEmpty && !showAll { r.layers = LayerRun.make(edit.layers, device: engine.device, queue: engine.queue) }
         r.dream = (forThumb ? thumbDreamBaker : dreamBaker).ensure(edit: edit, source: blurTex, fullW: width, fullH: height)
         if edit[P.dzGrain] > 0 {
             let gm = edit[P.dzGrainMode] < 0.5 ? 2 : Int(edit[P.dzGrainMode].rounded())

@@ -12,6 +12,11 @@ func formatValue(_ v: Float, _ d: ParamDef) -> String {
     return d.min < 0 && x > 0 ? "+\(x)" : (x < 0 ? "−\(-x)" : "\(x)")
 }
 
+/// Funciones guardadas «en el baúl» hasta el final: el código sigue aquí, pero no se enseñan ni se aplican.
+enum Features {
+    static let layers = false        // Capas y Pincel
+}
+
 enum PanelTab: String, CaseIterable, Identifiable {
     case filters, adjust, fx, dream, layers, crop, hist
     var id: String { rawValue }
@@ -236,7 +241,7 @@ struct EditorScreen: View {
 
     private var rail: some View {
         HStack(spacing: 0) {
-            ForEach(PanelTab.allCases) { t in
+            ForEach(PanelTab.allCases.filter { $0 != .layers || Features.layers }) { t in
                 Button { tab = t } label: {
                     Icon(t.icon, size: 26, lw: 1.5)
                         .foregroundStyle(tab == t ? Color.white : Color.railOff)
@@ -1060,7 +1065,7 @@ struct HistoryPanel: View {
         if !e.curves.isIdentity {
             out.append(Row(id: "curves", icon: "i-curves", title: "Curvas", value: "") { model.edit.curves = CurveSet(); model.commit() })
         }
-        if !e.layers.isEmpty {
+        if Features.layers && !e.layers.isEmpty {
             out.append(Row(id: "layers", icon: "i-layers", title: "Capas", value: "\(e.layers.count)") { model.edit.layers = []; model.commit() })
         }
         if !e.geo.isIdentity {
