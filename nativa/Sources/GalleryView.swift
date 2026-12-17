@@ -39,6 +39,7 @@ struct GalleryView: View {
     @State private var backupURL: URL?
     @State private var showExporter = false
     @State private var showImporter = false
+    @State private var showCamera = false
     // vista previa al mantener pulsado
     @GestureState private var held: UUID?
     @State private var pvId: UUID?
@@ -90,8 +91,15 @@ struct GalleryView: View {
             if selecting {
                 selectionUI
             } else {
-                HStack {
+                HStack(spacing: 14) {
                     Spacer()
+                    Button { showCamera = true } label: {
+                        Icon("i-camera", size: 26, lw: 1.5)
+                            .foregroundStyle(Color.white)
+                            .frame(width: 56, height: 56)
+                            .background(Color(hex: "#2c2c31"), in: Circle())
+                            .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
+                    }
                     PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
                         Icon("i-plus", size: 30, lw: 1.5)
                             .foregroundStyle(Color.white)
@@ -119,6 +127,7 @@ struct GalleryView: View {
             if selecting && autoSel && selected.isEmpty { exitSelection() }
         }
         .sheet(isPresented: $showFormulas) { formulaSheet }
+        .fullScreenCover(isPresented: $showCamera) { CameraScreen(model: model) { showCamera = false } }
         .sheet(isPresented: Binding(get: { !model.shareURLs.isEmpty }, set: { if !$0 { model.shareURLs = [] } })) {
             ShareSheet(items: model.shareURLs)
         }

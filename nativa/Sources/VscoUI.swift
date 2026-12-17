@@ -55,6 +55,7 @@ struct EdTool: Identifiable {
 enum EdTools {
     static let all: [EdTool] = [
         EdTool(id: "crop", name: "Ajustar", icon: "i-crop"),
+        EdTool(id: "double", name: "Doble exposición", icon: "i-layers"),
         EdTool(id: "exposure", name: "Exposición", icon: "t-exp"),
         EdTool(id: "contrast", name: "Contraste", icon: "t-contrast"),
         EdTool(id: "sharpen", name: "Afilar", icon: "t-sharp"),

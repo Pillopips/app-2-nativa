@@ -305,6 +305,42 @@ inline float4 lyTex(int i, texture2d<float> t0, texture2d<float> t1, texture2d<f
     if (i == 2) return t2.sample(sm, uv, level(lod));
     return t3.sample(sm, uv, level(lod));
 }
+// ---------- Doble exposición como en película ----------
+// La película suma la luz de las dos tomas y su curva tiene un hombro suave: lo claro de cualquiera de las dos manda y las luces
+// se comprimen sin quemarse (el negativo aguanta varios pasos de más); la diapositiva tiene menos margen y más contraste.
+inline float3 deShoulder(float3 x, float k, float m) {
+    float r = m - k;
+    float3 over = max(x - k, float3(0.0f));
+    return select(x, k + r * (1.0f - exp(-over / r)), x > k);
+}
+// mode: 15 Negativo (en cámara), 16 Diapositiva (en cámara), 17 Sándwich de diapositivas (mandan las sombras),
+// 18 Laboratorio (dos negativos sobre el mismo papel), 19 Media, 20 Aclarar, 21 Oscurecer. w = cobertura de la toma.
+// Dp.y = exposición de la toma, Dp.z = exposición de la foto base (solo en la primera toma), en pasos.
+inline float3 deBlend(int mode, float3 c, float3 S, float w, float4 Dp) {
+    float3 B = toLin22(c) * exp2(Dp.z);
+    float3 T = toLin22(clamp(S, float3(0.0f), float3(1.0f))) * exp2(Dp.y);
+    float3 r;
+    if (mode == 15) {
+        r = deShoulder(B + T * w, 0.6f, 1.0f);
+    } else if (mode == 16) {
+        r = deShoulder(B + T * w, 0.82f, 1.0f);
+        float l = dot(r, LUMA);
+        r = max(mix(float3(l), r, 1.12f), float3(0.0f));
+    } else if (mode == 17) {
+        r = deShoulder(B * mix(float3(1.0f), T * 2.5f, w), 0.82f, 1.0f);
+    } else if (mode == 18) {
+        float3 H = 2.0f * B * T / max(B + T, float3(1e-5f));   // el papel suma la luz que pasa por cada negativo
+        r = mix(B, H, w);
+    } else if (mode == 19) {
+        r = mix(B, 0.5f * (B + T), w);
+    } else if (mode == 20) {
+        r = mix(B, max(B, T), w);
+    } else {
+        r = mix(B, min(B, T), w);
+    }
+    return toSrgb22(r);
+}
+
 // Aplica las capas de una etapa (0 = bajo el filtro, 1 = sobre el filtro). Van ancladas al encuadre, como la fuga y el polvo.
 // LY[0].x = nº de capas; A = LY[1+i] (tipo, opacidad, modo, etapa), B = LY[5+i], C = LY[9+i], D = LY[13+i] (ver LayerRun).
 inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, float dustLod, constant float4 *LY,
@@ -336,6 +372,7 @@ inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, f
             S = T.rgb;
             if (Dp.x > 0.5f) S = float3(dot(S, float3(0.299f, 0.587f, 0.114f)));
             a = cov * T.a;
+            if (mode >= 15) { c = deBlend(mode, c, S, clamp(a * op, 0.0f, 1.0f), Dp); continue; }
         } else if (kind == 1) {                           // Fuga de luz: los mismos tipos que en Efectos, con su propia semilla
             float3 L = leakLightV(fuvDown, outSize, Cp.x, Bp.y, Bp.w, Bp.z, Bp.x);
             S = clamp(toSrgb22(L), float3(0.0f), float3(1.0f));

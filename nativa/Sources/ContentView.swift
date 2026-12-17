@@ -27,7 +27,7 @@ enum Features {
 
 /// Herramienta abierta («modo foco»): la foto crece y abajo quedan solo sus controles con ✕ · nombre · ✓.
 struct Focus {
-    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves, layer, brush, crop, grain, history, borders }
+    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves, layer, brush, crop, grain, history, borders, double }
     var title: String
     var items: [ToolItem]
     var options: OptionRow? = nil
@@ -120,8 +120,9 @@ struct EditorScreen: View {
                 // gestos como en la web: pellizco = ampliar y mover, doble toque = ajustar / ampliar, mantener = original
                 MetalCanvas(image: model.preview, tick: model.previewTick, interactive: !cropOpen,
                             resetToken: canvasReset, onCompare: { on in model.comparing = on },
-                            paintMode: model.brushOn,
+                            paintMode: model.brushOn || focus?.special == .double,
                             onPaint: { phase, n in
+                                if focus?.special == .double { dragTake(phase, n); return }
                                 switch phase {
                                 case 0: model.brushBegin(n)
                                 case 1: model.brushMove(n)
@@ -176,6 +177,23 @@ struct EditorScreen: View {
     }
 
     private var cropOpen: Bool { focus?.special == .crop }
+
+    /// Doble exposición abierta: un dedo mueve la toma elegida sobre la foto.
+    @State private var dragStart: (CGPoint, Float, Float)?
+    private func dragTake(_ phase: Int, _ n: CGPoint) {
+        let tk = model.takes
+        guard !tk.isEmpty else { return }
+        let L = tk[min(max(focusIdx, 0), tk.count - 1)]
+        switch phase {
+        case 0: dragStart = (n, L.x, L.y)
+        case 1:
+            guard let s0 = dragStart else { return }
+            model.updateTake(L.id) { $0.x = s0.1 + Float(n.x - s0.0.x); $0.y = s0.2 - Float(n.y - s0.0.y) }
+        default:
+            dragStart = nil
+            model.commit()
+        }
+    }
 
     /// Los avisos (medidas de la foto, «Guardada en…») salen un momento encima de la foto en vez de ocupar una línea.
     private func showToast(_ s: String) {
@@ -372,6 +390,7 @@ struct EditorScreen: View {
     private func toolModified(_ id: String) -> Bool {
         switch id {
         case "brush": return model.maskHasStrokes
+        case "double": return !model.takes.isEmpty
         case "crop": return !model.edit.geo.isIdentity
         case "curves": return !model.edit.curves.isIdentity
         default: return changed(EdTools.params[id] ?? [], manual: true)
@@ -383,6 +402,7 @@ struct EditorScreen: View {
         switch id {
         case "brush": open(Focus(title: t.name, items: [], special: .brush))
         case "crop": open(Focus(title: t.name, items: [], special: .crop))
+        case "double": open(Focus(title: t.name, items: [], special: .double))
         case "split": open(Focus(title: t.name, items: [], special: .split))
         case "hsl": open(Focus(title: t.name, items: [], special: .hsl))
         case "curves": open(Focus(title: t.name, items: [], special: .curves))
@@ -519,6 +539,8 @@ struct FocusPanel: View {
             grainContent
         case .borders:
             bordersContent
+        case .double:
+            DoubleExposurePanel(model: model, idx: $idx)
         case .history:
             HistoryPanel(model: model).frame(height: 250).padding(.horizontal, -26)
         case .none:
@@ -898,6 +920,7 @@ struct FocusPanel: View {
         case .frameStyle: return ids(["frStyle", "frThick", "frFit"])
         case .frameColor: return ids(["frHue", "frSat", "frLum"])
         case .borders: return ids(EdTools.borderIds)
+        case .double: return !model.takes.isEmpty
         case .layer: return true
         case .none: return ids(focus.items.map(\.id) + [focus.options?.id].compactMap { $0 })
         }
@@ -923,6 +946,9 @@ struct FocusPanel: View {
             model.clearMask(); return
         case .history:
             model.resetAll(); return
+        case .double:
+            for t in model.takes { model.updateTake(t.id) { $0.x = 0; $0.y = 0; $0.s = 0; $0.rot = 0; $0.mono = false } }
+            model.setTakeMode(15); return
         case .borders:
             for id in EdTools.borderIds { if let i = ParamTable.index[id] { model.edit[i] = ParamTable.defs[i].def } }
         case .layer:

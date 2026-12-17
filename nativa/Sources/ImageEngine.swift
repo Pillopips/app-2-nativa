@@ -347,7 +347,9 @@ final class DevelopSession {
             r.frameText = FrameText.make(edit: edit, props: props, fileName: fileName, fileDate: nil, device: engine.device, queue: engine.queue)
         }
         r.skinGain = skinGain
-        if Features.layers && !edit.layers.isEmpty && !showAll { r.layers = LayerRun.make(edit.layers, device: engine.device, queue: engine.queue) }
+        // las tomas de la doble exposición siempre; el resto de capas solo con Capas activado
+        let lys = Features.layers ? edit.layers : edit.layers.filter { $0.isTake }
+        if !lys.isEmpty && !showAll { r.layers = LayerRun.make(lys, device: engine.device, queue: engine.queue) }
         r.dream = (forThumb ? thumbDreamBaker : dreamBaker).ensure(edit: edit, source: blurTex, fullW: width, fullH: height)
         if edit[P.dzGrain] > 0 {
             let gm = edit[P.dzGrainMode] < 0.5 ? 2 : Int(edit[P.dzGrainMode].rounded())

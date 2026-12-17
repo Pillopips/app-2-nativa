@@ -29,10 +29,27 @@ struct Layer: Codable, Equatable, Identifiable {
     var angle: Float = 0
     var amt: Float = 0.8
     var seed = 1
+    // doble exposición (modos 15…21): exposición de esta toma y, en la primera toma, la de la foto base (en pasos)
+    var ev: Float = 0
+    var bev: Float = 0
 
     static let maxCount = 4
     static let blends = ["Normal", "Multiplicar", "Trama (Screen)", "Superponer", "Luz suave", "Luz intensa", "Oscurecer", "Aclarar",
-                         "Sobreexponer color", "Subexponer color", "Diferencia", "Exclusión", "Sumar", "Color", "Luminosidad"]
+                         "Sobreexponer color", "Subexponer color", "Diferencia", "Exclusión", "Sumar", "Color", "Luminosidad",
+                         "Negativo", "Diapositiva", "Sándwich", "Laboratorio", "Media", "Aclarar", "Oscurecer"]
+
+    /// Modos de la doble exposición, como los sistemas analógicos (se mezclan en luz, antes del filtro y del grano).
+    static let deModes: [(Int, String)] = [(15, "Negativo"), (16, "Diapositiva"), (17, "Sándwich"), (18, "Laboratorio"),
+                                           (19, "Media"), (20, "Aclarar"), (21, "Oscurecer")]
+    var isTake: Bool { kind == .photo && blend >= 15 }
+
+    /// Exposición con la que empieza cada modo: en Negativo y Diapositiva cada toma va medio paso por debajo (la luz se suma).
+    static func defaultEV(_ mode: Int) -> Float { mode == 15 || mode == 16 ? -0.5 : 0 }
+
+    /// Otra toma de una doble exposición.
+    static func take(img: String, name: String, mode: Int = 15) -> Layer {
+        Layer(kind: .photo, name: name, op: 1, blend: mode, img: img, ev: defaultEV(mode), bev: defaultEV(mode))
+    }
 
     static func randomSeed() -> Int { Int.random(in: 1...9999) }
 
@@ -53,7 +70,7 @@ struct Layer: Codable, Equatable, Identifiable {
 }
 
 extension Layer {
-    private enum K: String, CodingKey { case id, kind, name, vis, op, blend, top, img, s, rot, x, y, fx, fy, mono, type, hue, angle, amt, seed }
+    private enum K: String, CodingKey { case id, kind, name, vis, op, blend, top, img, s, rot, x, y, fx, fy, mono, type, hue, angle, amt, seed, ev, bev }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
@@ -76,6 +93,8 @@ extension Layer {
         angle = (try? c.decodeIfPresent(Float.self, forKey: .angle)) ?? 0
         amt = (try? c.decodeIfPresent(Float.self, forKey: .amt)) ?? 0.8
         seed = (try? c.decodeIfPresent(Int.self, forKey: .seed)) ?? 1
+        ev = (try? c.decodeIfPresent(Float.self, forKey: .ev)) ?? 0
+        bev = (try? c.decodeIfPresent(Float.self, forKey: .bev)) ?? 0
     }
 }
 
@@ -92,15 +111,15 @@ final class LayerImages {
     var dir: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("originals", isDirectory: true) }
 
     /// Guarda la imagen elegida como capa. Devuelve el nombre del archivo.
-    func store(_ data: Data) -> String? {
+    func store(_ data: Data, maxSide: CGFloat = 3072, quality: CGFloat = 0.92) -> String? {
         guard var ci = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
         let e = ci.extent
-        let k = min(1, 3072 / max(e.width, e.height))
+        let k = min(1, maxSide / max(e.width, e.height))
         if k < 1 { ci = ci.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
         let ctx = ImageEngine.shared.context
         let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
-              let jpg = ctx.jpegRepresentation(of: ci, colorSpace: cs, options: [q: 0.92]) else { return nil }
+              let jpg = ctx.jpegRepresentation(of: ci, colorSpace: cs, options: [q: quality]) else { return nil }
         let name = "\(LayerImages.prefix)\(UUID().uuidString).jpg"
         do { try jpg.write(to: dir.appendingPathComponent(name), options: .atomic) } catch { return nil }
         return name
@@ -157,6 +176,7 @@ struct LayerRun {
     static func make(_ layers: [Layer], device: MTLDevice, queue: MTLCommandQueue) -> LayerRun? {
         var r = LayerRun()
         var n = 0
+        var baseDone = false
         for L in layers where n < Layer.maxCount && L.vis && L.op > 0.001 {
             var t: MTLTexture?
             switch L.kind {
@@ -177,6 +197,8 @@ struct LayerRun {
                 r.u[C] = L.fx ? -1 : 1; r.u[C + 1] = L.fy ? -1 : 1
                 r.u[C + 2] = Float(t?.width ?? 1); r.u[C + 3] = Float(t?.height ?? 1)
                 r.u[D] = L.mono ? 1 : 0
+                r.u[D + 1] = L.ev
+                if L.isTake && !baseDone { r.u[D + 2] = L.bev; baseDone = true }      // la foto base se expone una sola vez
             case .leak:
                 r.u[B] = Float(L.type); r.u[B + 1] = L.hue; r.u[B + 2] = Float(L.seed); r.u[B + 3] = L.angle
                 r.u[C] = L.amt

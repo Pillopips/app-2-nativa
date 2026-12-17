@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.16"
+    MARKETING_VERSION: "0.17"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -26,5 +26,6 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Para abrir tus fotos y RAW en el editor.
+        INFOPLIST_KEY_NSCameraUsageDescription: Para hacer fotos y dobles exposiciones con la cámara de la app.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Para guardar tus fotos editadas en Fotos.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
