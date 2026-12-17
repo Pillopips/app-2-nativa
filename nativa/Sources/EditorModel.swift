@@ -480,8 +480,8 @@ final class EditorModel: ObservableObject {
     /// Mensaje de progreso de las acciones de la galería («Aplicando… 2 de 5»).
     @Published var batchMsg = ""
 
-    /// Aplica un look guardado a varias fotos de la galería: cada una se queda con los ajustes del look y su propio recorte
-    /// (igual que al elegir el look en el editor). Rehace sus miniaturas. Devuelve cuántas se cambiaron.
+    /// Aplica un look guardado a varias fotos de la galería (como en la web): se pone encima y cada foto conserva sus ajustes
+    /// y su recorte. Rehace sus miniaturas. Devuelve cuántas se cambiaron.
     func applyLook(_ l: OwnLook, to ids: [UUID]) async -> Int {
         busy = true
         defer { busy = false; batchMsg = "" }
@@ -489,8 +489,17 @@ final class EditorModel: ObservableObject {
         for (n, id) in ids.enumerated() {
             batchMsg = "Aplicando… \(n + 1) de \(ids.count)"
             guard let it = library.item(id), let data = library.originalData(it) else { continue }
-            var e = l.edit
-            e.geo = it.edit.geo
+            // como en la web: el look se pone encima y los ajustes que ya tenga la foto se mantienen
+            var e = it.edit
+            for (i, d) in ParamTable.defs.enumerated() where i < e.v.count && i < l.edit.v.count {
+                let dv = l.edit.v[i] - d.def
+                guard abs(dv) > 1e-6 else { continue }
+                e.v[i] = LookLibrary.hueLayer.contains(d.id) ? l.edit.v[i] : min(d.max, max(d.min, e.v[i] + dv))
+            }
+            e.filterId = l.edit.filterId
+            e.strength = l.edit.strength
+            e.fGrain = l.edit.fGrain
+            if !l.edit.curves.isIdentity { e.curves = l.edit.curves }
             e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
             library.update(id, edit: e)
             let typeId = it.typeId, name = it.name, hdr = it.hdr ?? true

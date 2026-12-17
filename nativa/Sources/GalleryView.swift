@@ -399,28 +399,15 @@ struct GalleryView: View {
     private var lookSheet: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Aplicar look").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.txt)
-            Text(looks.looks.isEmpty && model.clipboard == nil
+            Text(looks.looks.isEmpty
                  ? "Todavía no tienes looks guardados. En el editor: Filtros → «Guardar look» y aparecerán aquí."
-                 : "Se pondrá en \(selected.count) foto\(selected.count == 1 ? "" : "s"). Cada una conserva su recorte.")
+                 : "Se pondrá como filtro en \(selected.count) foto\(selected.count == 1 ? "" : "s"). Los ajustes que ya tengan se mantienen.")
                 .font(.system(size: 13)).foregroundStyle(Color.mut)
                 .padding(.bottom, 8)
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(looks.looks) { l in
                         lookRow(l.name, "i-bookmark") { runLook(l) }
-                    }
-                    if model.clipboard != nil {
-                        lookRow("Pegar los ajustes copiados", "i-check") {
-                            let s = selected
-                            showLooks = false
-                            Task { await model.paste(to: s); exitSelection(); model.info = "Ajustes pegados en \(s.count) foto\(s.count == 1 ? "" : "s")" }
-                        }
-                    }
-                    if selected.count == 1 {
-                        lookRow("Copiar los ajustes de esta foto", "i-adjust") {
-                            if let f = selected.first { model.copyEdit(f) }
-                            showLooks = false
-                        }
                     }
                 }
             }

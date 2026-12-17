@@ -527,19 +527,9 @@ struct FocusPanel: View {
     @ViewBuilder private var content: some View {
         switch focus.special {
         case .strength:
-            WebSlider(value: Binding(get: { model.edit.strength * 100 }, set: { model.edit.strength = $0 / 100 }), range: 0...200, origin: 100,
-                      label: LookLibrary.lookHasGrain(model.edit) ? "Intensidad" : nil,
-                      valueText: String(format: "%.0f", model.edit.strength * 100), onEnd: { model.commit() })
-            if LookLibrary.lookHasGrain(model.edit) {
-                WebSlider(value: Binding(get: { model.edit.fGrain * 100 }, set: { model.edit.fGrain = $0 / 100 }), range: 0...150, origin: 100,
-                          label: "Grano del filtro", valueText: String(format: "%.0f%%", model.edit.fGrain * 100), onEnd: { model.commit() })
-                HStack {
-                    WebPill(title: model.edit.fGrain > 0 ? "Quitar el grano del filtro" : "Devolver el grano del filtro", on: false, height: 34) {
-                        model.edit.fGrain = model.edit.fGrain > 0 ? 0 : 1; model.commit()
-                    }
-                    Spacer()
-                }
-            }
+            // como en la web en el móvil: solo la intensidad del filtro (0–150 %)
+            WebSlider(value: Binding(get: { model.edit.strength * 100 }, set: { model.edit.strength = $0 / 100 }), range: 0...150, origin: 100,
+                      valueText: "\(Int((model.edit.strength * 100).rounded()))%", onEnd: { model.commit() })
         case .hsl:
             hslContent
         case .curves:
@@ -1149,10 +1139,6 @@ struct LayersStrip: View {
                 Button { add(Layer.leak()) } label: { addLabel("Fuga", "i-fx") }.disabled(full)
                 Button { add(Layer.dust()) } label: { addLabel("Polvo", "i-grain") }.disabled(full)
                 ForEach(Array(model.edit.layers.enumerated()).reversed(), id: \.element.id) { _, L in card(L) }
-                if model.edit.layers.isEmpty {
-                    Text("Fotos (doble exposición, texturas), fugas de luz y polvo encima de tu foto. Máximo \(Layer.maxCount).")
-                        .font(.system(size: 11.5)).foregroundStyle(Color.dim).frame(width: 190, alignment: .leading)
-                }
             }
             .padding(.leading, 14).padding(.trailing, 18)
             .frame(maxHeight: .infinity)
@@ -1252,7 +1238,7 @@ struct LayerControls: View {
                 WebPill(title: "Bajar", on: false, height: 34) { model.edit.layers.swapAt(i, i - 1); model.commit() }
                     .disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
                 WebPill(title: "Quitar", on: false, height: 34) { model.edit.layers.remove(at: i); model.commit(); onRemove() }
-                WebPill(title: L.vis ? "Ocultar" : "Mostrar", on: !L.vis, height: 34) { change { $0.vis.toggle() } }
+                Spacer()
             }
             WebSlider(value: bind(\.op, 100), range: 0...100, origin: 100, label: "Opacidad",
                       valueText: "\(Int((L.op * 100).rounded()))%", onEnd: { model.commit() })
@@ -1408,8 +1394,5 @@ struct BrushControls: View {
             WebSlider(value: $model.brushOp, range: 0.05...1, origin: 1, label: "Opacidad",
                       valueText: "\(Int((model.brushOp * 100).rounded()))%")
         }
-        Text("Pinta sobre la foto con un dedo; con dos la amplías y la mueves. Cada pasada suma. Flujo es cuánto añade cada pasada; Opacidad, lo máximo que cambia un mismo trazo. Piel marca dónde actúa el tono de piel de Ajustes.")
-            .font(.system(size: 11.5)).foregroundStyle(Color.dim)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
