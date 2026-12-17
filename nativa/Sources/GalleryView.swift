@@ -330,12 +330,12 @@ struct GalleryView: View {
                 Button { exitSelection() } label: { barIcon("i-x") }
                 Menu {
                     Button("Compartir SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { let s = selected; Task { await model.share(s, hdr: false); exitSelection() } }
-                    Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } }
+                    if hdrOK { Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } } }
                 } label: { barIcon("i-export") }
                 .disabled(selected.isEmpty)
                 Menu {
                     Button("Guardar en Fotos SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { saveSelected(hdr: false) }
-                    Button("Guardar en Fotos HDR (HEIC)") { saveSelected(hdr: true) }
+                    if hdrOK { Button("Guardar en Fotos HDR (HEIC)") { saveSelected(hdr: true) } }
                 } label: { barIcon("i-down") }
                 .disabled(selected.isEmpty)
                 Menu {
@@ -357,6 +357,12 @@ struct GalleryView: View {
         }
         .frame(maxWidth: .infinity)
         .background(alignment: .bottom) { Color(hex: "#141416").frame(height: 30).ignoresSafeArea(edges: .bottom) }
+    }
+
+    /// Guardar en HDR (HEIC con mapa de ganancia) necesita iOS 18: antes no se ofrece.
+    private var hdrOK: Bool {
+        if #available(iOS 18.0, *) { return true }
+        return false
     }
 
     private func barIcon(_ icon: String) -> some View {
