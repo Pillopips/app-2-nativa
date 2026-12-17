@@ -156,6 +156,7 @@ struct EditorScreen: View {
             model.brushOn = (s == .brush)
         }
         .onAppear { model.cropMode = false; model.brushOn = false }
+        .onChange(of: prefs.favorites.isEmpty) { empty in if empty && presetCat == "fav" { presetCat = "all" } }
         .alert("Nueva fórmula", isPresented: $askLook) {
             TextField("Nombre", text: $lookName)
             Button("Guardar") { model.saveLook(lookName) }

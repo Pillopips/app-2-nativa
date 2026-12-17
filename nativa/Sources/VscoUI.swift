@@ -280,27 +280,37 @@ struct RowSheet: View {
     let rows: [SheetRow]
     @Environment(\.dismiss) private var dismiss
 
+    private var sheetHeight: CGFloat {
+        let n = CGFloat(rows.count)
+        return 136 + n * 56
+    }
+
+    private func row(_ r: SheetRow) -> some View {
+        let tint: Color = r.destructive ? Color(hex: "#ff7b72") : Color.txt
+        return Button(action: r.action) {
+            HStack(spacing: 16) {
+                Icon(r.icon, size: 23, lw: 1.5)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.title).font(.system(size: 15.5, weight: .semibold))
+                    if let d = r.detail { Text(d).font(.system(size: 12)).foregroundStyle(Color.mut) }
+                }
+                Spacer()
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 22)
+            .frame(height: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!r.enabled)
+        .opacity(r.enabled ? 1 : 0.4)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Color.txt)
                 .padding(.horizontal, 22).padding(.bottom, 10)
-            ForEach(rows) { r in
-                Button(action: r.action) {
-                    HStack(spacing: 16) {
-                        Icon(r.icon, size: 23, lw: 1.5)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(r.title).font(.system(size: 15.5, weight: .semibold))
-                            if let d = r.detail { Text(d).font(.system(size: 12)).foregroundStyle(Color.mut) }
-                        }
-                        Spacer()
-                    }
-                    .foregroundStyle(r.destructive ? Color(hex: "#ff7b72") : Color.txt)
-                    .padding(.horizontal, 22).frame(height: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!r.enabled).opacity(r.enabled ? 1 : 0.4)
-            }
+            ForEach(rows) { r in row(r) }
             Button("Cerrar") { dismiss() }
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.mut)
                 .frame(maxWidth: .infinity).frame(height: 46)
@@ -308,7 +318,7 @@ struct RowSheet: View {
         .padding(.top, 26)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(hex: "#171719").ignoresSafeArea())
-        .presentationDetents([.height(CGFloat(26 + 40 + rows.count * 56 + 46 + 24))])
+        .presentationDetents([.height(sheetHeight)])
         .presentationDragIndicator(.visible)
     }
 }
