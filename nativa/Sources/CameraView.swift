@@ -217,7 +217,7 @@ struct CameraPreview: UIViewRepresentable {
     var onSlide: (CGFloat, Bool) -> Void               // arrastre vertical (puntos) para la exposición
     var onShutterKey: () -> Void
 
-    final class V: UIView, UIGestureRecognizerDelegate {
+    final class V: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var pl: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
         var parent: CameraPreview?
@@ -237,7 +237,7 @@ struct CameraPreview: UIViewRepresentable {
             let t = g.translation(in: self)
             if g.state == .began || g.state == .changed { parent?.onSlide(t.y, g.state == .began) }
         }
-        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard let p = g as? UIPanGestureRecognizer else { return true }
             let v = p.velocity(in: self)
             return abs(v.y) > abs(v.x)
@@ -255,7 +255,6 @@ struct CameraPreview: UIViewRepresentable {
         let pin = UIPinchGestureRecognizer(target: v, action: #selector(V.pinch(_:)))
         let pan = UIPanGestureRecognizer(target: v, action: #selector(V.pan(_:)))
         pan.maximumNumberOfTouches = 1
-        pan.delegate = v
         [tap, hold, pin, pan].forEach { v.addGestureRecognizer($0) }
         if #available(iOS 17.2, *) {
             // los botones de volumen disparan
