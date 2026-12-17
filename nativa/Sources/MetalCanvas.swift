@@ -32,7 +32,7 @@ struct MetalCanvas: UIViewRepresentable {
         v.isPaused = true
         v.layer.contentsGravity = .resizeAspect      // al cambiar de tamaño (modo herramienta) la última imagen no se deforma
         v.enableSetNeedsDisplay = true
-        v.backgroundColor = UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
+        v.backgroundColor = UIColor(red: 9 / 255, green: 9 / 255, blue: 10 / 255, alpha: 1)      // el mismo negro que el resto (sin franjas)
         v.isMultipleTouchEnabled = true
 
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinch(_:)))
@@ -273,7 +273,8 @@ struct MetalCanvas: UIViewRepresentable {
             guard let drawable = view.currentDrawable, let cb = engine.queue.makeCommandBuffer() else { return }
             let w = CGFloat(drawable.texture.width), h = CGFloat(drawable.texture.height)
             let bounds = CGRect(x: 0, y: 0, width: w, height: h)
-            var out = CIImage(color: CIColor(red: 0.06, green: 0.06, blue: 0.07)).cropped(to: bounds)
+            // fondo = el negro de la app (#09090a), para que no se vean franjas encima y debajo de la foto
+            var out = CIImage(color: CIColor(red: 9 / 255, green: 9 / 255, blue: 10 / 255)).cropped(to: bounds)
             if let img = image {
                 clamp(view)
                 let e = img.extent

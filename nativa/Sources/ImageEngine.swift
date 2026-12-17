@@ -337,7 +337,7 @@ final class DevelopSession {
                         forThumb: Bool = false) -> RunExtras {
         var r = RunExtras()
         r.frameOn = FrameCanvas.isOn(edit, enabled: !showAll && !(preview && previewNoFrame))
-        if Features.brush, let m = mask, m.any || (preview && maskView) {
+        if Features.brush, !forThumb, let m = mask, m.any || (preview && maskView) {      // las miniaturas de filtros no llevan el pincel
             r.mask = m.texture(device: engine.device)
             r.maskOn = preview && maskView ? 2 : 1
             r.skinReg = m.anyS ? 1 : 0

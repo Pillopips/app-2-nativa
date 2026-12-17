@@ -352,11 +352,10 @@ struct GalleryView: View {
             .disabled(model.busy)
             .opacity(model.busy ? 0.4 : 1)
             .padding(.horizontal, 8).padding(.top, 4)
-            .background(Color(hex: "#141416"), in: TopRounded(radius: 18))
+            .background(TopRounded(radius: 18).fill(Color(hex: "#141416")).ignoresSafeArea(edges: .bottom))   // pegada al borde de abajo
             .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.horizontal, 18) }
         }
         .frame(maxWidth: .infinity)
-        .background(alignment: .bottom) { Color(hex: "#141416").frame(height: 30).ignoresSafeArea(edges: .bottom) }
     }
 
     /// Guardar en HDR (HEIC con mapa de ganancia) necesita iOS 18: antes no se ofrece.

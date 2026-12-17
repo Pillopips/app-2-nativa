@@ -54,12 +54,13 @@ extension EditorModel {
     /// Radio del pincel en píxeles de la máscara (el tamaño es relativo al lado largo del recorte, como en la web).
     private func brushRadius(_ m: BrushMask, _ s: DevelopSession) -> Double {
         let pl = s.placement(edit, scale: 1, showAll: false, noFrame: true)
-        let diam = 0.004 * pow(90, Double(brushSize)) * Double(max(pl.w, pl.h))
+        let diam = brushDiameterFraction * Double(max(pl.w, pl.h))
         return max(0.8, diam / 2 * Double(m.w) / Double(max(1, s.width)))
     }
 
     /// Diámetro del pincel en fracción del lado largo del recorte (para dibujar el círculo en pantalla).
-    var brushDiameterFraction: Double { 0.004 * pow(90, Double(brushSize)) }
+    /// Pincel grande y suave como el de VSCO: del 7,5 % al 24 % del lado largo (a media barra, como una quinta parte del ancho).
+    var brushDiameterFraction: Double { 0.075 * pow(3.2, Double(brushSize)) }
 
     func brushBegin(_ n: CGPoint) {
         guard let s = session else { return }

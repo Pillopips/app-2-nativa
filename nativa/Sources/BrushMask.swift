@@ -113,6 +113,7 @@ final class BrushMask {
 
     final class Stroke {
         var tiles: [Int: Tile] = [:]
+        var cov: [Int: [Float]] = [:]          // cobertura del trazo por losa (0…1)
         var last: (Double, Double)
         var carry = 0.0
         var n = 1
@@ -123,7 +124,7 @@ final class BrushMask {
 
     struct Brush { var mode: Mode; var soft: Double; var flow: Double; var op: Double }
 
-    static func spacing(_ R: Double) -> Double { max(0.6, 0.12 * R) }
+    static func spacing(_ R: Double) -> Double { max(0.6, 0.08 * R) }
     static func alpha(_ R: Double, flow: Double) -> Double { 1 - pow(1 - min(0.97, flow), spacing(R) / (2 * R)) }
 
     private func touch(_ S: Stroke, _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) {
@@ -136,6 +137,9 @@ final class BrushMask {
         }
     }
 
+    /// Un toque del pincel. Cada trazo lleva su «cobertura» (lo más cerca del centro que ha pasado el pincel por cada píxel):
+    /// el píxel queda en (valor al empezar el trazo) → (destino) × opacidad × cobertura. Así un trazo es suave y uniforme
+    /// (repasar dentro del mismo trazo no lo va oscureciendo a manchas) y los trazos nuevos se suman poco a poco, como en VSCO.
     func stamp(_ S: Stroke, _ cx: Double, _ cy: Double, _ R: Double, _ a: Double, _ b: Brush) {
         lock.lock(); defer { lock.unlock() }
         let x0 = max(0, Int(floor(cx - R))), x1 = min(w, Int(ceil(cx + R)) + 1)
@@ -143,39 +147,43 @@ final class BrushMask {
         guard x1 > x0, y1 > y0 else { return }
         touch(S, x0, y0, x1, y1)
         let feather = max(0.02, b.soft * 0.98, 1.2 / R), R2 = R * R
-        let op = min(1, b.op)
-        for y in y0..<y1 {
-            let dy = Double(y) + 0.5 - cy, dy2 = dy * dy
-            if dy2 >= R2 { continue }
-            for x in x0..<x1 {
-                let dx = Double(x) + 0.5 - cx, d2 = dx * dx + dy2
-                if d2 >= R2 { continue }
-                var t = (1 - d2.squareRoot() / R) / feather
-                if t > 1 { t = 1 }
-                let al = Float(a * t * t * (3 - 2 * t))
-                let i = y * w + x
-                let v = f[i], k = s[i]
-                var nv = v, nk = k
-                switch b.mode {
-                case .light: nv = v + (1 - v) * al
-                case .dark: nv = v + (-1 - v) * al
-                case .skin: nk = k + (1 - k) * al
-                case .erase: nv = v * (1 - al); nk = k * (1 - al)
-                }
-                // Opacidad = lo máximo que un mismo trazo puede cambiar cada píxel (frente al valor al empezar el trazo)
-                if op < 0.999, let tl = S.tiles[(y >> 6) * 8192 + (x >> 6)] {
-                    let tw = tl.x1 - tl.x0, tn = tw * (tl.y1 - tl.y0), q = (y - tl.y0) * tw + (x - tl.x0)
-                    let v0 = tl.before[q], k0 = tl.before[tn + q], o = Float(op)
-                    switch b.mode {
-                    case .light: nv = min(nv, v0 + (1 - v0) * o)
-                    case .dark: nv = max(nv, v0 + (-1 - v0) * o)
-                    case .skin: nk = min(nk, k0 + (1 - k0) * o)
-                    case .erase:
-                        nv = v0 >= 0 ? max(nv, v0 * (1 - o)) : min(nv, v0 * (1 - o))
-                        nk = max(nk, k0 * (1 - o))
+        let op = Float(min(1, max(0, b.op)))
+        let T = BrushMask.tile
+        for ty in (y0 / T)...((y1 - 1) / T) {
+            for tx in (x0 / T)...((x1 - 1) / T) {
+                let key = ty * 8192 + tx
+                guard let tl = S.tiles[key] else { continue }
+                let tw = tl.x1 - tl.x0, tn = tw * (tl.y1 - tl.y0)
+                var cv = S.cov.removeValue(forKey: key) ?? [Float](repeating: 0, count: tn)
+                let ya = max(y0, tl.y0), yb = min(y1, tl.y1), xa = max(x0, tl.x0), xb = min(x1, tl.x1)
+                if ya < yb && xa < xb {
+                    for y in ya..<yb {
+                        let dy = Double(y) + 0.5 - cy, dy2 = dy * dy
+                        if dy2 >= R2 { continue }
+                        for x in xa..<xb {
+                            let dx = Double(x) + 0.5 - cx, d2 = dx * dx + dy2
+                            if d2 >= R2 { continue }
+                            var t = (1 - d2.squareRoot() / R) / feather
+                            if t > 1 { t = 1 }
+                            let wg = Float(t * t * (3 - 2 * t))
+                            let q = (y - tl.y0) * tw + (x - tl.x0)
+                            if wg <= cv[q] { continue }
+                            cv[q] = wg
+                            let c = op * wg
+                            let v0 = tl.before[q], k0 = tl.before[tn + q]
+                            let i = y * w + x
+                            var nv = f[i], nk = s[i]
+                            switch b.mode {
+                            case .light: nv = v0 + (1 - v0) * c
+                            case .dark: nv = v0 + (-1 - v0) * c
+                            case .skin: nk = k0 + (1 - k0) * c
+                            case .erase: nv = v0 * (1 - c); nk = k0 * (1 - c)
+                            }
+                            set(i, nv, nk)
+                        }
                     }
                 }
-                set(i, nv, nk)
+                S.cov[key] = cv
             }
         }
         if b.mode != .erase { any = true }
@@ -196,10 +204,6 @@ final class BrushMask {
 
     /// Termina el trazo: devuelve el parche (antes / después) para el historial.
     func end(_ S: Stroke, _ b: Brush) -> Patch {
-        if S.n <= 1 {        // un toque suelto: aplica todo el flujo
-            let a2 = 1 - (1 - min(0.97, b.flow)) / (1 - S.a)
-            if a2 > 0 { stamp(S, S.last.0, S.last.1, S.R, a2, b) }
-        }
         lock.lock(); defer { lock.unlock() }
         var tiles = Array(S.tiles.values)
         for j in tiles.indices { tiles[j].after = grab(tiles[j].x0, tiles[j].y0, tiles[j].x1, tiles[j].y1) }

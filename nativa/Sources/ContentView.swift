@@ -442,6 +442,9 @@ struct EditorScreen: View {
         r.append(SheetRow(icon: "i-export", title: "Compartir", detail: hdrRec ? "HDR · HEIC" : sdr) {
             sheet = nil; Task { await model.shareCurrent(hdr: hdrRec) }
         })
+        r.append(SheetRow(icon: "i-bookmark", title: "Guardar borrador", detail: "Vuelve al Estudio con la edición guardada, sin exportar") {
+            sheet = nil; model.close()
+        })
         r.append(SheetRow(icon: "i-adjust", title: "Opciones de exportación") { switchSheet(.exportOpts) })
         return r
     }

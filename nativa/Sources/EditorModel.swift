@@ -91,9 +91,9 @@ final class EditorModel: ObservableObject {
     }
     @Published var brushMode: BrushMask.Mode = .dark
     @Published var brushSize: Float = 0.55
-    @Published var brushSoft: Float = 0.6
+    @Published var brushSoft: Float = 1          // borde del todo difuminado
     @Published var brushFlow: Float = 0.5
-    @Published var brushOp: Float = 1
+    @Published var brushOp: Float = 0.2          // cada trazo cambia poco; se va sumando (como VSCO)
     @Published var brushShowMask = false {
         didSet { if brushShowMask != oldValue { session?.maskView = brushShowMask; requestRender() } }
     }
@@ -186,6 +186,7 @@ final class EditorModel: ObservableObject {
             }
         }
         thumbQueue = []
+        info = ""                                  // las medidas de la foto no se quedan en la galería
         openItem = nil
         hasPhoto = false
         preview = nil
