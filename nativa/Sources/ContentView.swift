@@ -115,7 +115,7 @@ struct EditorScreen: View {
     @State private var canvasReset = 0
     @State private var showExportOpts = false                // vuelve la foto a «ajustar» (al cambiar el recorte)
 
-    private let adjustSections = ["Luz", "Color", "Detalle", "Look", "Tono dividido", "HSL", "Curvas", "Grano"]
+    private let adjustSections = ["Luz", "Color", "Detalle", "Look", "Tono dividido", "Curvas", "Grano"]   // como la web (HSL va dentro de Color)
     private let fxSections = ["Efectos", "Marco"]
 
     var body: some View {
@@ -381,6 +381,23 @@ struct EditorScreen: View {
         }
     }
 
+    /// Piezas de un grupo de Ajustes: las parejas de la web (Balance de blancos, Tono de piel) van juntas en una sola pieza.
+    private struct Piece: Identifiable { let id: String; let name: String; let icon: String; let items: [ToolItem] }
+    private func adjustPieces(_ g: ToolGroup) -> [Piece] {
+        let pairs: [(String, String, String, String)] = [("temp", "tint", "Balance de blancos", "t-temp"), ("skin", "skinRange", "Tono de piel", "t-skin")]
+        var out: [Piece] = []
+        var used = Set<String>()
+        for it in g.items where !used.contains(it.id) {
+            if let p = pairs.first(where: { $0.0 == it.id }), let b = g.items.first(where: { $0.id == p.1 }) {
+                out.append(Piece(id: it.id, name: p.2, icon: p.3, items: [it, b])); used.insert(b.id)
+            } else {
+                out.append(Piece(id: it.id, name: it.label, icon: UIData.icon(it.id, it.label), items: [it]))
+            }
+            used.insert(it.id)
+        }
+        return out
+    }
+
     private func pieceKnob(_ g: ToolGroup) -> some View {
         ToolKnob(icon: g.icon, label: g.name, modified: changed(g.items.map { $0.id } + [g.options?.id].compactMap { $0 })) {
             open(Focus(title: g.name, items: g.items, options: g.options, seed: g.seed))
@@ -429,11 +446,29 @@ struct EditorScreen: View {
         continuous(onSection: { g in if adjustGroup != g && Date() > chipLock { adjustGroup = g } }) {
             ForEach(UIData.adjust) { g in
                 sectionHeader(g.name)
-                ForEach(g.items) { it in knob(it, siblings: g.items) }
-            }
-            sectionHeader("HSL")
-            ToolKnob(icon: "t-hue", label: "HSL", modified: changed(ParamTable.defs.map { $0.id }.filter { $0.hasPrefix("hsl") })) {
-                open(Focus(title: "HSL", items: [], special: .hsl))
+                if g.name == "Tono dividido" {
+                    // una sola pieza (como el «Tono» de VSCO y la web): zona, tono, intensidad y una fila de colores
+                    ToolKnob(icon: "t-split", label: "Tono dividido", modified: changed(g.items.map { $0.id })) {
+                        open(Focus(title: "Tono dividido", items: [], special: .split))
+                    }
+                } else {
+                    ForEach(adjustPieces(g)) { pc in
+                        if pc.items.count == 2 {
+                            // parejas de la web: una sola pieza con dos deslizadores
+                            ToolKnob(icon: pc.icon, label: pc.name, modified: changed(pc.items.map { $0.id })) {
+                                open(Focus(title: pc.name, items: pc.items))
+                            }
+                        } else if let it = pc.items.first {
+                            knob(it, siblings: g.items)
+                        }
+                    }
+                }
+                if g.name == "Color" {
+                    // HSL: en la tira es una sola pieza junto a Color (como en la web y en VSCO)
+                    ToolKnob(icon: "t-hsl", label: "HSL", modified: changed(ParamTable.defs.map { $0.id }.filter { $0.hasPrefix("hsl") })) {
+                        open(Focus(title: "HSL", items: [], special: .hsl))
+                    }
+                }
             }
             sectionHeader("Curvas")
             ToolKnob(icon: "i-curves", label: "Curvas", modified: !model.edit.curves.isIdentity) {
