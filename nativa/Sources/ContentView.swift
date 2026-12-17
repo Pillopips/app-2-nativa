@@ -108,8 +108,10 @@ struct EditorScreen: View {
     @State private var sheet: EdSheet?
     @State private var organizeTab = "tools"
     @State private var canvasReset = 0        // vuelve la foto a «ajustar» (al cerrar Ajustar)
+    @State private var toast: String?
+    @State private var toastToken = 0
 
-    private let panelHeight: CGFloat = 148
+    private let panelHeight: CGFloat = 128
 
     var body: some View {
         VStack(spacing: 0) {
@@ -118,7 +120,7 @@ struct EditorScreen: View {
                 // gestos como en la web: pellizco = ampliar y mover, doble toque = ajustar / ampliar, mantener = original
                 MetalCanvas(image: model.preview, tick: model.previewTick, interactive: !cropOpen,
                             resetToken: canvasReset, onCompare: { on in model.comparing = on },
-                            paintMode: model.brushOn,
+                            paintMode: model.brushOn, brushFraction: CGFloat(model.brushDiameterFraction),
                             onPaint: { phase, n in
                                 switch phase {
                                 case 0: model.brushBegin(n)
@@ -131,15 +133,19 @@ struct EditorScreen: View {
                 if model.busy { ProgressView().tint(.white) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                if let t = toast, focus == nil {
+                    Text(t)
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.soft).lineLimit(1)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Color.black.opacity(0.62), in: Capsule())
+                        .padding(.bottom, 10).padding(.horizontal, 16)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
+            }
             .sheet(isPresented: Binding(get: { !model.shareURLs.isEmpty }, set: { if !$0 { model.shareURLs = [] } })) {
                 ShareSheet(items: model.shareURLs)
-            }
-            if !model.info.isEmpty && focus == nil {
-                Text(model.info)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color.dim)
-                    .lineLimit(1)
-                    .padding(.horizontal, 12).padding(.vertical, 3)
             }
             if let f = focus {
                 FocusPanel(model: model, focus: f, idx: $focusIdx, mark: focusMark,
@@ -155,7 +161,8 @@ struct EditorScreen: View {
             model.cropMode = (s == .crop)
             model.brushOn = (s == .brush)
         }
-        .onAppear { model.cropMode = false; model.brushOn = false }
+        .onAppear { model.cropMode = false; model.brushOn = false; showToast(model.info) }
+        .onChange(of: model.info) { showToast($0) }
         .onChange(of: prefs.favorites.isEmpty) { empty in if empty && presetCat == "fav" { presetCat = "all" } }
         .alert("Nueva fórmula", isPresented: $askLook) {
             TextField("Nombre", text: $lookName)
@@ -168,6 +175,18 @@ struct EditorScreen: View {
     }
 
     private var cropOpen: Bool { focus?.special == .crop }
+
+    /// Los avisos (medidas de la foto, «Guardada en…») salen un momento encima de la foto en vez de ocupar una línea.
+    private func showToast(_ s: String) {
+        guard !s.isEmpty else { withAnimation(.easeIn(duration: 0.25)) { toast = nil }; return }
+        toastToken += 1
+        let k = toastToken
+        withAnimation(.easeOut(duration: 0.2)) { toast = s }
+        let long = s.hasPrefix("Exportando") || s.hasPrefix("Preparando")
+        DispatchQueue.main.asyncAfter(deadline: .now() + (long ? 30 : 3.2)) {
+            if toastToken == k { withAnimation(.easeIn(duration: 0.3)) { toast = nil } }
+        }
+    }
 
     private func closeFocus() {
         if focus?.special == .crop { canvasReset += 1 }
@@ -212,7 +231,7 @@ struct EditorScreen: View {
         }
         .foregroundStyle(Color.txt)
         .padding(.horizontal, 4)
-        .frame(height: 48)
+        .frame(height: 46)
     }
 
     // MARK: barra de abajo (iconos con su nombre)
@@ -226,7 +245,7 @@ struct EditorScreen: View {
             Button { sheet = .more } label: { navLabel("i-more", "Más", on: false, dot: false) }
                 .buttonStyle(.plain)
         }
-        .frame(height: 58)
+        .frame(height: 50)
     }
 
     private func navButton(_ t: EdTab, _ icon: String, _ title: String) -> some View {
@@ -235,15 +254,15 @@ struct EditorScreen: View {
     }
 
     private func navLabel(_ icon: String, _ title: String, on: Bool, dot: Bool) -> some View {
-        VStack(spacing: 4) {
-            Icon(icon, size: 24, lw: 1.5)
+        VStack(spacing: 3) {
+            Icon(icon, size: 23, lw: 1.5)
                 .overlay(alignment: .topTrailing) {
                     if dot { Circle().fill(Color.white).frame(width: 5, height: 5).offset(x: 5, y: -2) }
                 }
             Text(title).font(.system(size: 10, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(on ? Color.white : Color.railOff)
-        .frame(maxWidth: .infinity, minHeight: 58)
+        .frame(maxWidth: .infinity, minHeight: 50)
         .contentShape(Rectangle())
     }
 
@@ -815,54 +834,45 @@ struct FocusPanel: View {
     }
 }
 
-/// Sub y sobreexposición (el pincel), como VSCO: elegir Subexponer / Sobreexponer (o Piel / Borrar), el tamaño y deshacer.
-/// Mientras está abierto, un dedo pinta sobre la foto y dos la amplían y la mueven.
+/// Sub y sobreexposición como en VSCO: tamaño del pincel con deshacer / rehacer y dos interruptores, Subexponer y Sobreexponer.
+/// Mientras está abierto, un dedo pinta sobre la foto (se ve el círculo del pincel) y dos la amplían y la mueven.
 struct BrushFocus: View {
     @ObservedObject var model: EditorModel
     let mark: Int
-    @State private var setting = "Tamaño"
-
-    private let modes: [(BrushMask.Mode, String)] = [(.dark, "Subexponer"), (.light, "Sobreexponer"), (.skin, "Piel"), (.erase, "Borrar")]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(modes, id: \.1) { m in
-                    WebPill(title: m.1, on: model.brushMode == m.0, height: 34) {
-                        model.brushMode = m.0
-                        if m.0 == .skin && !model.brushShowMask { model.brushShowMask = true }   // al marcar la piel se ve la zona
-                    }
-                }
-            }
-        }
-        HStack(spacing: 18) {
-            ForEach(["Tamaño", "Suavidad", "Flujo", "Opacidad"], id: \.self) { s in
-                Button { setting = s } label: {
-                    Text(s).font(.system(size: 12.5, weight: setting == s ? .semibold : .regular))
-                        .foregroundStyle(setting == s ? Color.white : Color.mut).frame(height: 30)
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer()
-        }
-        .padding(.top, 2)
-        BrushControls(model: model, setting: setting)
-        HStack(spacing: 4) {
-            Button { model.undo() } label: { Icon("i-undo", size: 22, lw: 1.5).frame(width: 44, height: 40) }
+        HStack(spacing: 2) {
+            WebSlider(value: $model.brushSize, range: 0...1, label: "Tamaño")
+            Button { model.undo() } label: { Icon("i-undo", size: 22, lw: 1.5).frame(width: 42, height: 44) }
                 .disabled(model.historyIndex <= mark).opacity(model.historyIndex <= mark ? 0.3 : 1)
-            Button { model.redo() } label: { Icon("i-redo", size: 22, lw: 1.5).frame(width: 44, height: 40) }
+            Button { model.redo() } label: { Icon("i-redo", size: 22, lw: 1.5).frame(width: 42, height: 44) }
                 .disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.3)
-            Spacer()
-            Button { model.brushShowMask.toggle() } label: {
-                HStack(spacing: 6) {
-                    Icon(model.brushShowMask ? "i-eye" : "i-eyeoff", size: 18, lw: 1.6)
-                    Text("Ver zonas").font(.system(size: 12.5))
-                }
-                .foregroundStyle(model.brushShowMask ? Color.white : Color.mut).frame(height: 40)
-            }
-            .buttonStyle(.plain)
         }
-        .foregroundStyle(Color.soft)
+        .foregroundStyle(Color.txt)
+        HStack(spacing: 0) {
+            toggle("Subexponer", .dark)
+            toggle("Sobreexponer", .light)
+        }
+        .padding(.top, 8).padding(.bottom, 4)
+    }
+
+    private func toggle(_ title: String, _ mode: BrushMask.Mode) -> some View {
+        let on = model.brushMode == mode
+        return Button { model.brushMode = mode } label: {
+            VStack(spacing: 8) {
+                ZStack(alignment: on ? .trailing : .leading) {
+                    Capsule().fill(on ? Color(white: 0.55) : Color(white: 0.22)).frame(width: 46, height: 26)
+                    Circle().fill(on ? Color.white : Color(white: 0.36))
+                        .overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: 1))
+                        .frame(width: 24, height: 24).padding(.horizontal, 1)
+                }
+                .frame(width: 46, height: 26)
+                Text(title).font(.system(size: 12.5)).foregroundStyle(on ? Color.txt : Color.dim)
+            }
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1408,26 +1418,3 @@ struct LayerControls: View {
 }
 
 // MARK: - Pincel
-
-/// Un ajuste del pincel en el modo herramienta.
-struct BrushControls: View {
-    @ObservedObject var model: EditorModel
-    let setting: String
-
-    var body: some View {
-        switch setting {
-        case "Tamaño":
-            WebSlider(value: $model.brushSize, range: 0...1, origin: 0.55,
-                      valueText: String(format: "%.1f %%", 0.4 * pow(90, model.brushSize)).replacingOccurrences(of: ".", with: ","))
-        case "Suavidad":
-            WebSlider(value: $model.brushSoft, range: 0...1, origin: 0.6,
-                      valueText: "\(Int((model.brushSoft * 100).rounded()))")
-        case "Flujo":
-            WebSlider(value: $model.brushFlow, range: 0.05...1, origin: 0.5,
-                      valueText: "\(Int((model.brushFlow * 100).rounded()))")
-        default:
-            WebSlider(value: $model.brushOp, range: 0.05...1, origin: 1,
-                      valueText: "\(Int((model.brushOp * 100).rounded()))%")
-        }
-    }
-}

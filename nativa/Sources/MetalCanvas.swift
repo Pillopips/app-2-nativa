@@ -13,6 +13,7 @@ struct MetalCanvas: UIViewRepresentable {
     var onCompare: (Bool) -> Void = { _ in }
     var paintMode = false                  // Pincel: un dedo pinta (dos dedos siguen ampliando y moviendo)
     var onPaint: (Int, CGPoint) -> Void = { _, _ in }   // 0 empieza, 1 sigue, 2 termina, 3 se cancela; punto en la foto (0…1, y hacia abajo)
+    var brushFraction: CGFloat = 0         // diámetro del pincel (fracción del lado largo de la foto) para dibujar su círculo
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -48,6 +49,14 @@ struct MetalCanvas: UIViewRepresentable {
         paint.numberOfTouchesRequired = 1
         for g in [pinch, pan, dbl, hold, paint] as [UIGestureRecognizer] { g.delegate = c; v.addGestureRecognizer(g) }
         c.pinchG = pinch; c.panG = pan; c.holdG = hold; c.paintG = paint; c.dblG = dbl
+        let cur = CAShapeLayer()
+        cur.fillColor = UIColor.clear.cgColor
+        cur.strokeColor = UIColor(red: 0.96, green: 0.86, blue: 0.3, alpha: 1).cgColor
+        cur.lineWidth = 1.5
+        cur.shadowColor = UIColor.black.cgColor; cur.shadowOpacity = 0.5; cur.shadowRadius = 1.5; cur.shadowOffset = .zero
+        cur.opacity = 0
+        v.layer.addSublayer(cur)
+        c.cursor = cur
         return v
     }
 
@@ -58,6 +67,9 @@ struct MetalCanvas: UIViewRepresentable {
         c.onPaint = onPaint
         c.paintMode = paintMode
         c.interactive = interactive
+        if paintMode && abs(c.brushFraction - brushFraction) > 1e-6 && c.brushFraction > 0 { c.brushFraction = brushFraction; c.flashCursor() }
+        c.brushFraction = brushFraction
+        if !paintMode { c.hideCursor(now: true) }
         if c.resetToken != resetToken || !interactive { c.resetToken = resetToken; c.zoom = 1; c.off = .zero }
         v.setNeedsDisplay()
     }
@@ -71,6 +83,9 @@ struct MetalCanvas: UIViewRepresentable {
         var paintG: UILongPressGestureRecognizer?
         var dblG: UITapGestureRecognizer?
         private var painting = false
+        var cursor: CAShapeLayer?
+        var brushFraction: CGFloat = 0
+        private var hideWork: DispatchWorkItem?
         private var lastXf: (s: CGFloat, tx: CGFloat, ty: CGFloat, h: CGFloat, px: CGFloat, ew: CGFloat, eh: CGFloat)?
         var interactive = true
         var resetToken = 0
@@ -140,12 +155,49 @@ struct MetalCanvas: UIViewRepresentable {
         @objc func paint(_ g: UILongPressGestureRecognizer) {
             guard let v = view, let n = norm(g.location(in: v)) else { return }
             switch g.state {
-            case .began: painting = true; onPaint(0, n)
-            case .changed: if painting { onPaint(1, n) }
-            case .ended: if painting { painting = false; onPaint(2, n) }
-            case .cancelled, .failed: if painting { painting = false; onPaint(3, n) }
+            case .began: painting = true; onPaint(0, n); showCursor(at: g.location(in: v))
+            case .changed: if painting { onPaint(1, n); showCursor(at: g.location(in: v)) }
+            case .ended: if painting { painting = false; onPaint(2, n) }; hideCursor()
+            case .cancelled, .failed: if painting { painting = false; onPaint(3, n) }; hideCursor()
             default: break
             }
+        }
+
+        // MARK: círculo del pincel (como VSCO: sigue al dedo y aparece en el centro al cambiar el tamaño)
+
+        /// Diámetro del pincel en puntos de pantalla, con el zoom de ese momento.
+        private var cursorDiameter: CGFloat {
+            guard let x = lastXf, x.px > 0 else { return 0 }
+            return brushFraction * max(x.ew, x.eh) * x.s / x.px
+        }
+
+        private func showCursor(at p: CGPoint) {
+            guard let c = cursor else { return }
+            hideWork?.cancel()
+            let d = cursorDiameter
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            c.path = UIBezierPath(ovalIn: CGRect(x: -d / 2, y: -d / 2, width: d, height: d)).cgPath
+            c.position = p
+            c.opacity = 1
+            CATransaction.commit()
+        }
+
+        func flashCursor() {
+            guard let v = view, !painting else { return }
+            showCursor(at: CGPoint(x: v.bounds.midX, y: v.bounds.midY))
+            hideCursor(after: 0.8)
+        }
+
+        func hideCursor(now: Bool = false, after t: Double = 0.25) {
+            hideWork?.cancel()
+            guard let c = cursor else { return }
+            if now { CATransaction.begin(); CATransaction.setDisableActions(true); c.opacity = 0; CATransaction.commit(); return }
+            let w = DispatchWorkItem { [weak self] in
+                guard let self, !self.painting else { return }
+                self.cursor?.opacity = 0
+            }
+            hideWork = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: w)
         }
 
         /// Al poner el segundo dedo se cancela el trazo en curso (como en la web).

@@ -10,7 +10,7 @@ final class EditorPrefs: ObservableObject {
 
     init() {
         favorites = UserDefaults.standard.stringArray(forKey: "ed.favs") ?? []
-        let saved = UserDefaults.standard.stringArray(forKey: "ed.tools") ?? []
+        let saved = UserDefaults.standard.stringArray(forKey: "ed.tools2") ?? []
         var o = saved.filter { EdTools.tool($0) != nil }
         // herramientas nuevas: entran en su sitio de fábrica
         for (k, id) in EdTools.all.map(\.id).enumerated() where !o.contains(id) { o.insert(id, at: min(k, o.count)) }
@@ -33,12 +33,12 @@ final class EditorPrefs: ObservableObject {
         var o = visibleTools.map(\.id)
         o.move(fromOffsets: from, toOffset: to)
         toolOrder = o + toolOrder.filter { !o.contains($0) }
-        UserDefaults.standard.set(toolOrder, forKey: "ed.tools")
+        UserDefaults.standard.set(toolOrder, forKey: "ed.tools2")
     }
 
     func resetTools() {
         toolOrder = EdTools.all.map(\.id)
-        UserDefaults.standard.removeObject(forKey: "ed.tools")
+        UserDefaults.standard.removeObject(forKey: "ed.tools2")
     }
 
     var visibleTools: [EdTool] { toolOrder.compactMap(EdTools.tool).filter { $0.id != "brush" || Features.brush } }
@@ -54,7 +54,6 @@ struct EdTool: Identifiable {
 
 enum EdTools {
     static let all: [EdTool] = [
-        EdTool(id: "brush", name: "Sub y sobreexposición", icon: "i-brush"),
         EdTool(id: "crop", name: "Ajustar", icon: "i-crop"),
         EdTool(id: "exposure", name: "Exposición", icon: "t-exp"),
         EdTool(id: "contrast", name: "Contraste", icon: "t-contrast"),
@@ -72,6 +71,7 @@ enum EdTools {
         EdTool(id: "split", name: "Tono dividido", icon: "t-split"),
         EdTool(id: "hsl", name: "HSL", icon: "t-hsl"),
         EdTool(id: "curves", name: "Curvas", icon: "i-curves"),
+        EdTool(id: "brush", name: "Sub y sobreexposición", icon: "i-brush"),
     ]
 
     static func tool(_ id: String) -> EdTool? { all.first { $0.id == id } }
@@ -136,7 +136,7 @@ struct TextTabs: View {
                         Text(it.1)
                             .font(.system(size: 13, weight: sel == it.0 ? .semibold : .regular))
                             .foregroundStyle(sel == it.0 ? Color.white : Color.mut)
-                            .frame(height: 36)
+                            .frame(height: 32)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -145,7 +145,7 @@ struct TextTabs: View {
             .padding(.horizontal, 18)
             .frame(minWidth: center ? UIScreen.main.bounds.width : nil)
         }
-        .frame(height: 36)
+        .frame(height: 32)
     }
 }
 
@@ -202,14 +202,14 @@ struct PresetTile: View {
                         .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
                 }
             }
-            .frame(width: 74, height: 74)
+            .frame(width: 70, height: 70)
             .clipped()
             Text(name)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(HexColor.luma(band) > 0.62 ? Color.black.opacity(0.85) : Color.white)
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .padding(.horizontal, 4)
-                .frame(width: 74, height: 22)
+                .frame(width: 70, height: 22)
                 .background(Color(hex: band))
         }
         .clipShape(RoundedRectangle(cornerRadius: 3))
@@ -225,7 +225,7 @@ struct PresetTile: View {
 /// Fórmula: miniatura partida (antes | después) y su nombre.
 struct FormulaTile: View {
     let look: OwnLook
-    var side: CGFloat = 74
+    var side: CGFloat = 70
     var showName = true
     @ObservedObject private var store = OwnLookStore.shared
 
@@ -249,7 +249,7 @@ struct FormulaTile: View {
 
 /// «+»: guarda la edición actual como fórmula.
 struct NewFormulaTile: View {
-    var side: CGFloat = 74
+    var side: CGFloat = 70
     var title = "Nueva"
 
     var body: some View {

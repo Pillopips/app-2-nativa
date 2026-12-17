@@ -89,7 +89,7 @@ final class EditorModel: ObservableObject {
     @Published var brushOn = false {           // la herramienta Pincel está a la vista: un dedo pinta
         didSet { if brushOn != oldValue { session?.previewNoFrame = brushOn; if !brushOn { brushShowMask = false }; requestRender() } }
     }
-    @Published var brushMode: BrushMask.Mode = .light
+    @Published var brushMode: BrushMask.Mode = .dark
     @Published var brushSize: Float = 0.55
     @Published var brushSoft: Float = 0.6
     @Published var brushFlow: Float = 0.5
@@ -359,10 +359,13 @@ final class EditorModel: ObservableObject {
         if let id = openItem { library.update(id, edit: edit) }
     }
 
+    /// Restablecer todo: ajustes, filtro, recorte y también lo pintado con Sub y sobreexposición (se puede deshacer).
     func resetAll() {
         var e = Edit()
         e.geo = Geometry()
+        e.maskVer = edit.maskVer           // la máscara se borra con su propio paso (si no, volvería a como estaba al abrir)
         edit = e
+        clearMask()
         commit()
     }
 

@@ -301,8 +301,10 @@ struct ToolKnob: View {
     }
 }
 
-/// Deslizador del modo herramienta (como VSCO): pista gris fina con una marca en el valor por defecto, tirador blanco
-/// y el valor encima del tirador. `gradient` pinta la pista con colores (HSL).
+/// Deslizador del modo herramienta (como VSCO). Sin `label`: grande, con el valor encima del tirador (herramientas de un
+/// solo ajuste). Con `label`: una fila compacta «nombre · pista · valor» (herramientas con varios ajustes).
+/// Se arrastra de lado desde cualquier punto de la pista (el valor se mueve con el dedo, no salta); un arrastre vertical
+/// mueve la lista y no el valor; un toque suelto no hace nada y el doble toque vuelve al valor por defecto.
 struct WebSlider: View {
     @Binding var value: Float
     let range: ClosedRange<Float>
@@ -313,75 +315,158 @@ struct WebSlider: View {
     var label: String? = nil
     var valueText: String = ""
     var onEnd: () -> Void = {}
-    @State private var lastTap = Date.distantPast       // doble toque = vuelve a su valor de partida (como en la web)
-    @State private var startValue: Float?
+    @State private var start: Float?
+    @State private var snapped = false
+
+    private let th: CGFloat = 22
 
     var body: some View {
-        GeometryReader { g in
-            let th: CGFloat = 24
-            let w = max(1, g.size.width - th)
-            let span = range.upperBound - range.lowerBound
-            let p = CGFloat(span > 0 ? (min(max(value, range.lowerBound), range.upperBound) - range.lowerBound) / span : 0)
-            let o = CGFloat(span > 0 ? ((origin ?? range.lowerBound) - range.lowerBound) / span : 0)
-            let tx = th / 2 + w * p
-            ZStack {
-                if let l = label {
-                    Text(l).font(.system(size: 12.5)).foregroundStyle(Color.mut).lineLimit(1)
-                        .frame(width: g.size.width, alignment: .leading)
-                        .position(x: g.size.width / 2, y: 10)
+        if let l = label {
+            HStack(spacing: 10) {
+                Text(l).font(.system(size: 12.5)).foregroundStyle(Color.mut)
+                    .lineLimit(2).minimumScaleFactor(0.8)
+                    .frame(width: 84, alignment: .leading)
+                GeometryReader { g in
+                    let w = max(1, g.size.width - th)
+                    trackLayer(w: w, y: g.size.height / 2)
+                        .overlay(pan(w))
                 }
-                Text(valueText)
-                    .font(.system(size: 13.5, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(.white)
-                    .fixedSize()
-                    .position(x: label == nil ? min(max(tx, 24), g.size.width - 24) : min(max(tx, 130), g.size.width - 24), y: 10)
-                Group {
-                    if hue {
-                        Capsule().fill(LinearGradient(colors: (0...12).map { Color(hue: Double($0) / 12, saturation: 0.75, brightness: 0.95) },
-                                                      startPoint: .leading, endPoint: .trailing))
-                            .frame(width: w, height: 4)
-                    } else if let gr = gradient {
-                        Capsule().fill(LinearGradient(colors: gr, startPoint: .leading, endPoint: .trailing))
-                            .frame(width: w, height: 4)
-                    } else {
-                        Capsule().fill(tint ?? Color.track).frame(width: w, height: 2)
-                    }
+                if !valueText.isEmpty {
+                    Text(valueText).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(width: 42, alignment: .trailing)
                 }
-                .position(x: th / 2 + w / 2, y: 42)
-                if origin != nil && !hue {
-                    Capsule().fill(Color.white.opacity(0.45)).frame(width: 2, height: 9)
-                        .position(x: th / 2 + w * o, y: 42)
-                }
-                Circle().fill(Color.white)
-                    .shadow(color: .black.opacity(0.5), radius: 4, y: 1.5)
-                    .frame(width: th, height: th)
-                    .position(x: tx, y: 42)
             }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in
-                    if startValue == nil { startValue = value }
-                    let x = min(max(0, v.location.x - th / 2), w)
-                    var nv = range.lowerBound + Float(x / w) * span
-                    if let o2 = origin, abs(nv - o2) < span * 0.012 { nv = o2 }    // se engancha al valor por defecto
-                    value = nv
+            .frame(height: 44)
+        } else {
+            GeometryReader { g in
+                let w = max(1, g.size.width - th)
+                let tx = th / 2 + w * frac(value)
+                ZStack {
+                    Text(valueText)
+                        .font(.system(size: 13.5, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(.white)
+                        .fixedSize()
+                        .position(x: min(max(tx, 24), g.size.width - 24), y: 10)
+                    trackLayer(w: w, y: 40)
                 }
-                .onEnded { v in
-                    let tapLike = hypot(v.translation.width, v.translation.height) < 8
-                    if tapLike {
-                        if Date().timeIntervalSince(lastTap) < 0.35 {
-                            value = origin ?? startValue ?? value            // doble toque: al valor de partida
-                            lastTap = .distantPast
-                        } else {
-                            if let s0 = startValue { value = s0 }            // un toque suelto no mueve el deslizador
-                            lastTap = Date()
-                        }
-                    } else { lastTap = .distantPast }
-                    startValue = nil
-                    onEnd()
-                })
+                .overlay(pan(w))
+            }
+            .frame(height: 58)
         }
-        .frame(height: 58)
+    }
+
+    private func frac(_ v: Float) -> CGFloat {
+        let span = range.upperBound - range.lowerBound
+        return CGFloat(span > 0 ? (min(max(v, range.lowerBound), range.upperBound) - range.lowerBound) / span : 0)
+    }
+
+    /// Pista, marca del valor por defecto y tirador, centrados en `y`.
+    private func trackLayer(w: CGFloat, y: CGFloat) -> some View {
+        ZStack {
+            Group {
+                if hue {
+                    Capsule().fill(LinearGradient(colors: (0...12).map { Color(hue: Double($0) / 12, saturation: 0.75, brightness: 0.95) },
+                                                  startPoint: .leading, endPoint: .trailing))
+                        .frame(width: w, height: 4)
+                } else if let gr = gradient {
+                    Capsule().fill(LinearGradient(colors: gr, startPoint: .leading, endPoint: .trailing))
+                        .frame(width: w, height: 4)
+                } else {
+                    Capsule().fill(tint ?? Color.track).frame(width: w, height: 2)
+                }
+            }
+            .position(x: th / 2 + w / 2, y: y)
+            if let o = origin, !hue {
+                Capsule().fill(Color.white.opacity(0.45)).frame(width: 2, height: 9)
+                    .position(x: th / 2 + w * frac(o), y: y)
+            }
+            Circle().fill(Color.white)
+                .shadow(color: .black.opacity(0.5), radius: 4, y: 1.5)
+                .frame(width: th, height: th)
+                .position(x: th / 2 + w * frac(value), y: y)
+        }
+    }
+
+    private func pan(_ w: CGFloat) -> some View {
+        HPanArea(onBegin: { start = value; snapped = false },
+                 onMove: { dx in move(dx, w) },
+                 onEnd: { start = nil; onEnd() },
+                 onDouble: { value = origin ?? value; onEnd() })
+    }
+
+    private func move(_ dx: CGFloat, _ w: CGFloat) {
+        guard let s = start else { return }
+        let span = range.upperBound - range.lowerBound
+        var nv = min(max(s + Float(dx / w) * span, range.lowerBound), range.upperBound)
+        if let o = origin, abs(nv - o) < span * 0.015 {
+            nv = o
+            if !snapped { snapped = true; UISelectionFeedbackGenerator().selectionChanged() }   // se engancha al valor por defecto
+        } else {
+            snapped = false
+        }
+        value = nv
+    }
+}
+
+/// Zona de arrastre horizontal (UIKit): solo empieza si el dedo va más de lado que de arriba abajo; si va en vertical,
+/// la lista que la contiene se desplaza con normalidad.
+struct HPanArea: UIViewRepresentable {
+    var onBegin: () -> Void
+    var onMove: (CGFloat) -> Void
+    var onEnd: () -> Void
+    var onDouble: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        let c = context.coordinator
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = c
+        v.addGestureRecognizer(pan)
+        let dbl = UITapGestureRecognizer(target: c, action: #selector(Coordinator.dbl(_:)))
+        dbl.numberOfTapsRequired = 2
+        v.addGestureRecognizer(dbl)
+        return v
+    }
+
+    func updateUIView(_ v: UIView, context: Context) {
+        let c = context.coordinator
+        c.onBegin = onBegin; c.onMove = onMove; c.onEnd = onEnd; c.onDouble = onDouble
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onBegin: () -> Void = {}
+        var onMove: (CGFloat) -> Void = { _ in }
+        var onEnd: () -> Void = {}
+        var onDouble: () -> Void = {}
+
+        @objc func pan(_ g: UIPanGestureRecognizer) {
+            switch g.state {
+            case .began: onBegin(); onMove(g.translation(in: g.view).x)
+            case .changed: onMove(g.translation(in: g.view).x)
+            case .ended, .cancelled: onEnd()
+            default: break
+            }
+        }
+
+        @objc func dbl(_ g: UITapGestureRecognizer) {
+            if g.state == .ended { onDouble() }
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let p = g as? UIPanGestureRecognizer else { return true }
+            let t = p.translation(in: p.view), v = p.velocity(in: p.view)
+            return abs(t.x) + abs(v.x) * 0.03 > abs(t.y) + abs(v.y) * 0.03
+        }
+
+        /// La lista vertical espera a saber si es un arrastre del deslizador (si no lo es, falla enseguida y la lista se mueve).
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy o: UIGestureRecognizer) -> Bool {
+            g is UIPanGestureRecognizer && o.view is UIScrollView
+        }
     }
 }
 
