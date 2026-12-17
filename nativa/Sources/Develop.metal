@@ -370,6 +370,8 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     constant Extra &X [[buffer(1)]],
                     constant float *CRV [[buffer(2)]],
                     constant float4 *LY [[buffer(3)]],
+                    constant float *HB [[buffer(4)]],
+                    texture2d<float> maskT [[texture(15)]],
                     texture2d<float> ly0 [[texture(11)]],
                     texture2d<float> ly1 [[texture(12)]],
                     texture2d<float> ly2 [[texture(13)]],
@@ -500,6 +502,22 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     lin.g *= 1.0f - P[P_tint] * 0.15f;
     lin.r *= 1.0f + P[P_tint] * 0.05f;
     lin.b *= 1.0f + P[P_tint] * 0.05f;
+    // Pincel de aclarar / oscurecer (en luz lineal): oscurecer multiplica; aclarar acerca a blanco sin quemar. X.r1 = 1 aplica, 2 enseña las zonas
+    if (X.r1 > 0.5f) {
+        float4 mk = maskT.sample(sLin, uv);
+        if (X.r1 > 1.5f) {            // vista de zonas pintadas: ámbar = aclarar, azul = oscurecer, verde = piel
+            float3 vv = org * 0.5f;
+            vv = mix(vv, float3(0.25f, 0.92f, 0.50f), clamp(mk.b * 0.75f, 0.0f, 0.75f));
+            vv = mix(vv, float3(1.0f, 0.82f, 0.30f), clamp(mk.r * 0.9f, 0.0f, 0.9f));
+            vv = mix(vv, float3(0.18f, 0.42f, 1.0f), clamp(mk.g * 0.9f, 0.0f, 0.9f));
+            if (X.hdr < 0.5f) outSDR.write(float4(vv, 1.0f), gid);
+            else { outBase.write(float4(vv, 1.0f), gid); outHDR.write(float4(s2l(vv), 1.0f), gid); }
+            return;
+        }
+        lin *= exp2(-2.2f * mk.g);
+        float3 lc2 = clamp(lin, float3(0.0f), float3(1.0f));
+        lin += (1.0f - pow(1.0f - lc2, float3(1.0f + 1.9f * mk.r))) - lc2;
+    }
     // Flash directo: la luz se suma en lineal con el color de cada píxel y cae hacia los bordes
     if (P[P_flash] > 0.0f) {
         float3 lin0 = lin;
@@ -568,7 +586,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     }
 
     // Tono de piel: gira el matiz solo en lo que parece piel
-    c = applySkin(c, uv, P, X.skinGain, blurT, size, X.blurScale);
+    c = applySkin(c, uv, P, X.skinGain, blurT, size, X.blurScale, X.r2, X.r2 > 0.5f ? maskT.sample(sLin, uv).b : 0.0f);
 
     // HSL por colores
     if (X.hslAny > 0.5f) {
@@ -679,7 +697,8 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (X.hdr > 0.5f) {
         // Base del archivo HDR: la curva que mide el HEIC de VSCO frente a su JPG SDR. Depende de si hay filtro:
         // sin filtro casi neutra (PCN); con filtro, la de VSCO con filtro (PCR/PCG/PCB), según la intensidad del filtro.
-        float3 pcf = float3(pcurve(PCR, res.r), pcurve(PCG, res.g), pcurve(PCB, res.b));
+        // HB: curva de la base medida para ESTE filtro (hdrbase.json; la de «sin filtro» si no está medido)
+        float3 pcf = float3(pcurve(HB, res.r), pcurve(HB + 21, res.g), pcurve(HB + 42, res.b));
         float3 pcn = float3(pcurve(PCN, res.r), pcurve(PCN, res.g), pcurve(PCN, res.b));
         float3 pc = mix(pcn, pcf, clamp(X.lutAmt, 0.0f, 1.0f));
         float3 b = res + X.bodyK * (pc - res);

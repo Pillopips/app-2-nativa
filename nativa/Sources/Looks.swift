@@ -109,6 +109,7 @@ final class OwnLookStore: ObservableObject {
         var e = edit
         e.geo = Geometry()
         e.layers = e.layers.filter { $0.kind != .photo }      // el look lleva las fugas y el polvo, no las fotos de cada foto
+        e.maskVer = 0
         looks.insert(OwnLook(name: name, edit: e), at: 0)
         save()
     }

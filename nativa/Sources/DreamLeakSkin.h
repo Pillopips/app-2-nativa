@@ -196,12 +196,16 @@ inline float skinMask(float3 rgb, float skinRange) {
 }
 // Gira el matiz (plano I-Q, conserva la luminosidad) solo donde parece piel. Sin pincel de piel ni vista de la máscara.
 // skinGain = SkinStats.gain(...) (0..1: cuánta piel hay en la foto); size = tamaño de `src`; blurScale = X.blurScale.
-inline float3 applySkin(float3 c, float2 uv, constant float *P, float skinGain, texture2d<float> blurT, float2 size, float blurScale) {
-    if (!(fabs(P[P_skin]) > 0.001f && skinGain > 0.0f)) return c;
+// skinReg = 1: la piel está marcada a mano con el pincel (regMask = cuánto en este píxel): manda la zona pintada
+inline float3 applySkin(float3 c, float2 uv, constant float *P, float skinGain, texture2d<float> blurT, float2 size, float blurScale,
+                        float skinReg, float regMask) {
+    if (!(fabs(P[P_skin]) > 0.001f && (skinGain > 0.0f || skinReg > 0.5f))) return c;
     float rng = P[P_skinRange];
-    float sk = skinMask(c, rng) * skinGain;
+    float sk = skinMask(c, rng);
+    if (skinReg > 0.5f) sk *= smoothstep(0.08f, 0.55f, regMask);
+    else sk *= skinGain;
     // la piel es una zona continua: se exige que también lo parezca el entorno (promedio de la zona en la foto original)
-    if (sk > 0.0f) {
+    if (sk > 0.0f && skinReg < 0.5f) {
         float lod = clamp(log2(max(size.x, size.y) * 0.008f), 2.0f, 8.0f);
         sk *= smoothstep(0.03f, 0.40f, skinChroma(blurAt(blurT, uv, lod, size, blurScale), rng));
     }

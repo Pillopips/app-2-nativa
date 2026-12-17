@@ -30,13 +30,14 @@ enum PanelTab: String, CaseIterable, Identifiable {
 
 /// Herramienta abierta («modo foco»): la foto crece y abajo quedan solo sus deslizadores con ✕ · nombre · ✓.
 struct Focus {
-    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves }
+    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves, layer, brush }
     var title: String
     var items: [ToolItem]
     var options: OptionRow? = nil
     var seed: String? = nil
     var special: Special = .none
     var siblings: [ToolItem] = []      // para el menú del nombre (herramientas del mismo grupo)
+    var layerId: UUID? = nil           // capa abierta (special == .layer)
 }
 
 /// Raíz: galería o editor.
@@ -101,6 +102,7 @@ struct EditorScreen: View {
     @State private var adjustGroup = "Luz"
     @State private var fxGroup = "Efectos"
     @State private var dreamGroup = "Looks"
+    @State private var layersGroup = "Capas"
     @State private var filterCat = "all"
     @State private var focus: Focus?
     @State private var focusMark = 0
@@ -122,7 +124,16 @@ struct EditorScreen: View {
             ZStack {
                 // gestos como en la web: pellizco = ampliar y mover, doble toque = ajustar / ampliar, mantener = original
                 MetalCanvas(image: model.preview, tick: model.previewTick, interactive: !(tab == .crop && focus == nil),
-                            resetToken: canvasReset, onCompare: { on in model.comparing = on })
+                            resetToken: canvasReset, onCompare: { on in model.comparing = on },
+                            paintMode: model.brushOn,
+                            onPaint: { phase, n in
+                                switch phase {
+                                case 0: model.brushBegin(n)
+                                case 1: model.brushMove(n)
+                                case 2: model.brushEnd()
+                                default: model.brushCancel()
+                                }
+                            })
                 if tab == .crop && focus == nil && !model.comparing { CropOverlay(model: model) }
                 if model.busy { ProgressView().tint(.white) }
             }
@@ -146,7 +157,10 @@ struct EditorScreen: View {
             }
         }
         .background(Color.bg.ignoresSafeArea())
-        .onChange(of: tab) { t in model.cropMode = (t == .crop) }
+        .onChange(of: tab) { t in model.cropMode = (t == .crop); model.brushOn = brushActive }
+        .onChange(of: layersGroup) { _ in model.brushOn = brushActive }
+        .onChange(of: focus?.title) { _ in model.brushOn = brushActive }
+        .onAppear { model.brushOn = brushActive }
         .alert("Guardar look", isPresented: $askLook) {
             TextField("Nombre", text: $lookName)
             Button("Guardar") { model.saveLook(lookName) }
@@ -165,10 +179,15 @@ struct EditorScreen: View {
         .sheet(isPresented: $showExportOpts) { ExportOptionsSheet(model: model) }
     }
 
+    /// El pincel pinta cuando su tira está a la vista (o uno de sus ajustes abierto).
+    private var brushActive: Bool {
+        tab == .layers && layersGroup == "Pincel" && (focus == nil || focus?.special == .brush)
+    }
+
     private var stripHeight: CGFloat {
         switch tab {
         case .hist: return 260
-        case .layers: return 300
+        case .layers: return 92
         case .crop: return 140
         case .filters, .dream: return 100
         default: return 92
@@ -288,9 +307,11 @@ struct EditorScreen: View {
                 WebChip(title: g, on: fxGroup == g) { fxGroup = g; chipLock = Date().addingTimeInterval(0.8); scrollTarget = g }
             }
         case .dream:
-            ForEach(["Looks", "Ajustes"], id: \.self) { g in WebChip(title: g, on: dreamGroup == g) { dreamGroup = g } }
+            ForEach(["Looks"] + UIData.dream.map(\.name), id: \.self) { g in
+                WebChip(title: g, on: dreamGroup == g) { dreamGroup = g; chipLock = Date().addingTimeInterval(0.8); scrollTarget = g }
+            }
         case .layers:
-            WebChip(title: "Capas", on: true) {}
+            ForEach(["Capas", "Pincel"], id: \.self) { g in WebChip(title: g, on: layersGroup == g) { layersGroup = g } }
         case .crop:
             WebChip(title: "Recortar", on: true) {}
         case .hist:
@@ -299,10 +320,12 @@ struct EditorScreen: View {
     }
 
     @ViewBuilder private var action: some View {
-        if tab == .filters || tab == .hist {
+        if tab == .filters || tab == .hist || tab == .dream {
             ActionPill(icon: "i-bookmark", title: "Guardar look") { lookName = ""; askLook = true }.padding(.trailing, 12)
         } else if tab == .crop {
             ActionPill(icon: "i-reset", title: "Restablecer") { model.edit.geo = Geometry(); model.commit() }.padding(.trailing, 12)
+        } else if tab == .layers && layersGroup == "Pincel" {
+            ActionPill(icon: "i-clear", title: "Borrar trazos") { model.clearMask() }.padding(.trailing, 12)
         } else if tab == .layers && !model.edit.layers.isEmpty {
             ActionPill(icon: "i-clear", title: "Quitar todas") { model.edit.layers = []; model.commit() }.padding(.trailing, 12)
         } else if tab == .adjust {
@@ -329,7 +352,15 @@ struct EditorScreen: View {
         case .adjust: adjustStrip
         case .fx: fxStrip
         case .dream: dreamStrip
-        case .layers: LayersPanel(model: model)
+        case .layers:
+            if layersGroup == "Pincel" {
+                BrushStrip(model: model) { name in open(Focus(title: name, items: [], special: .brush)) }
+            } else {
+                LayersStrip(model: model) { id in
+                    let name = model.edit.layers.first { $0.id == id }?.name ?? "Capa"
+                    open(Focus(title: name, items: [], special: .layer, layerId: id))
+                }
+            }
         case .crop: CropPanel(model: model)
         case .hist: HistoryPanel(model: model)
         }
@@ -446,14 +477,14 @@ struct EditorScreen: View {
         }
     }
 
-    @ViewBuilder private var dreamStrip: some View {
-        if dreamGroup == "Looks" {
-            FilterStrip(model: model, cat: "dream") { title in open(Focus(title: title, items: [], special: .strength)) }
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { ForEach(UIData.dream) { g in pieceKnob(g) } }
-                    .padding(.leading, 14).padding(.trailing, 18)
-                    .frame(maxHeight: .infinity)
+    /// Dream como en la web: una sola tira (Looks y después Desenfoque, Zona, Grano, Resplandor, Halación y Color) con sus chips.
+    private var dreamStrip: some View {
+        continuous(onSection: { g in if dreamGroup != g && Date() > chipLock { dreamGroup = g } }) {
+            sectionHeader("Looks")
+            FilterStrip(model: model, cat: "dream", bare: true) { title in open(Focus(title: title, items: [], special: .strength)) }
+            ForEach(UIData.dream) { g in
+                sectionHeader(g.name)
+                pieceKnob(g)
             }
         }
     }
@@ -517,6 +548,10 @@ struct FocusPanel: View {
             splitContent
         case .frameStyle:
             frameStyleContent
+        case .layer:
+            if let id = focus.layerId { LayerControls(model: model, id: id, onRemove: done) }
+        case .brush:
+            BrushControls(model: model, setting: focus.title)
         case .frameColor:
             ForEach(focus.items) { it in slider(it, label: it.label) }
             HStack(spacing: 6) {
@@ -712,6 +747,7 @@ struct FilterStrip: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var own = OwnLookStore.shared
     let cat: String
+    var bare = false            // solo las miniaturas, para meterlas dentro de otra tira (Dream)
     let openStrength: (String) -> Void
     private let lib = FilterLibrary.shared
 
@@ -757,8 +793,17 @@ struct FilterStrip: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 8) {
+        if bare {
+            tiles
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 8) { tiles }
+                    .padding(.leading, 14).padding(.trailing, 18).padding(.top, 2)
+            }
+        }
+    }
+
+    @ViewBuilder private var tiles: some View {
                 tile(Entry(fid: nil, name: "Ninguno", colors: ["#2a2a2e", "#55555c"]))
                 if cat == "mine" || cat == "all" {
                     if cat == "all" && !own.looks.isEmpty { VerticalHeader(text: "Míos") }
@@ -774,9 +819,6 @@ struct FilterStrip: View {
                         ForEach(g.entries) { e in tile(e) }
                     }
                 }
-            }
-            .padding(.leading, 14).padding(.trailing, 18).padding(.top, 2)
-        }
     }
 
     private func tile(_ e: Entry) -> some View {
@@ -1089,229 +1131,285 @@ struct ExportOptionsSheet: View {
 
 // MARK: - Capas
 
-/// Panel Capas (como en la web): hasta 4 capas sobre la foto base — fotos (doble exposición, texturas), fugas de luz y polvo —,
-/// con opacidad, 15 modos de mezcla y posición bajo o sobre el filtro. La capa elegida se despliega con sus controles.
-struct LayersPanel: View {
+/// Tira de Capas (como en la web en el móvil): «Foto», «Fuga» y «Polvo» para añadir y, detrás, una tarjeta por capa
+/// (de arriba abajo). Tocar una tarjeta abre sus controles en el modo herramienta (✕ deshace, ✓ guarda).
+struct LayersStrip: View {
     @ObservedObject var model: EditorModel
-    @State private var sel: UUID?
+    let openLayer: (UUID) -> Void
     @State private var pick: PhotosPickerItem?
-    @State private var replacing: UUID?
     @State private var loading = false
 
-    private var layers: [Layer] { model.edit.layers }
-    private var full: Bool { layers.count >= Layer.maxCount }
+    private var full: Bool { model.edit.layers.count >= Layer.maxCount }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                        addLabel("Foto", "i-open")
-                    }
-                    .simultaneousGesture(TapGesture().onEnded { replacing = nil })
-                    Button { add(Layer.leak()) } label: { addLabel("Fuga", "i-fx") }
-                    Button { add(Layer.dust()) } label: { addLabel("Polvo", "i-grain") }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) { addLabel("Foto", "i-open") }
+                    .disabled(full || loading)
+                Button { add(Layer.leak()) } label: { addLabel("Fuga", "i-fx") }.disabled(full)
+                Button { add(Layer.dust()) } label: { addLabel("Polvo", "i-grain") }.disabled(full)
+                ForEach(Array(model.edit.layers.enumerated()).reversed(), id: \.element.id) { _, L in card(L) }
+                if model.edit.layers.isEmpty {
+                    Text("Fotos (doble exposición, texturas), fugas de luz y polvo encima de tu foto. Máximo \(Layer.maxCount).")
+                        .font(.system(size: 11.5)).foregroundStyle(Color.dim).frame(width: 190, alignment: .leading)
                 }
-                .disabled(full || loading)
-                .opacity(full ? 0.4 : 1)
-                ForEach(Array(layers.enumerated()).reversed(), id: \.element.id) { i, L in card(L, i) }
-                HStack(spacing: 12) {
-                    Icon("i-open", size: 20, lw: 1.5).foregroundStyle(Color.mut)
-                        .frame(width: 40, height: 40).background(Color.raise2, in: RoundedRectangle(cornerRadius: 8))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.photoName).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.txt).lineLimit(1)
-                        Text("Foto base · con tus filtros, ajustes y grano").font(.system(size: 12)).foregroundStyle(Color.mut).lineLimit(1)
-                    }
-                    Spacer()
-                }
-                .padding(8)
-                .background(Color.raise.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-                Text(full ? "Máximo \(Layer.maxCount) capas. Quita alguna para añadir otra."
-                     : "Una foto con «Trama (Screen)» o «Aclarar» es una doble exposición clásica. «Bajo el filtro» deja la capa dentro del revelado: el filtro, las curvas y el grano la tratan como parte de la foto; «Sobre el filtro» la pone encima del color.")
-                    .font(.system(size: 11.5)).foregroundStyle(Color.dim)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 14).padding(.vertical, 8)
+            .padding(.leading, 14).padding(.trailing, 18)
+            .frame(maxHeight: .infinity)
         }
+        .opacity(loading ? 0.6 : 1)
         .onChange(of: pick) { item in
             guard let item else { return }
             pick = nil
-            let rep = replacing
-            replacing = nil
             loading = true
             Task {
                 defer { loading = false }
-                guard let data = try? await item.loadTransferable(type: Data.self) else { model.info = "No se pudo leer esa imagen"; return }
-                let name: String? = await Task.detached(priority: .userInitiated) { LayerImages.shared.store(data) }.value
-                guard let name else { model.info = "No se pudo leer esa imagen. Prueba con un JPG, PNG o HEIC."; return }
-                if let rep, let i = model.edit.layers.firstIndex(where: { $0.id == rep }) {
-                    model.edit.layers[i].img = name
-                    model.edit.layers[i].name = "Foto"
-                    model.commit()
-                } else {
-                    add(Layer.photo(img: name, name: "Foto"))
-                }
+                guard let name = await LayerImport.load(item) else { model.info = "No se pudo leer esa imagen. Prueba con un JPG, PNG o HEIC."; return }
+                add(Layer.photo(img: name, name: "Foto"))
             }
         }
     }
 
     private func addLabel(_ t: String, _ icon: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Icon(icon, size: 16, lw: 1.7)
             Text(t).font(.system(size: 13.5, weight: .semibold))
         }
-        .foregroundStyle(Color.txt)
-        .frame(maxWidth: .infinity).frame(height: 38)
-        .background(Color.raise2, in: RoundedRectangle(cornerRadius: 10))
+        .foregroundStyle(full ? Color.dim : Color.txt)
+        .padding(.horizontal, 14).frame(height: 44)
+        .background(Color.raise, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func add(_ L: Layer) {
         guard model.edit.layers.count < Layer.maxCount else { return }
         model.edit.layers.append(L)
-        sel = L.id
         model.commit()
+        openLayer(L.id)
     }
 
-    private func idx(_ id: UUID) -> Int? { model.edit.layers.firstIndex { $0.id == id } }
+    private func card(_ L: Layer) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                if L.kind == .photo, let n = L.img, let t = LayerImages.shared.thumb(n) {
+                    Image(uiImage: t).resizable().scaledToFill()
+                } else {
+                    Icon(L.kind == .leak ? "i-fx" : L.kind == .dust ? "i-grain" : "i-open", size: 18, lw: 1.5).foregroundStyle(Color.soft)
+                }
+            }
+            .frame(width: 38, height: 38).background(Color.bg).clipShape(RoundedRectangle(cornerRadius: 8))
+            Text(L.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.txt).lineLimit(1)
+            Spacer(minLength: 0)
+            Button {
+                if let i = model.edit.layers.firstIndex(where: { $0.id == L.id }) { model.edit.layers[i].vis.toggle(); model.commit() }
+            } label: {
+                Icon(L.vis ? "i-eye" : "i-eyeoff", size: 17, lw: 1.6).foregroundStyle(Color.mut).frame(width: 30, height: 44)
+            }
+        }
+        .opacity(L.vis ? 1 : 0.5)
+        .padding(.leading, 6)
+        .frame(width: 150, height: 64)
+        .background(Color.raise, in: RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())
+        .onTapGesture { openLayer(L.id) }
+    }
+}
 
-    private func bind(_ id: UUID, _ kp: WritableKeyPath<Layer, Float>) -> Binding<Float> {
-        Binding(get: { idx(id).map { model.edit.layers[$0][keyPath: kp] } ?? 0 },
-                set: { v in if let i = idx(id) { model.edit.layers[i][keyPath: kp] = v } })
+enum LayerImport {
+    /// Copia la foto elegida como imagen de capa (orientada y a 3072 px como mucho). Devuelve el nombre del archivo.
+    static func load(_ item: PhotosPickerItem) async -> String? {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+        return await Task.detached(priority: .userInitiated) { LayerImages.shared.store(data) }.value
+    }
+}
+
+/// Controles de una capa en el modo herramienta: ordenar, opacidad, modo de mezcla, posición en el revelado y los suyos propios.
+struct LayerControls: View {
+    @ObservedObject var model: EditorModel
+    let id: UUID
+    let onRemove: () -> Void
+    @State private var pick: PhotosPickerItem?
+
+    private var i: Int? { model.edit.layers.firstIndex { $0.id == id } }
+
+    private func bind(_ kp: WritableKeyPath<Layer, Float>, _ k: Float = 1) -> Binding<Float> {
+        Binding(get: { i.map { model.edit.layers[$0][keyPath: kp] * k } ?? 0 },
+                set: { v in if let i { model.edit.layers[i][keyPath: kp] = v / k } })
     }
 
-    private func change(_ id: UUID, _ f: (inout Layer) -> Void) {
-        guard let i = idx(id) else { return }
+    private func change(_ f: (inout Layer) -> Void) {
+        guard let i else { return }
         f(&model.edit.layers[i])
         model.commit()
     }
 
-    private func move(_ i: Int, _ d: Int) {
-        let j = i + d
-        guard model.edit.layers.indices.contains(i), model.edit.layers.indices.contains(j) else { return }
-        model.edit.layers.swapAt(i, j)
-        model.commit()
-    }
-
-    @ViewBuilder private func card(_ L: Layer, _ i: Int) -> some View {
-        let open = sel == L.id
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Group {
-                    if L.kind == .photo, let n = L.img, let t = LayerImages.shared.thumb(n) {
-                        Image(uiImage: t).resizable().scaledToFill()
-                    } else {
-                        Icon(L.kind == .leak ? "i-fx" : L.kind == .dust ? "i-grain" : "i-open", size: 20, lw: 1.5).foregroundStyle(Color.soft)
-                    }
-                }
-                .frame(width: 40, height: 40).background(Color.raise2).clipShape(RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.txt).lineLimit(1)
-                    Text(L.summary).font(.system(size: 12)).foregroundStyle(Color.mut).lineLimit(1)
-                }
+    var body: some View {
+        if let i {
+            let L = model.edit.layers[i]
+            let n = model.edit.layers.count
+            HStack(spacing: 6) {
+                WebPill(title: "Subir", on: false, height: 34) { model.edit.layers.swapAt(i, i + 1); model.commit() }
+                    .disabled(i == n - 1).opacity(i == n - 1 ? 0.35 : 1)
+                WebPill(title: "Bajar", on: false, height: 34) { model.edit.layers.swapAt(i, i - 1); model.commit() }
+                    .disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
+                WebPill(title: "Quitar", on: false, height: 34) { model.edit.layers.remove(at: i); model.commit(); onRemove() }
+                WebPill(title: L.vis ? "Ocultar" : "Mostrar", on: !L.vis, height: 34) { change { $0.vis.toggle() } }
+            }
+            WebSlider(value: bind(\.op, 100), range: 0...100, origin: 100, label: "Opacidad",
+                      valueText: "\(Int((L.op * 100).rounded()))%", onEnd: { model.commit() })
+            HStack {
+                Text("Modo de mezcla").font(.system(size: 12.5)).foregroundStyle(Color.mut)
                 Spacer()
-                Button { change(L.id) { $0.vis.toggle() } } label: {
-                    Icon(L.vis ? "i-eye" : "i-eyeoff", size: 20, lw: 1.6).foregroundStyle(Color.soft).frame(width: 40, height: 40)
+                Menu {
+                    ForEach(Layer.blends.indices, id: \.self) { k in
+                        Button { change { $0.blend = k } } label: {
+                            if k == L.blend { Label(Layer.blends[k], systemImage: "checkmark") } else { Text(Layer.blends[k]) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(Layer.blends[min(max(L.blend, 0), Layer.blends.count - 1)]).font(.system(size: 13.5, weight: .semibold))
+                        Icon("i-chev", size: 14, lw: 2)
+                    }
+                    .foregroundStyle(Color.txt).padding(.horizontal, 12).frame(height: 34)
+                    .background(Color.raise2, in: Capsule())
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { sel = open ? nil : L.id } }
-            .opacity(L.vis ? 1 : 0.5)
-            if open { layerBody(L, i) }
-        }
-        .padding(8)
-        .background(Color.raise.opacity(open ? 1 : 0.7), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(open ? Color.white.opacity(0.25) : .clear, lineWidth: 1))
-    }
-
-    @ViewBuilder private func layerBody(_ L: Layer, _ i: Int) -> some View {
-        let id = L.id
-        HStack(spacing: 6) {
-            WebPill(title: "Subir", on: false, height: 34) { move(i, 1) }.disabled(i == layers.count - 1).opacity(i == layers.count - 1 ? 0.4 : 1)
-            WebPill(title: "Bajar", on: false, height: 34) { move(i, -1) }.disabled(i == 0).opacity(i == 0 ? 0.4 : 1)
-            WebPill(title: "Quitar", on: false, height: 34) {
-                model.edit.layers.removeAll { $0.id == id }; sel = nil; model.commit()
+            HStack(spacing: 6) {
+                WebPill(title: "Bajo el filtro", on: !L.top, height: 34) { change { $0.top = false } }
+                WebPill(title: "Sobre el filtro", on: L.top, height: 34) { change { $0.top = true } }
+                Spacer()
             }
-        }
-        WebSlider(value: Binding(get: { bind(id, \.op).wrappedValue * 100 }, set: { bind(id, \.op).wrappedValue = $0 / 100 }),
-                  range: 0...100, origin: 100, label: "Opacidad", valueText: "\(Int((L.op * 100).rounded()))%", onEnd: { model.commit() })
-        HStack {
-            Text("Modo de mezcla").font(.system(size: 12.5)).foregroundStyle(Color.mut)
-            Spacer()
-            Menu {
-                ForEach(Layer.blends.indices, id: \.self) { k in
-                    Button { change(id) { $0.blend = k } } label: {
-                        if k == L.blend { Label(Layer.blends[k], systemImage: "checkmark") } else { Text(Layer.blends[k]) }
+            switch L.kind {
+            case .photo:
+                WebSlider(value: bind(\.s), range: -2...2, origin: 0, label: "Tamaño",
+                          valueText: String(format: "×%.2f", pow(2, L.s)), onEnd: { model.commit() })
+                WebSlider(value: bind(\.rot), range: -180...180, origin: 0, label: "Giro",
+                          valueText: "\(Int(L.rot.rounded()))°", onEnd: { model.commit() })
+                WebSlider(value: bind(\.x), range: -1...1, origin: 0, label: "Posición horizontal",
+                          valueText: "\(Int((L.x * 100).rounded()))%", onEnd: { model.commit() })
+                WebSlider(value: bind(\.y), range: -1...1, origin: 0, label: "Posición vertical",
+                          valueText: "\(Int((L.y * 100).rounded()))%", onEnd: { model.commit() })
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        WebPill(title: "↔ Espejo", on: L.fx, height: 34) { change { $0.fx.toggle() } }
+                        WebPill(title: "↕ Espejo", on: L.fy, height: 34) { change { $0.fy.toggle() } }
+                        WebPill(title: "Blanco y negro", on: L.mono, height: 34) { change { $0.mono.toggle() } }
+                        WebPill(title: "Centrar", on: false, height: 34) { change { $0.s = 0; $0.rot = 0; $0.x = 0; $0.y = 0 } }
+                        PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
+                            Text("Cambiar foto").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Color.txt)
+                                .padding(.horizontal, 14).frame(height: 34).background(Color.raise2, in: Capsule())
+                        }
                     }
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(Layer.blends[min(max(L.blend, 0), Layer.blends.count - 1)]).font(.system(size: 13.5, weight: .semibold))
-                    Icon("i-chev", size: 14, lw: 2)
+                .onChange(of: pick) { item in
+                    guard let item else { return }
+                    pick = nil
+                    Task { if let name = await LayerImport.load(item) { change { $0.img = name } } }
                 }
-                .foregroundStyle(Color.txt).padding(.horizontal, 12).frame(height: 34)
-                .background(Color.raise2, in: Capsule())
-            }
-        }
-        HStack(spacing: 6) {
-            WebPill(title: "Bajo el filtro", on: !L.top, height: 34) { change(id) { $0.top = false } }
-            WebPill(title: "Sobre el filtro", on: L.top, height: 34) { change(id) { $0.top = true } }
-        }
-        switch L.kind {
-        case .photo:
-            WebSlider(value: bind(id, \.s), range: -2...2, origin: 0, label: "Tamaño",
-                      valueText: String(format: "×%.2f", pow(2, L.s)), onEnd: { model.commit() })
-            WebSlider(value: bind(id, \.rot), range: -180...180, origin: 0, label: "Giro",
-                      valueText: "\(Int(L.rot.rounded()))°", onEnd: { model.commit() })
-            WebSlider(value: bind(id, \.x), range: -1...1, origin: 0, label: "Posición horizontal",
-                      valueText: "\(Int((L.x * 100).rounded()))%", onEnd: { model.commit() })
-            WebSlider(value: bind(id, \.y), range: -1...1, origin: 0, label: "Posición vertical",
-                      valueText: "\(Int((L.y * 100).rounded()))%", onEnd: { model.commit() })
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    WebPill(title: "↔ Espejo", on: L.fx, height: 34) { change(id) { $0.fx.toggle() } }
-                    WebPill(title: "↕ Espejo", on: L.fy, height: 34) { change(id) { $0.fy.toggle() } }
-                    WebPill(title: "Blanco y negro", on: L.mono, height: 34) { change(id) { $0.mono.toggle() } }
-                    WebPill(title: "Centrar", on: false, height: 34) { change(id) { $0.s = 0; $0.rot = 0; $0.x = 0; $0.y = 0 } }
-                    PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                        Text("Cambiar foto").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Color.txt)
-                            .padding(.horizontal, 14).frame(height: 34).background(Color.raise2, in: Capsule())
-                    }
-                    .simultaneousGesture(TapGesture().onEnded { replacing = id })
-                }
-            }
-        case .leak:
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(UIData.leakTypes.indices, id: \.self) { k in
-                        WebPill(title: UIData.leakTypes[k], on: L.type == k, height: 34) { change(id) { $0.type = k } }
+            case .leak:
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(UIData.leakTypes.indices, id: \.self) { k in
+                            WebPill(title: UIData.leakTypes[k], on: L.type == k, height: 34) { change { $0.type = k } }
+                        }
                     }
                 }
+                WebSlider(value: bind(\.amt, 100), range: 0...100, origin: 80, label: "Intensidad",
+                          valueText: "\(Int((L.amt * 100).rounded()))%", onEnd: { model.commit() })
+                WebSlider(value: bind(\.hue), range: 0...360, origin: nil, hue: true, label: "Color",
+                          valueText: "\(Int(L.hue.rounded()))°", onEnd: { model.commit() })
+                WebSlider(value: bind(\.angle), range: 0...360, origin: nil, label: "Posición",
+                          valueText: "\(Int(L.angle.rounded()))°", onEnd: { model.commit() })
+                seedRow(L)
+            case .dust:
+                WebSlider(value: bind(\.amt, 100), range: 0...100, origin: 70, label: "Cantidad",
+                          valueText: "\(Int((L.amt * 100).rounded()))%", onEnd: { model.commit() })
+                seedRow(L)
             }
-            WebSlider(value: Binding(get: { bind(id, \.amt).wrappedValue * 100 }, set: { bind(id, \.amt).wrappedValue = $0 / 100 }),
-                      range: 0...100, origin: 80, label: "Intensidad", valueText: "\(Int((L.amt * 100).rounded()))%", onEnd: { model.commit() })
-            WebSlider(value: bind(id, \.hue), range: 0...360, origin: nil, hue: true, label: "Color",
-                      valueText: "\(Int(L.hue.rounded()))°", onEnd: { model.commit() })
-            WebSlider(value: bind(id, \.angle), range: 0...360, origin: nil, label: "Posición",
-                      valueText: "\(Int(L.angle.rounded()))°", onEnd: { model.commit() })
-            seedRow(L)
-        case .dust:
-            WebSlider(value: Binding(get: { bind(id, \.amt).wrappedValue * 100 }, set: { bind(id, \.amt).wrappedValue = $0 / 100 }),
-                      range: 0...100, origin: 70, label: "Cantidad", valueText: "\(Int((L.amt * 100).rounded()))%", onEnd: { model.commit() })
-            seedRow(L)
         }
     }
 
     private func seedRow(_ L: Layer) -> some View {
-        let id = L.id
-        return HStack(spacing: 14) {
+        HStack(spacing: 14) {
             Text("Semilla").font(.system(size: 12.5)).foregroundStyle(Color.mut)
             Spacer()
-            Button { change(id) { $0.seed = $0.seed - 1 < 0 ? 9999 : $0.seed - 1 } } label: { Icon("i-minus", size: 20) }
+            Button { change { $0.seed = $0.seed - 1 < 0 ? 9999 : $0.seed - 1 } } label: { Icon("i-minus", size: 20) }
             Text("\(L.seed)").font(.system(size: 15, weight: .semibold)).monospacedDigit().frame(minWidth: 44)
-            Button { change(id) { $0.seed = $0.seed + 1 > 9999 ? 0 : $0.seed + 1 } } label: { Icon("i-plus", size: 20) }
-            Button { change(id) { $0.seed = Layer.randomSeed() } } label: { Icon("i-dice", size: 22) }
+            Button { change { $0.seed = $0.seed + 1 > 9999 ? 0 : $0.seed + 1 } } label: { Icon("i-plus", size: 20) }
+            Button { change { $0.seed = Layer.randomSeed() } } label: { Icon("i-dice", size: 22) }
         }
         .foregroundStyle(Color.soft)
         .frame(height: 44)
+    }
+}
+
+// MARK: - Pincel
+
+/// Tira del Pincel (como en la web): Aclarar · Oscurecer · Piel · Borrar, sus ajustes (Tamaño, Suavidad, Flujo, Opacidad) y «Ver zonas».
+/// Con esta tira a la vista, un dedo pinta sobre la foto; dos dedos la amplían y la mueven.
+struct BrushStrip: View {
+    @ObservedObject var model: EditorModel
+    let openSetting: (String) -> Void
+
+    private let modes: [(BrushMask.Mode, String, String)] = [(.light, "Aclarar", "#f3e6bf"), (.dark, "Oscurecer", "#33333a"),
+                                                             (.skin, "Piel", "#59e08a"), (.erase, "Borrar", "#e0605a")]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(modes, id: \.1) { m in
+                    Button {
+                        model.brushMode = m.0
+                        if m.0 == .skin && !model.brushShowMask { model.brushShowMask = true }    // al marcar la piel se ve la zona en verde
+                    } label: {
+                        HStack(spacing: 8) {
+                            Circle().fill(Color(hex: m.2)).frame(width: 9, height: 9)
+                                .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                            Text(m.1).font(.system(size: 13.5, weight: .medium))
+                        }
+                        .foregroundStyle(model.brushMode == m.0 ? Color.txt : Color.mut)
+                        .padding(.horizontal, 14).frame(height: 44)
+                        .background(model.brushMode == m.0 ? Color.raise2 : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+                VerticalHeader(text: "Pincel")
+                ToolKnob(icon: "t-size", label: "Tamaño", modified: false, value: nil) { openSetting("Tamaño") }
+                ToolKnob(icon: "t-soft", label: "Suavidad", modified: false, value: nil) { openSetting("Suavidad") }
+                ToolKnob(icon: "t-flow", label: "Flujo", modified: false, value: nil) { openSetting("Flujo") }
+                ToolKnob(icon: "t-op", label: "Opacidad", modified: false, value: nil) { openSetting("Opacidad") }
+                ToolKnob(icon: model.brushShowMask ? "i-eye" : "i-eyeoff", label: "Ver zonas", modified: model.brushShowMask) {
+                    model.brushShowMask.toggle()
+                }
+            }
+            .padding(.leading, 14).padding(.trailing, 18)
+            .frame(maxHeight: .infinity)
+        }
+    }
+}
+
+/// Un ajuste del pincel en el modo herramienta.
+struct BrushControls: View {
+    @ObservedObject var model: EditorModel
+    let setting: String
+
+    var body: some View {
+        switch setting {
+        case "Tamaño":
+            WebSlider(value: $model.brushSize, range: 0...1, origin: 0.55, label: "Tamaño",
+                      valueText: String(format: "%.1f %%", 0.4 * pow(90, model.brushSize)).replacingOccurrences(of: ".", with: ","))
+        case "Suavidad":
+            WebSlider(value: $model.brushSoft, range: 0...1, origin: 0.6, label: "Suavidad",
+                      valueText: "\(Int((model.brushSoft * 100).rounded()))")
+        case "Flujo":
+            WebSlider(value: $model.brushFlow, range: 0.05...1, origin: 0.5, label: "Flujo",
+                      valueText: "\(Int((model.brushFlow * 100).rounded()))")
+        default:
+            WebSlider(value: $model.brushOp, range: 0.05...1, origin: 1, label: "Opacidad",
+                      valueText: "\(Int((model.brushOp * 100).rounded()))%")
+        }
+        Text("Pinta sobre la foto con un dedo; con dos la amplías y la mueves. Cada pasada suma. Flujo es cuánto añade cada pasada; Opacidad, lo máximo que cambia un mismo trazo. Piel marca dónde actúa el tono de piel de Ajustes.")
+            .font(.system(size: 11.5)).foregroundStyle(Color.dim)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

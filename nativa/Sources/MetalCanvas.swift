@@ -11,6 +11,8 @@ struct MetalCanvas: UIViewRepresentable {
     var interactive = true                 // en Recortar los gestos son del marco de recorte
     var resetToken = 0                     // al cambiar, vuelve a «ajustar»
     var onCompare: (Bool) -> Void = { _ in }
+    var paintMode = false                  // Pincel: un dedo pinta (dos dedos siguen ampliando y moviendo)
+    var onPaint: (Int, CGPoint) -> Void = { _, _ in }   // 0 empieza, 1 sigue, 2 termina, 3 se cancela; punto en la foto (0…1, y hacia abajo)
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -40,8 +42,12 @@ struct MetalCanvas: UIViewRepresentable {
         let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.hold(_:)))
         hold.minimumPressDuration = 0.14
         hold.allowableMovement = 9
-        for g in [pinch, pan, dbl, hold] as [UIGestureRecognizer] { g.delegate = c; v.addGestureRecognizer(g) }
-        c.pinchG = pinch; c.panG = pan; c.holdG = hold
+        let paint = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.paint(_:)))
+        paint.minimumPressDuration = 0
+        paint.allowableMovement = .greatestFiniteMagnitude
+        paint.numberOfTouchesRequired = 1
+        for g in [pinch, pan, dbl, hold, paint] as [UIGestureRecognizer] { g.delegate = c; v.addGestureRecognizer(g) }
+        c.pinchG = pinch; c.panG = pan; c.holdG = hold; c.paintG = paint; c.dblG = dbl
         return v
     }
 
@@ -49,6 +55,8 @@ struct MetalCanvas: UIViewRepresentable {
         let c = context.coordinator
         c.image = image
         c.onCompare = onCompare
+        c.onPaint = onPaint
+        c.paintMode = paintMode
         c.interactive = interactive
         if c.resetToken != resetToken || !interactive { c.resetToken = resetToken; c.zoom = 1; c.off = .zero }
         v.setNeedsDisplay()
@@ -58,6 +66,12 @@ struct MetalCanvas: UIViewRepresentable {
         weak var view: MTKView?
         var image: CIImage?
         var onCompare: (Bool) -> Void = { _ in }
+        var onPaint: (Int, CGPoint) -> Void = { _, _ in }
+        var paintMode = false
+        var paintG: UILongPressGestureRecognizer?
+        var dblG: UITapGestureRecognizer?
+        private var painting = false
+        private var lastXf: (s: CGFloat, tx: CGFloat, ty: CGFloat, h: CGFloat, px: CGFloat, ew: CGFloat, eh: CGFloat)?
         var interactive = true
         var resetToken = 0
         var zoom: CGFloat = 1                // sobre «ajustar»
@@ -103,18 +117,49 @@ struct MetalCanvas: UIViewRepresentable {
         // MARK: gestos
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool {
-            (g === pinchG && o === panG) || (g === panG && o === pinchG)
+            if (g === pinchG && o === panG) || (g === panG && o === pinchG) { return true }
+            return (g === pinchG && o === paintG) || (g === paintG && o === pinchG)
         }
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard interactive, image != nil else { return false }
+            if g === paintG { return paintMode }
+            if paintMode && (g === panG || g === holdG || g === dblG) { return false }   // con el pincel, un dedo pinta
             if g === panG { return zoom > 1.001 }        // con la foto ajustada, arrastrar un dedo no hace nada
             return true
+        }
+
+        /// Punto de la vista → posición en la foto (0…1, y hacia abajo), con el zoom de ese momento.
+        private func norm(_ p: CGPoint) -> CGPoint? {
+            guard let x = lastXf, x.s > 0, x.ew > 0, x.eh > 0 else { return nil }
+            let X = p.x * x.px, Yci = x.h - p.y * x.px
+            let ix = (X - x.tx) / x.s, iy = (Yci - x.ty) / x.s
+            return CGPoint(x: ix / x.ew, y: 1 - iy / x.eh)
+        }
+
+        @objc func paint(_ g: UILongPressGestureRecognizer) {
+            guard let v = view, let n = norm(g.location(in: v)) else { return }
+            switch g.state {
+            case .began: painting = true; onPaint(0, n)
+            case .changed: if painting { onPaint(1, n) }
+            case .ended: if painting { painting = false; onPaint(2, n) }
+            case .cancelled, .failed: if painting { painting = false; onPaint(3, n) }
+            default: break
+            }
+        }
+
+        /// Al poner el segundo dedo se cancela el trazo en curso (como en la web).
+        private func cancelPaint() {
+            guard painting else { return }
+            painting = false
+            onPaint(3, .zero)
+            paintG?.isEnabled = false; paintG?.isEnabled = true
         }
 
         @objc func pinch(_ g: UIPinchGestureRecognizer) {
             guard let v = view else { return }
             endCompare()
+            cancelPaint()
             let loc = g.location(in: v)
             switch g.state {
             case .began:
@@ -184,6 +229,7 @@ struct MetalCanvas: UIViewRepresentable {
                 let s = min(w / e.width, h / e.height) * zoom
                 let tx = (w - e.width * s) / 2 + off.x * px
                 let ty = (h - e.height * s) / 2 - off.y * px        // la imagen de Core Image va con y hacia arriba
+                lastXf = (s, tx, ty, h, px, e.width, e.height)
                 let fit = img
                     .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
                     .transformed(by: CGAffineTransform(scaleX: s, y: s))

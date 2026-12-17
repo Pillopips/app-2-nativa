@@ -41,7 +41,10 @@ enum PhotoOpener {
 @MainActor
 final class EditorModel: ObservableObject {
     @Published var edit = Edit() {
-        didSet { if edit != oldValue { requestRender() } }
+        didSet {
+            if edit.maskVer != maskShown { syncMask(to: edit.maskVer) }
+            if edit != oldValue { requestRender() }
+        }
     }
     @Published var preview: CIImage?
     @Published var previewIsHDR = false
@@ -80,7 +83,24 @@ final class EditorModel: ObservableObject {
 
     private var history: [Edit] = [Edit()]
     private var hIdx = 0
-    private var session: DevelopSession?
+    var session: DevelopSession?
+
+    // MARK: pincel (como en la web): modo, tamaño, suavidad, flujo y opacidad; la máscara vive en la sesión de la foto abierta
+    @Published var brushOn = false {           // la herramienta Pincel está a la vista: un dedo pinta
+        didSet { if brushOn != oldValue { session?.previewNoFrame = brushOn; if !brushOn { brushShowMask = false }; requestRender() } }
+    }
+    @Published var brushMode: BrushMask.Mode = .light
+    @Published var brushSize: Float = 0.55
+    @Published var brushSoft: Float = 0.6
+    @Published var brushFlow: Float = 0.5
+    @Published var brushOp: Float = 1
+    @Published var brushShowMask = false {
+        didSet { if brushShowMask != oldValue { session?.maskView = brushShowMask; requestRender() } }
+    }
+    var maskShown = 0                                  // versión de la máscara que hay pintada ahora
+    var maskPatches: [Int: (parent: Int, patch: BrushMask.Patch)] = [:]
+    var maskNext = 1
+    var stroke: BrushMask.Stroke?
     private var pending: Edit?
     private var rendering = false
     let library = Library.shared
@@ -129,9 +149,14 @@ final class EditorModel: ObservableObject {
         hdrView = hdrCapable && (it.hdr ?? true)
         openItem = id
         hasPhoto = true
-        history = [it.edit]; hIdx = 0
+        var e0 = it.edit
+        e0.maskVer = 0
+        maskPatches = [:]; maskShown = 0; maskNext = 1; stroke = nil
+        o.session.mask = library.maskData(id).flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
+        o.session.previewNoFrame = brushOn
+        history = [e0]; hIdx = 0
         syncHistory()
-        edit = it.edit
+        edit = e0
         requestRender()
         let mp = Double(o.session.width * o.session.height) / 1_000_000
         info = String(format: "%d × %d · %.1f MP%@ · %.1f s", o.session.width, o.session.height, mp, o.isRaw ? " · RAW" : "",
@@ -143,6 +168,7 @@ final class EditorModel: ObservableObject {
         commit()
         if let id = openItem, let s = session {
             library.update(id, edit: edit)
+            library.setMask(id, s.mask?.pack())
             library.setHDR(id, hdrView)
             let e = edit, props = photoProps, hdr = hdrView
             thumbsInFlight.insert(id)
@@ -327,7 +353,7 @@ final class EditorModel: ObservableObject {
 
     // MARK: vista previa
 
-    private func requestRender() {
+    func requestRender() {
         pending = edit
         guard !rendering, session != nil else { return }
         rendering = true
@@ -403,12 +429,13 @@ final class EditorModel: ObservableObject {
         let png = exportPNG, q = exportQuality
         for id in ids {
             guard let it = library.item(id), let data = library.originalData(it) else { failed += 1; continue }
-            let typeId = it.typeId, e = it.edit, name = it.name
+            let typeId = it.typeId, e = it.edit, name = it.name, mk = library.maskData(id)
             info = "Preparando \(urls.count + 1) de \(ids.count)…"
             let out: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
                 defer { ImageEngine.shared.trim() }
                 guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
                 o.session.fileName = name
+                o.session.mask = mk.flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
                 if hdr { return try? o.session.exportHDR(e, props: o.props, quality: q) }
                 return try? o.session.exportSDR(e, props: o.props, png: png, quality: q)
             }.value
@@ -441,7 +468,8 @@ final class EditorModel: ObservableObject {
             library.update(id, edit: e)
             let typeId = it.typeId
             let name = it.name, hdr = it.hdr ?? true
-            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name, hdr) }.value
+            let mk = library.maskData(id)
+            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name, hdr, mask: mk) }.value
             if let j = jpg { library.setThumbnail(id, jpeg: j) }
         }
     }
@@ -465,7 +493,8 @@ final class EditorModel: ObservableObject {
             e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
             library.update(id, edit: e)
             let typeId = it.typeId, name = it.name, hdr = it.hdr ?? true
-            let jpg: Data? = await Task.detached(priority: .userInitiated) { EditorModel.renderThumb(data, typeId, e, name, hdr) }.value
+            let mk = library.maskData(id)
+            let jpg: Data? = await Task.detached(priority: .userInitiated) { EditorModel.renderThumb(data, typeId, e, name, hdr, mask: mk) }.value
             if let j = jpg { library.setThumbnail(id, jpeg: j) }
             ok += 1
         }
@@ -477,7 +506,8 @@ final class EditorModel: ObservableObject {
         if let p = library.preview(id) { return p }
         guard let it = library.item(id), let data = library.originalData(it) else { return nil }
         let typeId = it.typeId, e = it.edit, name = it.name, hdr = it.hdr ?? true
-        let jpg: Data? = await Task.detached(priority: .userInitiated) { EditorModel.renderThumb(data, typeId, e, name, hdr, side: 2048) }.value
+        let mk = library.maskData(id)
+        let jpg: Data? = await Task.detached(priority: .userInitiated) { EditorModel.renderThumb(data, typeId, e, name, hdr, side: 2048, mask: mk) }.value
         guard let j = jpg, library.item(id)?.edit == e else { return jpg.flatMap { UIImage(data: $0) } }
         library.setPreview(id, jpeg: j)
         return UIImage(data: j)
@@ -493,17 +523,20 @@ final class EditorModel: ObservableObject {
             guard let data = library.originalData(it) else { continue }
             let typeId = it.typeId, e = it.edit, name = it.name, hdr = it.hdr ?? true
             thumbsInFlight.insert(it.id)
-            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name, hdr) }.value
+            let mk = library.maskData(it.id)
+            let jpg: Data? = await Task.detached(priority: .utility) { EditorModel.renderThumb(data, typeId, e, name, hdr, mask: mk) }.value
             thumbsInFlight.remove(it.id)
             if let j = jpg, library.item(it.id) != nil { library.setThumbnail(it.id, jpeg: j) }
         }
     }
 
     /// Miniatura de una foto de la galería sin abrirla en el editor.
-    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?, _ hdr: Bool, side: CGFloat = 480) -> Data? {
+    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?, _ hdr: Bool, side: CGFloat = 480,
+                                        mask: Data? = nil) -> Data? {
         defer { ImageEngine.shared.trim() }
         guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
         o.session.fileName = name
+        o.session.mask = mask.flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
         var useHDR = false
         if #available(iOS 18.0, *) { useHDR = hdr && o.isHDR }
         return o.session.thumbnail(e, props: o.props, hdrBase: useHDR, side: side)

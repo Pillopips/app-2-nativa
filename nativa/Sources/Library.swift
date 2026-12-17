@@ -123,6 +123,7 @@ final class Library: ObservableObject {
         for it in items where ids.contains(it.id) {
             try? FileManager.default.removeItem(at: originalsDir.appendingPathComponent(it.file))
             try? FileManager.default.removeItem(at: thumbURL(it.id))
+            try? FileManager.default.removeItem(at: maskURL(it.id))
             dropPreview(it.id)
             thumbCache[it.id] = nil
             sizeCache[it.file] = nil
@@ -136,6 +137,15 @@ final class Library: ObservableObject {
     func originalData(_ it: LibraryItem) -> Data? { try? Data(contentsOf: originalsDir.appendingPathComponent(it.file)) }
 
     func thumbURL(_ id: UUID) -> URL { thumbsDir.appendingPathComponent("\(id.uuidString).jpg") }
+
+    /// Trazos del pincel de una foto (comprimidos), junto a los originales.
+    func maskURL(_ id: UUID) -> URL { originalsDir.appendingPathComponent("mask-\(id.uuidString).bin") }
+    func maskData(_ id: UUID) -> Data? { try? Data(contentsOf: maskURL(id)) }
+    func setMask(_ id: UUID, _ d: Data?) {
+        let had = FileManager.default.fileExists(atPath: maskURL(id).path)
+        if let d { try? d.write(to: maskURL(id), options: .atomic) } else { try? FileManager.default.removeItem(at: maskURL(id)) }
+        if had || d != nil { dropPreview(id) }
+    }
 
     func previewURL(_ id: UUID) -> URL { previewsDir.appendingPathComponent("\(id.uuidString).jpg") }
     func preview(_ id: UUID) -> UIImage? { UIImage(contentsOfFile: previewURL(id).path) }
@@ -194,6 +204,10 @@ final class Library: ObservableObject {
                 let k = "t/\(it.id.uuidString).jpg"
                 order.append(k); sizes[k] = n; sources.append(t)
             }
+            let mk = originals.appendingPathComponent("mask-\(it.id.uuidString).bin")
+            if let n = (try? fm.attributesOfItem(atPath: mk.path)[.size] as? NSNumber)?.intValue {
+                order.append("k/\(it.id.uuidString)"); sizes["k/\(it.id.uuidString)"] = n; sources.append(mk)
+            }
             // fotos de las capas
             for L in it.edit.layers {
                 guard let img = L.img, LayerImages.isSafe(img), sizes["l/" + img] == nil else { continue }
@@ -247,6 +261,7 @@ final class Library: ObservableObject {
             newItems.append(it)
             wanted["o/" + it.file] = originals.appendingPathComponent(it.file)
             wanted["t/\(it.id.uuidString).jpg"] = thumbs.appendingPathComponent("\(it.id.uuidString).jpg")
+            wanted["k/\(it.id.uuidString)"] = originals.appendingPathComponent("mask-\(it.id.uuidString).bin")
             for L in it.edit.layers {
                 guard let img = L.img, LayerImages.isSafe(img) else { continue }
                 let dst = originals.appendingPathComponent(img)

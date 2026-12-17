@@ -78,6 +78,9 @@ struct RunExtras {
     var frameOn = false
     var frameEdge = false
     var layers: LayerRun? = nil
+    var mask: MTLTexture? = nil       // pincel (aclarar / oscurecer / piel)
+    var maskOn: Float = 0             // 1 = aplica la máscara; 2 = enseña las zonas pintadas (solo en pantalla)
+    var skinReg: Float = 0            // 1 = la piel está marcada a mano: el tono de piel solo actúa ahí
 }
 
 /// Dónde cae la salida dentro de la foto: tamaño del recorte y matriz de giro/volteo (en píxeles de la textura de entrada).
@@ -206,6 +209,8 @@ final class ImageEngine {
             }
         }
         x.r0 = extras.dream != nil ? 1 : 0
+        x.r1 = extras.maskOn; x.r2 = extras.skinReg
+        enc.setTexture(extras.mask ?? d2, index: 15)
         enc.setTexture(src.texture, index: 0)
         enc.setTexture(blur, index: 1)
         enc.setTexture(lut ?? d3, index: 2)
@@ -219,6 +224,9 @@ final class ImageEngine {
         let ly = extras.layers ?? LayerRun()
         ly.u.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 3) }
         for i in 0..<4 { enc.setTexture(ly.tex[i] ?? d2, index: 11 + i) }
+        // curva de la base del HDR según el filtro (medida en VSCO)
+        let hb = HdrBase.knots(for: edit)
+        hb.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 4) }
         let tg = MTLSize(width: 16, height: 16, depth: 1)
         enc.dispatchThreads(MTLSize(width: max(place.cw, place.w), height: max(place.ch, place.h), depth: 1), threadsPerThreadgroup: tg)
         enc.endEncoding()
@@ -247,6 +255,9 @@ final class DevelopSession {
     private let dreamBaker = DreamBaker()
     private let thumbDreamBaker = DreamBaker()      // las miniaturas no pisan las capas de Dream de la vista previa
     var skinGain: Float = 1
+    var mask: BrushMask?                          // pincel de la foto (en el sistema de la foto original)
+    var maskView = false                          // pantalla: enseñar las zonas pintadas
+    var previewNoFrame = false                    // pantalla: sin marco (con el pincel abierto, como en la web)
     var fileName: String?                         // IMG_1234: número de fotograma en los marcos de película
 
     init?(image: CIImage) {
@@ -325,7 +336,12 @@ final class DevelopSession {
     private func extras(for edit: Edit, scale: Double, props: [String: Any] = [:], showAll: Bool = false, preview: Bool = false,
                         forThumb: Bool = false) -> RunExtras {
         var r = RunExtras()
-        r.frameOn = FrameCanvas.isOn(edit, enabled: !showAll)
+        r.frameOn = FrameCanvas.isOn(edit, enabled: !showAll && !(preview && previewNoFrame))
+        if let m = mask, m.any || (preview && maskView) {
+            r.mask = m.texture(device: engine.device)
+            r.maskOn = preview && maskView ? 2 : 1
+            r.skinReg = m.anyS ? 1 : 0
+        }
         r.frameEdge = preview
         if r.frameOn {
             r.frameText = FrameText.make(edit: edit, props: props, fileName: fileName, fileDate: nil, device: engine.device, queue: engine.queue)
@@ -344,10 +360,10 @@ final class DevelopSession {
         return r
     }
 
-    func placement(_ edit: Edit, scale sc: Float, showAll: Bool) -> Placement {
+    func placement(_ edit: Edit, scale sc: Float, showAll: Bool, noFrame: Bool = false) -> Placement {
         let r = edit.geo.resolved(Float(width), Float(height), showAll: showAll)
         let w = max(1, Int((r.w * sc).rounded())), h = max(1, Int((r.h * sc).rounded()))
-        let cv = FrameCanvas.size(edit: edit, outW: w, outH: h, enabled: !showAll)
+        let cv = FrameCanvas.size(edit: edit, outW: w, outH: h, enabled: !showAll && !noFrame)
         var pl = Placement(w: w, h: h, cw: cv.w, ch: cv.h, m: edit.geo.matrix, ox: r.ox * sc, oy: r.oy * sc)
         pl.refLong = cropLong(edit)
         return pl
@@ -387,7 +403,7 @@ final class DevelopSession {
         let ef = LookLibrary.effective(edit0)
         let edit = ef.edit
         let sc = Float(proxyIn.width) / Float(width)
-        let pl = placement(edit, scale: sc, showAll: showAll)
+        let pl = placement(edit, scale: sc, showAll: showAll, noFrame: previewNoFrame)
         guard let (o1, o2opt) = previewOuts(pl.cw, pl.ch, hdr: hdr) else { throw EngineError.msg("Sin memoria para la vista previa") }
         let zs = Double(max(proxyIn.width, proxyIn.height)) / Double(max(width, height))
         if hdr, let o2 = o2opt {
@@ -501,5 +517,29 @@ final class DevelopSession {
             if error is EngineError { throw error }
             throw EngineError.msg("Core Image no pudo escribir el HEIC con HDR (\(error.localizedDescription))")
         }
+    }
+}
+
+/// Base del HEIC HDR de VSCO frente a su JPG SDR, medida por filtro (hdrbase.json, actualizable sin reinstalar).
+/// VSCO no trata igual la base con cada filtro: con P5 la oscurece y la tiñe; con F2 apenas la toca; sin filtro, casi neutra.
+enum HdrBase {
+    private static let table: [String: [[Float]]] = {
+        guard let url = AppContent.url("hdrbase", "json"), let d = try? Data(contentsOf: url),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        var t: [String: [[Float]]] = [:]
+        for (k, v) in o {
+            guard let rows = v as? [[Double]], rows.count == 3, rows.allSatisfy({ $0.count == 21 }) else { continue }
+            t[k] = rows.map { $0.map(Float.init) }
+        }
+        return t
+    }()
+
+    static func knots(for e: Edit) -> [Float] {
+        var rows = table["sin filtro"] ?? [[Float]](repeating: [0, 21, 33, 45, 57, 69, 81, 93, 105, 117, 129, 141, 153, 165, 177, 189, 201, 213, 225, 237, 255], count: 3)
+        if let id = e.filterId, let f = FilterLibrary.shared.filters.first(where: { $0.id == id }) {
+            let name = f.name.trimmingCharacters(in: .whitespaces)
+            if let r = table[name] ?? table[name.components(separatedBy: " ").first ?? name] { rows = r }
+        }
+        return rows.flatMap { $0 }
     }
 }

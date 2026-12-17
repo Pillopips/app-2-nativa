@@ -45,6 +45,7 @@ struct Edit: Codable, Equatable {
     var geo = Geometry()
     var fGrain: Float = 1          // grano propio del look: 0 = quitado (p. ej. al elegir un tipo de grano), 1 = el suyo, hasta 1,5
     var layers: [Layer] = []       // capas (fotos, fugas, polvo), de abajo arriba
+    var maskVer = 0                // versión de los trazos del pincel en esta sesión (no se guarda: la máscara va en su archivo)
 
     subscript(i: Int) -> Float {
         get { v[i] }
