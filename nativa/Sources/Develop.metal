@@ -270,6 +270,91 @@ inline float tonalWeight(float l, float gs, float gm, float gh) {
 #include "DreamLeakSkin.h"
 #include "Frames.h"
 
+// ---- Capas: modos de mezcla (fórmulas W3C / Photoshop, en el espacio sRGB de pantalla), como en la web ----
+inline float lyLum(float3 c) { return dot(c, float3(0.3f, 0.59f, 0.11f)); }
+inline float3 lyClip(float3 c) {
+    float l = lyLum(c), n = min(c.r, min(c.g, c.b)), x = max(c.r, max(c.g, c.b));
+    if (n < 0.0f) c = l + (c - l) * l / max(l - n, 1e-5f);
+    if (x > 1.0f) c = l + (c - l) * (1.0f - l) / max(x - l, 1e-5f);
+    return c;
+}
+inline float3 lySetLum(float3 c, float l) { return lyClip(c + (l - lyLum(c))); }
+inline float3 lyBlend(int m, float3 B, float3 S) {
+    if (m == 1) return B * S;                                                            // Multiplicar
+    if (m == 2) return 1.0f - (1.0f - B) * (1.0f - S);                                   // Trama (Screen)
+    if (m == 3) return mix(2.0f * B * S, 1.0f - 2.0f * (1.0f - B) * (1.0f - S), step(0.5f, B));   // Superponer
+    if (m == 4) {                                                                        // Luz suave
+        float3 D = mix(((16.0f * B - 12.0f) * B + 4.0f) * B, sqrt(max(B, float3(0.0f))), step(0.25f, B));
+        return mix(B - (1.0f - 2.0f * S) * B * (1.0f - B), B + (2.0f * S - 1.0f) * (D - B), step(0.5f, S));
+    }
+    if (m == 5) return mix(2.0f * B * S, 1.0f - 2.0f * (1.0f - B) * (1.0f - S), step(0.5f, S));   // Luz intensa
+    if (m == 6) return min(B, S);                                                        // Oscurecer
+    if (m == 7) return max(B, S);                                                        // Aclarar
+    if (m == 8) return min(B / max(1.0f - S, float3(1e-3f)), float3(1.0f));              // Sobreexponer color
+    if (m == 9) return 1.0f - min((1.0f - B) / max(S, float3(1e-3f)), float3(1.0f));     // Subexponer color
+    if (m == 10) return fabs(B - S);                                                     // Diferencia
+    if (m == 11) return B + S - 2.0f * B * S;                                            // Exclusión
+    if (m == 12) return min(B + S, float3(1.0f));                                        // Sumar
+    if (m == 13) return lySetLum(S, lyLum(B));                                           // Color
+    if (m == 14) return lySetLum(B, lyLum(S));                                           // Luminosidad
+    return S;                                                                            // Normal
+}
+inline float4 lyTex(int i, texture2d<float> t0, texture2d<float> t1, texture2d<float> t2, texture2d<float> t3, sampler sm, float2 uv, float lod) {
+    if (i == 0) return t0.sample(sm, uv, level(lod));
+    if (i == 1) return t1.sample(sm, uv, level(lod));
+    if (i == 2) return t2.sample(sm, uv, level(lod));
+    return t3.sample(sm, uv, level(lod));
+}
+// Aplica las capas de una etapa (0 = bajo el filtro, 1 = sobre el filtro). Van ancladas al encuadre, como la fuga y el polvo.
+// LY[0].x = nº de capas; A = LY[1+i] (tipo, opacidad, modo, etapa), B = LY[5+i], C = LY[9+i], D = LY[13+i] (ver LayerRun).
+inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, float dustLod, constant float4 *LY,
+                          texture2d<float> t0, texture2d<float> t1, texture2d<float> t2, texture2d<float> t3) {
+    float2 fuv = float2(fuvDown.x, 1.0f - fuvDown.y);          // y hacia arriba, como en la web
+    int nl = int(LY[0].x + 0.5f);
+    for (int i = 0; i < 4; i++) {
+        if (i >= nl) break;
+        float4 A = LY[1 + i];
+        if (int(A.w + 0.5f) != stage) continue;
+        int kind = int(A.x + 0.5f), mode = int(A.z + 0.5f);
+        float op = A.y;
+        float4 Bp = LY[5 + i], Cp = LY[9 + i], Dp = LY[13 + i];
+        float3 Bc = clamp(c, float3(0.0f), float3(1.0f));
+        float3 S = float3(0.0f);
+        float a = 0.0f;
+        if (kind == 0) {                                  // Foto: llena el encuadre (escala 1 = «cubrir»), con giro, espejo y desplazamiento
+            float2 sz = Cp.zw;
+            float2 q = (fuv - 0.5f) * outSize - Bp.zw * outSize;
+            float cs = cos(Bp.y), sn = sin(Bp.y);
+            q = float2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y);
+            float s0 = max(outSize.x / sz.x, outSize.y / sz.y) * Bp.x;     // píxeles de esta salida por píxel de la capa
+            float2 lp = (q / s0) * Cp.xy + 0.5f * sz;                     // en la capa, y hacia arriba
+            float lod = clamp(log2(max(1.0f / s0, 1.0f)), 0.0f, 12.0f);
+            float2 tuv = clamp(lp / sz, 0.0f, 1.0f);
+            float4 T = lyTex(i, t0, t1, t2, t3, sLin, float2(tuv.x, 1.0f - tuv.y), lod);
+            float e = min(min(lp.x, sz.x - lp.x), min(lp.y, sz.y - lp.y));
+            float cov = clamp(e * s0 + 0.5f, 0.0f, 1.0f);
+            S = T.rgb;
+            if (Dp.x > 0.5f) S = float3(dot(S, float3(0.299f, 0.587f, 0.114f)));
+            a = cov * T.a;
+        } else if (kind == 1) {                           // Fuga de luz: los mismos tipos que en Efectos, con su propia semilla
+            float3 L = leakLightV(fuvDown, outSize, Cp.x, Bp.y, Bp.w, Bp.z, Bp.x);
+            S = clamp(toSrgb22(L), float3(0.0f), float3(1.0f));
+            a = clamp(max(S.r, max(S.g, S.b)) * 2.5f, 0.0f, 1.0f);
+        } else {                                          // Polvo y arañazos: las motas claras usan el modo; las oscuras siempre oscurecen
+            float4 D = lyTex(i, t0, t1, t2, t3, sDust, fuv * outSize / max(outSize.x, outSize.y), dustLod);
+            float amt = Bp.x;
+            float w1 = smoothstep(0.0f, 0.5f, amt), w2 = smoothstep(0.3f, 1.0f, amt);
+            float lt = clamp(D.r * w1 + D.g * w2, 0.0f, 1.0f);
+            float dk = clamp(D.b * w1 + D.a * w2, 0.0f, 1.0f);
+            c = mix(c, lyBlend(mode, Bc, float3(1.0f, 0.97f, 0.92f)), clamp(lt * (0.30f + 0.55f * amt) * op, 0.0f, 1.0f));
+            c *= 1.0f - dk * (0.30f + 0.45f * amt) * op;
+            continue;
+        }
+        c = mix(c, lyBlend(mode, Bc, clamp(S, float3(0.0f), float3(1.0f))), clamp(a * op, 0.0f, 1.0f));
+    }
+    return c;
+}
+
 kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     texture2d<float> grainT [[texture(6)]],
                     texture2d<float> dustT [[texture(7)]],
@@ -284,6 +369,11 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     constant float *P [[buffer(0)]],
                     constant Extra &X [[buffer(1)]],
                     constant float *CRV [[buffer(2)]],
+                    constant float4 *LY [[buffer(3)]],
+                    texture2d<float> ly0 [[texture(11)]],
+                    texture2d<float> ly1 [[texture(12)]],
+                    texture2d<float> ly2 [[texture(13)]],
+                    texture2d<float> ly3 [[texture(14)]],
                     uint2 gid [[thread_position_in_grid]])
 {
     float2 outSize = float2(X.outW, X.outH);                       // recorte de la foto
@@ -390,6 +480,10 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         c = mix(c, float3(dot(c, LUMA)), 0.10f * P[P_dream]);
         c = mix(d0, c, P[P_dreamOp]);
     }
+
+    // Capas «bajo el filtro» (fotos, fugas, polvo): se funden con la foto ANTES del filtro, la exposición y el tono, así el resto del
+    // revelado las trata como parte de la imagen (doble exposición real).
+    if (LY[0].x > 0.5f) { float3 cl0 = applyLayers(c, fuv, 0, outSize, X.dustLod, LY, ly0, ly1, ly2, ly3); org += cl0 - c; c = cl0; }
 
     // Filtro de VSCO: tabla de color 3D (25x25x25) medida en las exportaciones
     if (X.lutAmt > 0.0f) {
@@ -547,6 +641,9 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         c = mix(c, float3(1.0f, 0.97f, 0.92f), lt * (0.30f + 0.55f * P[P_dust]) * P[P_dustOp]);
         c *= 1.0f - dkk * (0.30f + 0.45f * P[P_dust]) * P[P_dustOp];
     }
+
+    // Capas «sobre el filtro»: encima del color ya revelado, pero antes del grano (el grano cubre también las capas)
+    if (LY[0].x > 0.5f) c = applyLayers(c, fuv, 1, outSize, X.dustLod, LY, ly0, ly1, ly2, ly3);
 
     // GRANO (modelo medido en exportaciones de VSCO): casi solo de brillo, de paso de banda, anclado a los píxeles de la foto completa
     if (P[P_grain] > 0.0f) {

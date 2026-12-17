@@ -77,6 +77,7 @@ struct RunExtras {
     var frameText: FrameTextInfo? = nil
     var frameOn = false
     var frameEdge = false
+    var layers: LayerRun? = nil
 }
 
 /// Dónde cae la salida dentro de la foto: tamaño del recorte y matriz de giro/volteo (en píxeles de la textura de entrada).
@@ -189,7 +190,7 @@ final class ImageEngine {
         var dust: MTLTexture? = nil
         if edit[P.dust] > 0 { dust = DustTexture.shared.texture(seed: edit[P.dustSeed], device: device, queue: queue) }
         enc.setTexture(dust ?? d2, index: 7)
-        if let dt = dust { x.dustLod = max(0, log2(Float(dt.width) / Float(max(place.w, place.h)))) }
+        x.dustLod = max(0, log2(Float(DustMap.size) / Float(max(place.w, place.h))))       // también para las capas de polvo
         enc.setTexture(extras.dzGrain?.texture ?? d2, index: 8)
         if let g = extras.dzGrain { x.dzGrainLod = g.lod; x.dzGrainGain = g.gain }
         x.skinGain = extras.skinGain
@@ -214,6 +215,10 @@ final class ImageEngine {
         edit.v.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 0) }
         enc.setBytes(&x, length: MemoryLayout<Extra>.stride, index: 1)
         curve.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 2) }
+        // capas: 68 números (ver LayerRun) y hasta 4 texturas
+        let ly = extras.layers ?? LayerRun()
+        ly.u.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 3) }
+        for i in 0..<4 { enc.setTexture(ly.tex[i] ?? d2, index: 11 + i) }
         let tg = MTLSize(width: 16, height: 16, depth: 1)
         enc.dispatchThreads(MTLSize(width: max(place.cw, place.w), height: max(place.ch, place.h), depth: 1), threadsPerThreadgroup: tg)
         enc.endEncoding()
@@ -326,6 +331,7 @@ final class DevelopSession {
             r.frameText = FrameText.make(edit: edit, props: props, fileName: fileName, fileDate: nil, device: engine.device, queue: engine.queue)
         }
         r.skinGain = skinGain
+        if !edit.layers.isEmpty && !showAll { r.layers = LayerRun.make(edit.layers, device: engine.device, queue: engine.queue) }
         r.dream = (forThumb ? thumbDreamBaker : dreamBaker).ensure(edit: edit, source: blurTex, fullW: width, fullH: height)
         if edit[P.dzGrain] > 0 {
             let gm = edit[P.dzGrainMode] < 0.5 ? 2 : Int(edit[P.dzGrainMode].rounded())

@@ -44,6 +44,7 @@ struct Edit: Codable, Equatable {
     var curves = CurveSet()
     var geo = Geometry()
     var fGrain: Float = 1          // grano propio del look: 0 = quitado (p. ej. al elegir un tipo de grano), 1 = el suyo, hasta 1,5
+    var layers: [Layer] = []       // capas (fotos, fugas, polvo), de abajo arriba
 
     subscript(i: Int) -> Float {
         get { v[i] }
@@ -59,7 +60,7 @@ struct Edit: Codable, Equatable {
 // MARK: - Lectura tolerante: una versión nueva de la app nunca pierde ediciones guardadas por otra anterior
 
 extension Edit {
-    private enum K: String, CodingKey { case values, v, filterId, strength, curves, geo, fGrain }
+    private enum K: String, CodingKey { case values, v, filterId, strength, curves, geo, fGrain, layers }
 
     /// Los ajustes se guardan por nombre ({"exposure": 0.3, …}), así que añadir o reordenar ajustes no rompe nada.
     init(from decoder: Decoder) throws {
@@ -76,6 +77,7 @@ extension Edit {
         curves = (try? c.decodeIfPresent(CurveSet.self, forKey: .curves)) ?? CurveSet()
         geo = (try? c.decodeIfPresent(Geometry.self, forKey: .geo)) ?? Geometry()
         fGrain = (try? c.decodeIfPresent(Float.self, forKey: .fGrain)) ?? 1
+        layers = ((try? c.decodeIfPresent([Lenient<Layer>].self, forKey: .layers)) ?? nil)?.compactMap { $0.value } ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -88,6 +90,7 @@ extension Edit {
         try c.encode(curves, forKey: .curves)
         try c.encode(geo, forKey: .geo)
         try c.encode(fGrain, forKey: .fGrain)
+        if !layers.isEmpty { try c.encode(layers, forKey: .layers) }
     }
 }
 

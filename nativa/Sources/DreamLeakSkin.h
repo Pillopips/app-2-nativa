@@ -55,18 +55,15 @@ inline float dl_sh1(float s, float k) { return dl_hash12(float2(s * 12.9898f + k
 // fuvDown = posición en el encuadre de salida (0..1, y hacia abajo); outSize = tamaño de la salida (solo importa la proporción).
 // NOTA: los pow(x, 2.0) del original con base que puede ser negativa se escriben como x * x (pow con base negativa no está
 // definido en Metal con fast-math; el editor web muestra el cuadrado).
-inline float3 leakLightP(float2 fuvDown, float2 outSize, constant float *P) {
-    float leak = P[P_leak];
-    float leakHue = P[P_leakHue];
-    float leakSeed = P[P_leakSeed];
+inline float3 leakLightV(float2 fuvDown, float2 outSize, float leak, float leakHue, float leakAngle, float leakSeed, float leakType) {
     float2 fuv = float2(fuvDown.x, 1.0f - fuvDown.y);       // mismo punto en las coordenadas del editor web (y hacia arriba)
     float mx = max(outSize.x, outSize.y);
     // Semilla: 0 = la composición de siempre; cualquier otro valor desplaza el ruido (y compone la fuga «Aleatoria» desde cero)
     float2 sv = leakSeed > 0.5f ? float2(dl_sh1(leakSeed, 91.0f), dl_sh1(leakSeed, 92.0f)) * 60.0f : float2(0.0f);
     float2 hx = 0.5f * outSize / mx;                         // semiextensión del encuadre (el lado largo mide 1)
     float2 Q = (fuv - 0.5f) * outSize / mx;
-    int ty = int(P[P_leakType] + 0.5f);
-    float a0 = P[P_leakAngle] * 0.017453292519943295f;      // radians()
+    int ty = int(leakType + 0.5f);
+    float a0 = leakAngle * 0.017453292519943295f;      // radians()
     float2 dir = float2(cos(a0), -sin(a0));
     float2 per = float2(-dir.y, dir.x);
     float3 acc = float3(0.0f);
@@ -168,6 +165,10 @@ inline float3 leakLightP(float2 fuvDown, float2 outSize, constant float *P) {
         acc += toLin22(leakColor(L, leakHue + 30.0f * sin(an))) * L * 0.8f;
     }
     return acc;
+}
+// La fuga del panel Efectos (parámetros de la foto)
+inline float3 leakLightP(float2 fuvDown, float2 outSize, constant float *P) {
+    return leakLightV(fuvDown, outSize, P[P_leak], P[P_leakHue], P[P_leakAngle], P[P_leakSeed], P[P_leakType]);
 }
 
 // ======================================================================================================

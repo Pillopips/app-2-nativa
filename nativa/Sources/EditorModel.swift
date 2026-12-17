@@ -315,6 +315,7 @@ final class EditorModel: ObservableObject {
     func applyOwnLook(_ l: OwnLook) {
         var e = l.edit
         e.geo = edit.geo
+        e.layers = edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
         edit = e
         commit()
     }
@@ -461,6 +462,7 @@ final class EditorModel: ObservableObject {
             guard let it = library.item(id), let data = library.originalData(it) else { continue }
             var e = l.edit
             e.geo = it.edit.geo
+            e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
             library.update(id, edit: e)
             let typeId = it.typeId, name = it.name, hdr = it.hdr ?? true
             let jpg: Data? = await Task.detached(priority: .userInitiated) { EditorModel.renderThumb(data, typeId, e, name, hdr) }.value

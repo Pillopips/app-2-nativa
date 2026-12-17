@@ -108,6 +108,7 @@ final class OwnLookStore: ObservableObject {
     func add(name: String, edit: Edit) {
         var e = edit
         e.geo = Geometry()
+        e.layers = e.layers.filter { $0.kind != .photo }      // el look lleva las fugas y el polvo, no las fotos de cada foto
         looks.insert(OwnLook(name: name, edit: e), at: 0)
         save()
     }

@@ -75,6 +75,9 @@ final class Library: ObservableObject {
         if let d = try? Data(contentsOf: indexURL) {
             if let l = try? JSONDecoder().decode([Lenient<LibraryItem>].self, from: d) {
                 items = l.compactMap { $0.value }.filter { $0.fileIsSafe }
+                // fotos de capas que ya no usa nadie (solo si el índice se ha leído bien)
+                let keep = Set(items.flatMap { $0.edit.layers.compactMap { $0.img } })
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { LayerImages.shared.prune(keep: keep) }
             } else {
                 // índice ilegible: se guarda aparte en vez de sobrescribirlo
                 let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
@@ -191,6 +194,14 @@ final class Library: ObservableObject {
                 let k = "t/\(it.id.uuidString).jpg"
                 order.append(k); sizes[k] = n; sources.append(t)
             }
+            // fotos de las capas
+            for L in it.edit.layers {
+                guard let img = L.img, LayerImages.isSafe(img), sizes["l/" + img] == nil else { continue }
+                let u = originals.appendingPathComponent(img)
+                if let n = (try? fm.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.intValue {
+                    order.append("l/" + img); sizes["l/" + img] = n; sources.append(u)
+                }
+            }
         }
         let header = try JSONEncoder().encode(BackupHeader(items: items, looks: looks, sizes: sizes, order: order))
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
@@ -236,6 +247,11 @@ final class Library: ObservableObject {
             newItems.append(it)
             wanted["o/" + it.file] = originals.appendingPathComponent(it.file)
             wanted["t/\(it.id.uuidString).jpg"] = thumbs.appendingPathComponent("\(it.id.uuidString).jpg")
+            for L in it.edit.layers {
+                guard let img = L.img, LayerImages.isSafe(img) else { continue }
+                let dst = originals.appendingPathComponent(img)
+                if !fm.fileExists(atPath: dst.path) { wanted["l/" + img] = dst }
+            }
         }
         var written = Set<String>()
         for k in header.order {
