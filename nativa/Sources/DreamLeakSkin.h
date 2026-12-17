@@ -17,7 +17,10 @@ inline float dl_hash12(float2 p) {
 }
 // Ruido blanco de varianza 1 por celda
 inline float dl_wn(float2 c, float seed) { return (dl_hash12(c + seed) - 0.5f) * 3.4641016f; }
-// Ruido gaussiano de banda limitada y estacionario (núcleo gaussiano separable 4x4, normalizado en cada punto)
+// Ruido gaussiano de banda limitada y estacionario (núcleo gaussiano separable 4x4, normalizado en cada punto).
+// El núcleo lleva una ventana que llega a 0 a distancia 2: así el punto que entra y el que sale al cambiar de celda pesan 0
+// y no aparecen líneas rectas (costuras) en los bordes de las celdas, que es lo que se veía en las fugas de luz.
+inline float dl_win(float d) { float t = max(0.0f, 1.0f - d * d * 0.25f); return t * t; }
 inline float dl_bandNoise(float2 p, float sigma, float seed) {
     float2 i = floor(p);
     float2 f = p - i;
@@ -28,8 +31,8 @@ inline float dl_bandNoise(float2 p, float sigma, float seed) {
     for (int k = 0; k < 4; k++) {
         float dx = f.x - float(k - 1);
         float dy = f.y - float(k - 1);
-        wx[k] = exp(-dx * dx * inv);
-        wy[k] = exp(-dy * dy * inv);
+        wx[k] = exp(-dx * dx * inv) * dl_win(dx);
+        wy[k] = exp(-dy * dy * inv) * dl_win(dy);
         nx += wx[k] * wx[k];
         ny += wy[k] * wy[k];
     }
@@ -159,7 +162,9 @@ inline float3 leakLightV(float2 fuvDown, float2 outSize, float leak, float leakH
     } else {                                                 // Contorno (5): halo rojizo en todos los bordes, más fuerte hacia un lado
         float e = min(hx.x - fabs(Q.x), hx.y - fabs(Q.y));
         float an = atan2(Q.y, Q.x);
-        float n1 = dl_bandNoise(float2(an * 2.4f, e * 4.0f) + 17.0f + sv, 0.8f, 51.0f);
+        // el ruido va por la dirección (cos, sin), no por el ángulo: el ángulo salta de +π a −π y dejaba una raya en el lado izquierdo
+        float2 ud = Q / max(length(Q), 1e-3f);
+        float n1 = dl_bandNoise(ud * 2.4f + float2(e * 4.0f, -e * 2.6f) + 17.0f + sv, 0.8f, 51.0f);
         float side = 0.55f + 0.45f * clamp(dot(normalize(Q + 1e-4f), dir), -1.0f, 1.0f);
         float L = exp(-max(e, 0.0f) / 0.07f) * (0.45f + 0.9f * smoothstep(-1.0f, 1.3f, n1)) * side * leak * 1.15f;
         acc += toLin22(leakColor(L, leakHue + 30.0f * sin(an))) * L * 0.8f;
