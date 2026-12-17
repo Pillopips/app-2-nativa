@@ -295,10 +295,38 @@ final class EditorModel: ObservableObject {
         commit()
     }
 
+    /// Guarda la edición de la foto abierta como fórmula (con su miniatura antes | después).
     func saveLook(_ name: String) {
+        commit()
         let n = name.trimmingCharacters(in: .whitespaces)
-        OwnLookStore.shared.add(name: n.isEmpty ? "Look \(OwnLookStore.shared.looks.count + 1)" : n, edit: edit)
-        info = "Look guardado"
+        let l = OwnLookStore.shared.add(name: n.isEmpty ? "Fórmula \(OwnLookStore.shared.looks.count + 1)" : n, edit: edit)
+        info = "Fórmula «\(l.name)» guardada"
+        guard let s = session else { return }
+        let e = edit, props = photoProps
+        let before: Edit = { var b = Edit(); b.geo = e.geo; return b }()
+        Task {
+            let jpg: Data? = await Task.detached(priority: .utility) { () -> Data? in
+                guard let a = s.thumbnail(before, props: props, side: 260), let b = s.thumbnail(e, props: props, side: 260) else { return nil }
+                return OwnLookStore.splitThumb(before: a, after: b)
+            }.value
+            if let jpg { OwnLookStore.shared.setThumb(l.id, jpg) }
+        }
+    }
+
+    /// Fórmula a partir de una foto de la galería (sin abrirla).
+    func saveLook(from id: UUID, name: String) async {
+        guard let it = library.item(id), let data = library.originalData(it) else { return }
+        let n = name.trimmingCharacters(in: .whitespaces)
+        let l = OwnLookStore.shared.add(name: n.isEmpty ? "Fórmula \(OwnLookStore.shared.looks.count + 1)" : n, edit: it.edit)
+        info = "Fórmula «\(l.name)» guardada"
+        let typeId = it.typeId, e = it.edit, pname = it.name, mk = library.maskData(id)
+        let before: Edit = { var b = Edit(); b.geo = e.geo; return b }()
+        let jpg: Data? = await Task.detached(priority: .utility) { () -> Data? in
+            guard let a = EditorModel.renderThumb(data, typeId, before, pname, false, side: 260),
+                  let b = EditorModel.renderThumb(data, typeId, e, pname, false, side: 260, mask: mk) else { return nil }
+            return OwnLookStore.splitThumb(before: a, after: b)
+        }.value
+        if let jpg { OwnLookStore.shared.setThumb(l.id, jpg) }
     }
 
     // MARK: historial
@@ -346,6 +374,9 @@ final class EditorModel: ObservableObject {
         edit = e
         commit()
     }
+
+    /// Paso del historial en el que estamos (el pincel no deja deshacer más allá de cuando se abrió).
+    var historyIndex: Int { hIdx }
 
     private func syncHistory() {
         canUndo = hIdx > 0
@@ -419,36 +450,86 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Comparte la foto abierta (revelada a tamaño completo con la máscara del pincel tal como está ahora).
+    func shareCurrent(hdr: Bool) async {
+        guard let s = session else { return }
+        commit()
+        busy = true
+        defer { busy = false }
+        info = "Preparando…"
+        let e = edit, props = photoProps, png = exportPNG, q = exportQuality
+        let out: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
+            defer { ImageEngine.shared.trim() }
+            if hdr { return try? s.exportHDR(e, props: props, quality: q) }
+            return try? s.exportSDR(e, props: props, png: png, quality: q)
+        }.value
+        guard let d = out else { info = "No se pudo preparar la foto\(hdr ? " en HDR" : "")"; return }
+        let ext = hdr ? "heic" : (png ? "png" : "jpg")
+        let base = ((photoName as NSString).deletingPathExtension.isEmpty ? "Editor2" : (photoName as NSString).deletingPathExtension) + "-editada"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(Self.safeName(base)).\(ext)")
+        try? d.write(to: url, options: .atomic)
+        info = ""
+        shareURLs = [url]
+    }
+
+    private static func safeName(_ s: String) -> String {
+        String(s.map { $0.isLetter || $0.isNumber || " ._-".contains($0) ? $0 : "-" })
+    }
+
     // MARK: acciones de la galería
+
+    /// Revela una foto de la galería a tamaño completo (SDR o HDR) sin abrirla.
+    private func renderFull(_ id: UUID, hdr: Bool) async -> (data: Data, item: LibraryItem)? {
+        guard let it = library.item(id), let data = library.originalData(it) else { return nil }
+        let typeId = it.typeId, e = it.edit, name = it.name, mk = library.maskData(id)
+        let png = exportPNG, q = exportQuality
+        let out: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
+            defer { ImageEngine.shared.trim() }
+            guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
+            o.session.fileName = name
+            o.session.mask = mk.flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
+            if hdr {
+                guard #available(iOS 18.0, *), o.isHDR else { return nil }
+                return try? o.session.exportHDR(e, props: o.props, quality: q)
+            }
+            return try? o.session.exportSDR(e, props: o.props, png: png, quality: q)
+        }.value
+        guard let d = out else { return nil }
+        return (d, it)
+    }
 
     /// Revela fotos de la galería a tamaño completo y abre la hoja de compartir.
     func share(_ ids: [UUID], hdr: Bool) async {
         busy = true
-        defer { busy = false }
+        defer { busy = false; batchMsg = "" }
         var urls: [URL] = []
         var failed = 0
-        let png = exportPNG, q = exportQuality
-        for id in ids {
-            guard let it = library.item(id), let data = library.originalData(it) else { failed += 1; continue }
-            let typeId = it.typeId, e = it.edit, name = it.name, mk = library.maskData(id)
-            info = "Preparando \(urls.count + 1) de \(ids.count)…"
-            let out: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
-                defer { ImageEngine.shared.trim() }
-                guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
-                o.session.fileName = name
-                o.session.mask = mk.flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
-                if hdr { return try? o.session.exportHDR(e, props: o.props, quality: q) }
-                return try? o.session.exportSDR(e, props: o.props, png: png, quality: q)
-            }.value
-            guard let d = out else { failed += 1; continue }
+        let png = exportPNG
+        for (n, id) in ids.enumerated() {
+            batchMsg = "Preparando… \(n + 1) de \(ids.count)"
+            guard let r = await renderFull(id, hdr: hdr) else { failed += 1; continue }
             let ext = hdr ? "heic" : (png ? "png" : "jpg")
-            let base = (it.name.map { ($0 as NSString).deletingPathExtension } ?? "Editor2-\(id.uuidString.prefix(8))") + "-editada"
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(base).\(ext)")
-            try? d.write(to: url, options: .atomic)
+            let base = (r.item.name.map { ($0 as NSString).deletingPathExtension } ?? "Editor2-\(id.uuidString.prefix(8))") + "-editada"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(Self.safeName(base)).\(ext)")
+            try? r.data.write(to: url, options: .atomic)
             urls.append(url)
         }
         info = failed > 0 ? "\(failed) foto(s) no se pudieron preparar\(hdr ? " en HDR" : "")" : ""
         shareURLs = urls
+    }
+
+    /// Guarda fotos de la galería en Fotos (álbum «Editor de fotos»). Devuelve cuántas se guardaron.
+    func saveToPhotos(_ ids: [UUID], hdr: Bool) async -> Int {
+        busy = true
+        defer { busy = false; batchMsg = "" }
+        var ok = 0
+        let png = exportPNG
+        for (n, id) in ids.enumerated() {
+            batchMsg = "Guardando… \(n + 1) de \(ids.count)"
+            guard let r = await renderFull(id, hdr: hdr) else { continue }
+            if await Library.saveToPhotos(r.data, type: hdr ? .heic : (png ? .png : .jpeg)) { ok += 1 }
+        }
+        return ok
     }
 
     func copyEdit(_ id: UUID) {

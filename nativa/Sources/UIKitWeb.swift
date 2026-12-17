@@ -301,13 +301,15 @@ struct ToolKnob: View {
     }
 }
 
-/// Deslizador grande del modo herramienta: pista de 2 pt, tirador blanco de 28 pt y el valor encima del tirador.
+/// Deslizador del modo herramienta (como VSCO): pista gris fina con una marca en el valor por defecto, tirador blanco
+/// y el valor encima del tirador. `gradient` pinta la pista con colores (HSL).
 struct WebSlider: View {
     @Binding var value: Float
     let range: ClosedRange<Float>
-    var origin: Float? = nil          // desde dónde se rellena (el valor por defecto)
+    var origin: Float? = nil          // valor por defecto (marca en la pista; el tirador se engancha ahí)
     var hue = false                   // pista con el arcoíris de tonos
-    var tint: Color? = nil            // color de la banda (HSL)
+    var tint: Color? = nil            // color de la pista
+    var gradient: [Color]? = nil      // pista degradada (HSL)
     var label: String? = nil
     var valueText: String = ""
     var onEnd: () -> Void = {}
@@ -316,7 +318,7 @@ struct WebSlider: View {
 
     var body: some View {
         GeometryReader { g in
-            let th: CGFloat = 28
+            let th: CGFloat = 24
             let w = max(1, g.size.width - th)
             let span = range.upperBound - range.lowerBound
             let p = CGFloat(span > 0 ? (min(max(value, range.lowerBound), range.upperBound) - range.lowerBound) / span : 0)
@@ -326,33 +328,34 @@ struct WebSlider: View {
                 if let l = label {
                     Text(l).font(.system(size: 12.5)).foregroundStyle(Color.mut).lineLimit(1)
                         .frame(width: g.size.width, alignment: .leading)
-                        .position(x: g.size.width / 2, y: 9)
+                        .position(x: g.size.width / 2, y: 10)
                 }
                 Text(valueText)
-                    .font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                    .font(.system(size: 13.5, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(.white)
                     .fixedSize()
-                    .position(x: label == nil ? min(max(tx, 24), g.size.width - 24) : min(max(tx, 140), g.size.width - 24), y: 9)
+                    .position(x: label == nil ? min(max(tx, 24), g.size.width - 24) : min(max(tx, 130), g.size.width - 24), y: 10)
                 Group {
                     if hue {
                         Capsule().fill(LinearGradient(colors: (0...12).map { Color(hue: Double($0) / 12, saturation: 0.75, brightness: 0.95) },
                                                       startPoint: .leading, endPoint: .trailing))
-                            .frame(width: w, height: 5)
+                            .frame(width: w, height: 4)
+                    } else if let gr = gradient {
+                        Capsule().fill(LinearGradient(colors: gr, startPoint: .leading, endPoint: .trailing))
+                            .frame(width: w, height: 4)
                     } else {
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(tint.map { $0.opacity(0.3) } ?? Color.track).frame(width: w, height: 2)
-                            Capsule().fill(tint ?? Color.fillTrack)
-                                .frame(width: abs(p - o) * w, height: 2)
-                                .offset(x: min(p, o) * w)
-                        }
-                        .frame(width: w, alignment: .leading)
+                        Capsule().fill(tint ?? Color.track).frame(width: w, height: 2)
                     }
                 }
-                .position(x: th / 2 + w / 2, y: 44)
+                .position(x: th / 2 + w / 2, y: 42)
+                if origin != nil && !hue {
+                    Capsule().fill(Color.white.opacity(0.45)).frame(width: 2, height: 9)
+                        .position(x: th / 2 + w * o, y: 42)
+                }
                 Circle().fill(Color.white)
-                    .shadow(color: .black.opacity(0.55), radius: 5, y: 2)
+                    .shadow(color: .black.opacity(0.5), radius: 4, y: 1.5)
                     .frame(width: th, height: th)
-                    .position(x: tx, y: 44)
+                    .position(x: tx, y: 42)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
@@ -378,7 +381,7 @@ struct WebSlider: View {
                     onEnd()
                 })
         }
-        .frame(height: 62)
+        .frame(height: 58)
     }
 }
 

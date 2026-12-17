@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Look de la biblioteca (Looks, Tendencia, Película): una capa de ajustes que se suma a los tuyos con la intensidad del filtro.
 struct LookDef: Codable, Identifiable {
@@ -99,24 +100,78 @@ enum LookLibrary {
 final class OwnLookStore: ObservableObject {
     static let shared = OwnLookStore()
     @Published private(set) var looks: [OwnLook] = []
+    @Published private(set) var thumbTick = 0
     private let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("looks.json")
+    /// Miniaturas de las fórmulas (antes | después), en Documents/formulas/<id>.jpg.
+    private let thumbsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("formulas", isDirectory: true)
+    private var thumbCache: [UUID: UIImage] = [:]
 
     init() {
         if let d = try? Data(contentsOf: url), let l = try? JSONDecoder().decode([OwnLook].self, from: d) { looks = l }
+        try? FileManager.default.createDirectory(at: thumbsDir, withIntermediateDirectories: true)
     }
 
-    func add(name: String, edit: Edit) {
+    @discardableResult
+    func add(name: String, edit: Edit) -> OwnLook {
         var e = edit
         e.geo = Geometry()
         e.layers = e.layers.filter { $0.kind != .photo }      // el look lleva las fugas y el polvo, no las fotos de cada foto
         e.maskVer = 0
-        looks.insert(OwnLook(name: name, edit: e), at: 0)
+        let l = OwnLook(name: name, edit: e)
+        looks.insert(l, at: 0)
         save()
+        return l
     }
 
     func remove(_ id: UUID) {
         looks.removeAll { $0.id == id }
+        thumbCache[id] = nil
+        try? FileManager.default.removeItem(at: thumbURL(id))
         save()
+    }
+
+    func move(_ from: IndexSet, _ to: Int) {
+        looks.move(fromOffsets: from, toOffset: to)
+        save()
+    }
+
+    private func thumbURL(_ id: UUID) -> URL { thumbsDir.appendingPathComponent("\(id.uuidString).jpg") }
+
+    func thumb(_ id: UUID) -> UIImage? {
+        if let t = thumbCache[id] { return t }
+        guard let d = try? Data(contentsOf: thumbURL(id)), let im = UIImage(data: d) else { return nil }
+        thumbCache[id] = im
+        return im
+    }
+
+    func setThumb(_ id: UUID, _ jpeg: Data) {
+        try? jpeg.write(to: thumbURL(id), options: .atomic)
+        thumbCache[id] = UIImage(data: jpeg)
+        thumbTick += 1
+    }
+
+    /// Junta «antes» y «después» en un cuadrado partido por la mitad (como las fórmulas de VSCO).
+    nonisolated static func splitThumb(before: Data, after: Data, side: CGFloat = 220) -> Data? {
+        guard let a = UIImage(data: before), let b = UIImage(data: after) else { return nil }
+        let r = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
+        let img = r.image { ctx in
+            func fill(_ im: UIImage) {
+                let s = max(side / im.size.width, side / im.size.height)
+                let w = im.size.width * s, h = im.size.height * s
+                im.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
+            }
+            ctx.cgContext.saveGState()
+            ctx.cgContext.clip(to: CGRect(x: 0, y: 0, width: side / 2, height: side))
+            fill(a)
+            ctx.cgContext.restoreGState()
+            ctx.cgContext.saveGState()
+            ctx.cgContext.clip(to: CGRect(x: side / 2, y: 0, width: side / 2, height: side))
+            fill(b)
+            ctx.cgContext.restoreGState()
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: side / 2 - 0.75, y: 0, width: 1.5, height: side))
+        }
+        return img.jpegData(compressionQuality: 0.85)
     }
 
     func replaceAll(_ l: [OwnLook]) { looks = l; save() }

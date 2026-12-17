@@ -20,9 +20,10 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-/// Galería de la app (como el «Estudio» de VSCO y como la galería de la web):
-/// tocar una foto la selecciona (otro toque la quita; al quitar la última se sale solo) → barra con Editar imagen / Compartir / Look / Eliminar.
-/// Mantener pulsada una foto la muestra a pantalla completa mientras se mantiene. Las fotos editadas llevan un botón que abre el editor directamente.
+/// Galería de la app (como el «Estudio» de VSCO): ☰ · Estudio · + arriba y las fotos en dos columnas.
+/// Tocar una foto la selecciona (otro toque la quita; al quitar la última se sale solo) → abajo ✕ · Compartir · Guardar · ⋯
+/// y, flotando, «Fórmulas» (y «Editar» con una sola foto). Mantener pulsada una foto la muestra a pantalla completa.
+/// Las fotos editadas llevan un botón que abre el editor directamente.
 struct GalleryView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var library = Library.shared
@@ -31,9 +32,10 @@ struct GalleryView: View {
     @State private var selecting = false
     @State private var autoSel = false           // se entró tocando una foto: al quitar la última se sale solo
     @State private var selected: [UUID] = []
-    @State private var armDelete = false
-    @State private var armTask: Task<Void, Never>?
-    @State private var showLooks = false
+    @State private var askDelete = false
+    @State private var showFormulas = false
+    @State private var askFormula = false
+    @State private var formulaName = ""
     @State private var backupURL: URL?
     @State private var showExporter = false
     @State private var showImporter = false
@@ -46,16 +48,15 @@ struct GalleryView: View {
     private var sorted: [LibraryItem] { library.items.sorted { $0.added > $1.added } }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            VStack(alignment: .leading, spacing: 0) {
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
                 header
                 if library.items.isEmpty {
-                    title
                     Spacer()
                     VStack(spacing: 12) {
                         Icon("i-grid", size: 44, lw: 1.1).foregroundStyle(Color.mut)
                         Text("Aquí aparecerán tus fotos").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.txt)
-                        Text("Toca el botón + para añadir una. Se guardará con sus ajustes para que puedas volver a retocarla cuando quieras.")
+                        Text("Toca + arriba a la derecha para añadir una. Se guardará con sus ajustes para que puedas volver a retocarla cuando quieras.")
                             .font(.system(size: 13.5)).foregroundStyle(Color.mut)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 40)
@@ -64,17 +65,20 @@ struct GalleryView: View {
                     Spacer(); Spacer()
                 } else {
                     ScrollView {
-                        title
-                        // rejilla como la de VSCO: cada foto entera, en columnas que se van llenando por la más corta
-                        let cols3 = columns()
-                        HStack(alignment: .top, spacing: 6) {
-                            ForEach(0..<cols3.count, id: \.self) { c in
-                                LazyVStack(spacing: 6) { ForEach(cols3[c]) { it in cell(it) } }
+                        let n = library.items.count
+                        Text("\(n) foto\(n == 1 ? "" : "s") · \(ByteCountFormatter.string(fromByteCount: library.totalBytes, countStyle: .file)) en este dispositivo")
+                            .font(.system(size: 11.5)).foregroundStyle(Color.dim)
+                            .frame(maxWidth: .infinity).padding(.bottom, 8)
+                        // rejilla como la de VSCO: cada foto entera, en dos columnas que se van llenando por la más corta
+                        let cols = columns()
+                        HStack(alignment: .top, spacing: 3) {
+                            ForEach(0..<cols.count, id: \.self) { c in
+                                LazyVStack(spacing: 3) { ForEach(cols[c]) { it in cell(it) } }
                             }
                         }
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, 3)
                         .id(library.thumbTick)
-                        .padding(.bottom, selecting ? 110 : 100)
+                        .padding(.bottom, selecting ? 150 : 40)
                     }
                     .scrollDisabled(pvId != nil)
                 }
@@ -83,18 +87,7 @@ struct GalleryView: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 3)
                 }
             }
-            if selecting {
-                actionBar
-            } else {
-                PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
-                    Icon("i-plus", size: 30, lw: 1.5)
-                        .foregroundStyle(Color.white)
-                        .frame(width: 64, height: 64)
-                        .background(Color(hex: "#2c2c31"), in: Circle())
-                        .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
-                }
-                .padding(.trailing, 20).padding(.bottom, 24)
-            }
+            if selecting { selectionUI }
             if let id = pvId { previewOverlay(id) }
         }
         .background(Color.bg.ignoresSafeArea())
@@ -111,9 +104,25 @@ struct GalleryView: View {
             selected.removeAll { id in library.item(id) == nil }
             if selecting && autoSel && selected.isEmpty { exitSelection() }
         }
-        .sheet(isPresented: $showLooks) { lookSheet }
+        .sheet(isPresented: $showFormulas) { formulaSheet }
         .sheet(isPresented: Binding(get: { !model.shareURLs.isEmpty }, set: { if !$0 { model.shareURLs = [] } })) {
             ShareSheet(items: model.shareURLs)
+        }
+        .confirmationDialog(selected.count == 1 ? "¿Eliminar esta foto?" : "¿Eliminar \(selected.count) fotos?",
+                            isPresented: $askDelete, titleVisibility: .visible) {
+            Button("Eliminar", role: .destructive) { deleteSelected() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se borran de la app (con sus ajustes). Las fotos originales de tu fototeca no se tocan.")
+        }
+        .alert("Nueva fórmula", isPresented: $askFormula) {
+            TextField("Nombre", text: $formulaName)
+            Button("Guardar") {
+                if let id = selected.first { let n = formulaName; Task { await model.saveLook(from: id, name: n) } }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Guarda los ajustes de esta foto para aplicarlos a otras.")
         }
         .fileMover(isPresented: $showExporter, file: backupURL) { res in
             if case .success = res { model.info = "Copia guardada" }
@@ -138,65 +147,58 @@ struct GalleryView: View {
         .task { await model.ensureThumbnails() }
     }
 
-    // MARK: cabecera
+    // MARK: cabecera (☰ · Estudio · +)
 
     private var header: some View {
-        HStack(spacing: 4) {
+        ZStack {
             if selecting {
-                Button { exitSelection() } label: { Icon("i-x", size: 24, lw: 1.6).frame(width: 44, height: 44) }
-                    .disabled(model.busy)
                 Text(selected.isEmpty ? "Elige fotos" : "\(selected.count) seleccionada\(selected.count == 1 ? "" : "s")")
                     .font(.system(size: 16, weight: .semibold))
-                Spacer()
-                Button {
-                    let all = !selected.isEmpty && selected.count == library.items.count
-                    selected = all ? [] : sorted.map(\.id)
-                    disarm()
-                    if autoSel && selected.isEmpty { exitSelection() }
-                } label: {
-                    Text(!selected.isEmpty && selected.count == library.items.count ? "Ninguna" : "Todas")
-                        .font(.system(size: 14)).foregroundStyle(Color.soft)
-                        .padding(.horizontal, 14).frame(height: 36)
-                }
-                .disabled(model.busy)
             } else {
-                Menu {
-                    Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
-                    Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
-                    Button { checkUpdates() } label: { Label("Buscar actualizaciones", systemImage: "arrow.down.circle") }
-                    Text("Editor 2 · v\(AppInfo.version) · contenido \(AppContent.currentVersion)")
-                } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 44, height: 44) }
-                Spacer()
+                Text("Estudio").font(.system(size: 17, weight: .bold))
+            }
+            HStack(spacing: 0) {
+                if selecting {
+                    Spacer()
+                    Button {
+                        let all = !selected.isEmpty && selected.count == library.items.count
+                        selected = all ? [] : sorted.map(\.id)
+                        if autoSel && selected.isEmpty { exitSelection() }
+                    } label: {
+                        Text(!selected.isEmpty && selected.count == library.items.count ? "Ninguna" : "Todas")
+                            .font(.system(size: 14)).foregroundStyle(Color.soft)
+                            .padding(.horizontal, 14).frame(height: 44)
+                    }
+                    .disabled(model.busy)
+                } else {
+                    Menu {
+                        Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
+                        Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
+                        Button { checkUpdates() } label: { Label("Buscar actualizaciones", systemImage: "arrow.down.circle") }
+                        Text("Editor 2 · v\(AppInfo.version) · contenido \(AppContent.currentVersion)")
+                    } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 48, height: 48) }
+                    Spacer()
+                    PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
+                        Icon("i-plus", size: 27, lw: 1.6).frame(width: 48, height: 48)
+                    }
+                }
             }
         }
         .foregroundStyle(Color.txt)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .frame(height: 52)
-    }
-
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Estudio").font(.system(size: 34, weight: .bold)).foregroundStyle(Color.txt)
-            if !library.items.isEmpty {
-                let n = library.items.count
-                Text("\(n) foto\(n == 1 ? "" : "s") · \(ByteCountFormatter.string(fromByteCount: library.totalBytes, countStyle: .file)) en este dispositivo")
-                    .font(.system(size: 12.5)).foregroundStyle(Color.mut)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.bottom, 16)
     }
 
     // MARK: rejilla
 
-    /// Reparte las fotos en 3 columnas según su proporción (siempre a la más corta), de la más nueva a la más antigua.
+    /// Reparte las fotos en 2 columnas según su proporción (siempre a la más corta), de la más nueva a la más antigua.
     private func columns() -> [[LibraryItem]] {
-        var cols: [[LibraryItem]] = [[], [], []]
-        var h: [CGFloat] = [0, 0, 0]
+        var cols: [[LibraryItem]] = [[], []]
+        var h: [CGFloat] = [0, 0]
         for it in sorted {
-            let k = h.firstIndex(of: h.min() ?? 0) ?? 0
+            let k = h[0] <= h[1] ? 0 : 1
             cols[k].append(it)
-            h[k] += aspect(it) + 0.03
+            h[k] += aspect(it) + 0.02
         }
         return cols
     }
@@ -217,51 +219,34 @@ struct GalleryView: View {
         let img = library.thumbnail(it.id)
         return ZStack {
             if let img {
-                Image(uiImage: img).resizable().scaledToFit().opacity(on ? 0.72 : 1)
+                Image(uiImage: img).resizable().scaledToFit()
             } else {
                 Color.raise.aspectRatio(1, contentMode: .fit)
                     .overlay(Icon("i-open", size: 36, lw: 1.2).foregroundStyle(Color.dim))
             }
         }
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .topLeading) {
-            if selecting {
-                ZStack {
-                    Circle().fill(on ? Color.white : Color.black.opacity(0.4))
-                    Circle().stroke(Color.white, lineWidth: 2)
-                    if on { Icon("i-check", size: 14, lw: 2.6).foregroundStyle(Color.chipOnTxt) }
-                }
-                .frame(width: 24, height: 24)
-                .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
-                .padding(6)
-                .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: .bottomTrailing) {
             if it.edit != Edit() && !selecting {
                 // el icono de ajustes (foto editada) lleva directo al editor
                 Button { Task { await model.open(it.id) } } label: {
-                    Icon("i-adjust", size: 20, lw: 1.7).foregroundStyle(Color.white)
-                        .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
-                        .frame(width: 28, height: 28)
-                        .background(Color.black.opacity(0.34), in: Circle())
+                    Icon("i-adjust", size: 18, lw: 1.8).foregroundStyle(Color.white)
+                        .shadow(color: .black.opacity(0.7), radius: 2, y: 1)
                         .frame(width: 40, height: 40)
                         .contentShape(Rectangle())
                 }
-                .padding(2)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .bottomLeading) {
             if isRaw(it) {
                 Text("R").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.white)
                     .frame(width: 20, height: 20)
-                    .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                    .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 5))
                     .padding(6)
                     .allowsHitTesting(false)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .overlay { if on { RoundedRectangle(cornerRadius: 5).stroke(Color.white, lineWidth: 3).padding(-1.5) } }
+        .overlay { if on { Rectangle().strokeBorder(Color.white, lineWidth: 4) } }
         .contentShape(Rectangle())
         .onTapGesture { tap(it.id) }
         .simultaneousGesture(
@@ -280,18 +265,11 @@ struct GalleryView: View {
         if model.busy { return }
         if !selecting { selecting = true; autoSel = true; model.info = "" }
         if let i = selected.firstIndex(of: id) { selected.remove(at: i) } else { selected.append(id) }
-        disarm()
         if autoSel && selected.isEmpty { exitSelection() }
     }
 
     private func exitSelection() {
         selecting = false; autoSel = false; selected = []
-        disarm()
-    }
-
-    private func disarm() {
-        armTask?.cancel(); armTask = nil
-        armDelete = false
     }
 
     // MARK: vista previa (mantener pulsado)
@@ -326,92 +304,126 @@ struct GalleryView: View {
         .zIndex(10)
     }
 
-    // MARK: barra de la selección
+    // MARK: barra de la selección (✕ · Compartir · Guardar · ⋯) y botones flotantes (Editar · Fórmulas)
 
-    private var actionBar: some View {
-        VStack(spacing: 10) {
+    private var selectionUI: some View {
+        VStack(spacing: 12) {
             let msg = model.batchMsg.isEmpty ? model.info : model.batchMsg
             if !msg.isEmpty {
                 Text(msg).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Color.soft).lineLimit(1)
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(Color(hex: "#28282c").opacity(0.96), in: Capsule())
             }
-            HStack(spacing: 0) {
-                barButton("Editar imagen", "i-adjust") {
-                    if let f = selected.first { exitSelection(); Task { await model.open(f) } }
+            HStack(spacing: 10) {
+                Spacer()
+                if selected.count == 1 {
+                    floatButton("Editar", "i-adjust", light: false) {
+                        if let f = selected.first { exitSelection(); Task { await model.open(f) } }
+                    }
                 }
-                .disabled(selected.count != 1)
-                Menu {
-                    Button("Compartir SDR (JPEG)") { let s = selected; Task { await model.share(s, hdr: false); exitSelection() } }
-                    Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } }
-                } label: { barLabel("Compartir", "i-export") }
-                .disabled(selected.isEmpty)
-                barButton("Look", "i-filters") { showLooks = true }
+                floatButton("Fórmulas", "i-bookmark", light: true) { showFormulas = true }
                     .disabled(selected.isEmpty)
-                Button { deleteTapped() } label: {
-                    barLabel(armDelete ? (selected.count == 1 ? "¿Eliminar?" : "¿Eliminar \(selected.count)?") : "Eliminar", "i-trash")
-                        .foregroundStyle(armDelete ? Color(hex: "#ff7b72") : Color.txt)
-                        .background(armDelete ? Color(hex: "#ff5f56").opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
-                }
+            }
+            .padding(.horizontal, 16)
+            .disabled(model.busy).opacity(model.busy ? 0.4 : 1)
+            HStack(spacing: 0) {
+                Button { exitSelection() } label: { barIcon("i-x") }
+                Menu {
+                    Button("Compartir SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { let s = selected; Task { await model.share(s, hdr: false); exitSelection() } }
+                    Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } }
+                } label: { barIcon("i-export") }
+                .disabled(selected.isEmpty)
+                Menu {
+                    Button("Guardar en Fotos SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { saveSelected(hdr: false) }
+                    Button("Guardar en Fotos HDR (HEIC)") { saveSelected(hdr: true) }
+                } label: { barIcon("i-down") }
+                .disabled(selected.isEmpty)
+                Menu {
+                    if selected.count == 1 {
+                        Button { if let f = selected.first { exitSelection(); Task { await model.open(f) } } } label: { Label("Editar", systemImage: "slider.horizontal.3") }
+                        Button { formulaName = ""; askFormula = true } label: { Label("Crear fórmula con esta foto", systemImage: "bookmark") }
+                    }
+                    Button(role: .destructive) { askDelete = true } label: {
+                        Label(selected.count == 1 ? "Eliminar" : "Eliminar \(selected.count)", systemImage: "trash")
+                    }
+                } label: { barIcon("i-more") }
                 .disabled(selected.isEmpty)
             }
             .disabled(model.busy)
             .opacity(model.busy ? 0.4 : 1)
-            .padding(8)
-            .padding(.bottom, 0)
-            .background(Color(hex: "#141416"), in: TopRounded(radius: 22))
-            .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.horizontal, 22) }
+            .padding(.horizontal, 8).padding(.top, 4)
+            .background(Color(hex: "#141416"), in: TopRounded(radius: 18))
+            .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.horizontal, 18) }
         }
         .frame(maxWidth: .infinity)
         .background(alignment: .bottom) { Color(hex: "#141416").frame(height: 30).ignoresSafeArea(edges: .bottom) }
     }
 
-    private func deleteTapped() {
-        guard !selected.isEmpty else { return }
-        if !armDelete {
-            armDelete = true
-            armTask = Task { try? await Task.sleep(nanoseconds: 3_200_000_000); if !Task.isCancelled { armDelete = false } }
-            return
+    private func barIcon(_ icon: String) -> some View {
+        Icon(icon, size: 26, lw: 1.5)
+            .foregroundStyle(Color.txt)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .contentShape(Rectangle())
+    }
+
+    private func floatButton(_ t: String, _ icon: String, light: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Icon(icon, size: 18, lw: 1.8)
+                Text(t).font(.system(size: 14.5, weight: .semibold))
+            }
+            .padding(.horizontal, 18).frame(height: 44)
+            .background(light ? Color.chipOn : Color(hex: "#2c2c31"), in: Capsule())
+            .foregroundStyle(light ? Color.chipOnTxt : Color.white)
+            .shadow(color: .black.opacity(0.5), radius: 10, y: 5)
         }
+    }
+
+    private func deleteSelected() {
+        guard !selected.isEmpty else { return }
         let n = selected.count
         model.delete(Set(selected))
         exitSelection()
         model.info = n == 1 ? "Foto eliminada" : "\(n) fotos eliminadas"
     }
 
-    private func barLabel(_ t: String, _ icon: String) -> some View {
-        VStack(spacing: 6) {
-            Icon(icon, size: 26, lw: 1.5)
-            Text(t).font(.system(size: 12, weight: .medium)).lineLimit(1)
+    private func saveSelected(hdr: Bool) {
+        let ids = selected
+        Task {
+            let ok = await model.saveToPhotos(ids, hdr: hdr)
+            exitSelection()
+            model.info = ok == ids.count ? "Guardada\(ok == 1 ? "" : "s") en «\(Library.albumName)» (\(ok))"
+                                         : "\(ok) de \(ids.count) guardadas\(hdr ? " (solo las fotos HDR se pueden guardar en HDR)" : "")"
         }
-        .foregroundStyle(Color.txt)
-        .frame(maxWidth: .infinity)
-        .frame(height: 64)
-        .contentShape(Rectangle())
     }
 
-    private func barButton(_ t: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { barLabel(t, icon) }
-    }
+    // MARK: Fórmulas para las fotos elegidas
 
-    // MARK: aplicar look a las fotos elegidas
-
-    private var lookSheet: some View {
+    private var formulaSheet: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Aplicar look").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.txt)
+            Text("Fórmulas").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.txt)
             Text(looks.looks.isEmpty
-                 ? "Todavía no tienes looks guardados. En el editor: Filtros → «Guardar look» y aparecerán aquí."
-                 : "Se pondrá como filtro en \(selected.count) foto\(selected.count == 1 ? "" : "s"). Los ajustes que ya tengan se mantienen.")
+                 ? "Todavía no tienes fórmulas. Crea una con «+» (con una foto elegida) o desde el editor, en Fórmulas."
+                 : "Se aplicará a \(selected.count) foto\(selected.count == 1 ? "" : "s"). Los ajustes que ya tengan se mantienen.")
                 .font(.system(size: 13)).foregroundStyle(Color.mut)
                 .padding(.bottom, 8)
             ScrollView {
-                VStack(spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], alignment: .leading, spacing: 14) {
+                    Button {
+                        showFormulas = false
+                        formulaName = ""
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { askFormula = true }
+                    } label: { NewFormulaTile(side: 96, title: "Desde esta foto") }
+                    .buttonStyle(.plain)
+                    .disabled(selected.count != 1).opacity(selected.count == 1 ? 1 : 0.35)
                     ForEach(looks.looks) { l in
-                        lookRow(l.name, "i-bookmark") { runLook(l) }
+                        Button { runFormula(l) } label: { FormulaTile(look: l, side: 96) }
+                            .buttonStyle(.plain)
                     }
                 }
             }
-            Button("Cancelar") { showLooks = false }
+            Button("Cancelar") { showFormulas = false }
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.mut)
                 .frame(maxWidth: .infinity).frame(height: 40)
         }
@@ -421,26 +433,14 @@ struct GalleryView: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func lookRow(_ name: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Icon(icon, size: 20, lw: 1.6).foregroundStyle(Color.soft)
-                Text(name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.txt).lineLimit(1)
-                Spacer()
-            }
-            .padding(.horizontal, 16).frame(height: 52)
-            .background(Color.raise, in: RoundedRectangle(cornerRadius: 14))
-        }
-    }
-
-    private func runLook(_ l: OwnLook) {
+    private func runFormula(_ l: OwnLook) {
         let ids = selected
-        showLooks = false
+        showFormulas = false
         Task {
             let ok = await model.applyLook(l, to: ids)
             exitSelection()
-            model.info = ok == ids.count ? "Look «\(l.name)» aplicado a \(ok) foto\(ok == 1 ? "" : "s")"
-                                         : "\(ok) de \(ids.count) fotos con el look «\(l.name)»"
+            model.info = ok == ids.count ? "Fórmula «\(l.name)» aplicada a \(ok) foto\(ok == 1 ? "" : "s")"
+                                         : "\(ok) de \(ids.count) fotos con la fórmula «\(l.name)»"
         }
     }
 
