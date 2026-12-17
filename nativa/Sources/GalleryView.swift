@@ -79,7 +79,7 @@ struct GalleryView: View {
                         }
                         .padding(.horizontal, 3)
                         .id(library.thumbTick)
-                        .padding(.bottom, selecting ? 150 : 100)
+                        .padding(.bottom, selecting ? 150 : 180)
                     }
                     .scrollDisabled(pvId != nil)
                 }
@@ -91,12 +91,13 @@ struct GalleryView: View {
             if selecting {
                 selectionUI
             } else {
-                HStack(spacing: 14) {
+                HStack {
                     Spacer()
+                    VStack(spacing: 14) {
                     Button { showCamera = true } label: {
-                        Icon("i-camera", size: 26, lw: 1.5)
+                        Icon("i-camera", size: 30, lw: 1.5)
                             .foregroundStyle(Color.white)
-                            .frame(width: 56, height: 56)
+                            .frame(width: 64, height: 64)
                             .background(Color(hex: "#2c2c31"), in: Circle())
                             .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
                     }
@@ -106,6 +107,7 @@ struct GalleryView: View {
                             .frame(width: 64, height: 64)
                             .background(Color(hex: "#2c2c31"), in: Circle())
                             .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
+                    }
                     }
                     .padding(.trailing, 20).padding(.bottom, 24)
                 }

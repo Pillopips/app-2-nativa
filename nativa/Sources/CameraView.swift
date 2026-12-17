@@ -23,45 +23,36 @@ enum CamFormat: String, CaseIterable, Identifiable {
     var is48: Bool { self == .heic48 || self == .raw48 }
 }
 
-enum CamLens: String, CaseIterable, Identifiable {
-    case ultra, wide, tele, front
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .ultra: return "0,5"
-        case .wide: return "1×"
-        case .tele: return "3"
-        case .front: return "Frontal"
-        }
-    }
-}
-
+/// Cámara como la del iPhone: la trasera es el conjunto de objetivos (0,5 · 1× · 2 · 3) con zoom continuo y la frontal aparte.
 final class CameraController: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let queue = DispatchQueue(label: "camara")
     private var input: AVCaptureDeviceInput?
     private var onPhoto: ((Data, UTType) -> Void)?
+    private var zoomStart: CGFloat = 1
 
-    @Published var lens: CamLens = .wide
+    @Published var front = false
     @Published var format: CamFormat = {
         CamFormat(rawValue: UserDefaults.standard.string(forKey: "cam.format") ?? "") ?? .heic48
     }() {
         didSet { UserDefaults.standard.set(format.rawValue, forKey: "cam.format"); reconfigure() }
     }
-    @Published var available: [CamLens] = []
     @Published var denied = false
     @Published var capturing = false
     @Published var bias: Float = 0
-    @Published var note = ""            // p. ej. «48 MP solo con 1×»
+    @Published var locked = false            // bloqueo AE/AF (mantener pulsado)
+    /// Zoom como lo enseña el iPhone (0,5 = gran angular, 1 = principal…) y los botones que tiene este móvil.
+    @Published var zoom: CGFloat = 1
+    @Published var stops: [CGFloat] = [1]
+    private var base: CGFloat = 1             // factor de zoom del dispositivo que equivale a «1×»
+    private var maxZoom: CGFloat = 1
 
-    private func device(for l: CamLens) -> AVCaptureDevice? {
-        switch l {
-        case .ultra: return AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back)
-        case .wide: return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-        case .tele: return AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back)
-        case .front: return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+    private func backDevice() -> AVCaptureDevice? {
+        for t: AVCaptureDevice.DeviceType in [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera] {
+            if let d = AVCaptureDevice.default(t, for: .video, position: .back) { return d }
         }
+        return nil
     }
 
     func start() {
@@ -78,67 +69,106 @@ final class CameraController: NSObject, ObservableObject, AVCapturePhotoCaptureD
     func stop() { queue.async { if self.session.isRunning { self.session.stopRunning() } } }
 
     private func configure() {
-        let avail = CamLens.allCases.filter { device(for: $0) != nil }
-        DispatchQueue.main.async { self.available = avail }
         session.beginConfiguration()
         session.sessionPreset = .photo
         if session.outputs.isEmpty, session.canAddOutput(output) { session.addOutput(output) }
         session.commitConfiguration()
-        setLensOnQueue(lens)
+        setDevice()
         if !session.isRunning { session.startRunning() }
     }
 
-    func setLens(_ l: CamLens) {
-        lens = l
-        queue.async { self.setLensOnQueue(l) }
+    func flip() {
+        front.toggle()
+        queue.async { self.setDevice() }
     }
 
-    func reconfigure() { queue.async { self.setLensOnQueue(self.lens) } }
+    func reconfigure() { queue.async { self.setDevice() } }
 
-    /// Pone el objetivo y prepara el formato (48 MP, ProRAW) según lo que permita ese objetivo.
-    private func setLensOnQueue(_ l: CamLens) {
-        guard let dev = device(for: l), let inp = try? AVCaptureDeviceInput(device: dev) else { return }
+    private func setDevice() {
+        guard let dev = front ? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) : backDevice(),
+              let inp = try? AVCaptureDeviceInput(device: dev) else { return }
         session.beginConfiguration()
         if let old = input { session.removeInput(old) }
         if session.canAddInput(inp) { session.addInput(inp); input = inp } else if let old = input { session.addInput(old) }
         session.sessionPreset = .photo
-        let fmt = format
-        var msg = ""
-        // 48 MP: buscar un formato del objetivo que lo permita
-        var dims = dev.activeFormat.supportedMaxPhotoDimensions.max { $0.width * $0.height < $1.width * $1.height }
-        if fmt.is48 {
-            let has48 = { (f: AVCaptureDevice.Format) in f.supportedMaxPhotoDimensions.contains { $0.width >= 8000 } }
-            if !has48(dev.activeFormat), let f = dev.formats.first(where: has48) {
-                if (try? dev.lockForConfiguration()) != nil { dev.activeFormat = f; dev.unlockForConfiguration() }
-            }
-            dims = dev.activeFormat.supportedMaxPhotoDimensions.max { $0.width * $0.height < $1.width * $1.height }
-            if (dims?.width ?? 0) < 8000 { msg = "48 MP solo con el objetivo 1×: esta foto saldrá a 12 MP" }
-        } else {
-            dims = dev.activeFormat.supportedMaxPhotoDimensions.filter { $0.width <= 4032 }.max { $0.width * $0.height < $1.width * $1.height } ?? dims
+        // la mayor resolución que dé el dispositivo (48 MP con el principal a 1×; con zoom el iPhone saca 12 MP solo, sin avisar)
+        let want48 = format.is48
+        let big = { (f: AVCaptureDevice.Format) in f.supportedMaxPhotoDimensions.contains { $0.width >= 8000 } }
+        if want48, !big(dev.activeFormat), let f = dev.formats.first(where: big), (try? dev.lockForConfiguration()) != nil {
+            dev.activeFormat = f; dev.unlockForConfiguration()
         }
-        if let d = dims { output.maxPhotoDimensions = d }
+        let all = dev.activeFormat.supportedMaxPhotoDimensions
+        let pick = want48 ? all.max { $0.width * $0.height < $1.width * $1.height }
+                          : (all.filter { $0.width <= 4032 }.max { $0.width * $0.height < $1.width * $1.height } ?? all.first)
+        if let d = pick { output.maxPhotoDimensions = d }
         output.maxPhotoQualityPrioritization = .quality
-        if output.isAppleProRAWSupported { output.isAppleProRAWEnabled = fmt.isRaw }
-        if fmt.isRaw && !output.isAppleProRAWEnabled { msg = "Este objetivo no tiene ProRAW: saldrá en HEIC" }
+        if output.isAppleProRAWSupported { output.isAppleProRAWEnabled = format.isRaw }
         session.commitConfiguration()
-        let b = dev.exposureTargetBias
-        DispatchQueue.main.async { self.note = msg; self.bias = b }
+        // zoom: en el conjunto de objetivos el «1×» es el primer cambio de objetivo (2 en el triple: 0,5 = factor 1)
+        let sw = dev.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        let b: CGFloat = (!front && dev.isVirtualDevice && dev.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera }) ? (sw.first ?? 1) : 1
+        var st: [CGFloat] = []
+        if b > 1 { st.append(0.5) }
+        st.append(1)
+        if !front { st.append(2) }
+        for f in sw.dropFirst() { let z = (f / b * 10).rounded() / 10; if !st.contains(z) { st.append(z) } }
+        st.sort()
+        let mz = min(dev.activeFormat.videoMaxZoomFactor, b * 15)
+        if (try? dev.lockForConfiguration()) != nil {
+            dev.videoZoomFactor = b
+            dev.unlockForConfiguration()
+        }
+        DispatchQueue.main.async {
+            self.base = b; self.maxZoom = mz; self.stops = st; self.zoom = 1; self.bias = 0; self.locked = false
+        }
     }
 
-    func focus(at p: CGPoint) {
+    /// Botones de zoom: van suaves, como en la cámara del iPhone.
+    func setZoom(_ z: CGFloat, animated: Bool = true) {
+        let f = min(max(z * base, 1), maxZoom)
+        zoom = f / base
         queue.async {
             guard let dev = self.input?.device, (try? dev.lockForConfiguration()) != nil else { return }
-            if dev.isFocusPointOfInterestSupported { dev.focusPointOfInterest = p; dev.focusMode = .autoFocus }
-            if dev.isExposurePointOfInterestSupported { dev.exposurePointOfInterest = p; dev.exposureMode = .autoExpose }
+            if animated { dev.ramp(toVideoZoomFactor: f, withRate: 6) } else { dev.videoZoomFactor = f }
             dev.unlockForConfiguration()
         }
     }
 
-    func setBias(_ v: Float) {
-        bias = v
+    func pinch(_ scale: CGFloat, began: Bool) {
+        if began { zoomStart = zoom }
+        setZoom(zoomStart * scale, animated: false)
+    }
+
+    func focus(at p: CGPoint, lock: Bool = false) {
+        locked = lock
+        bias = 0
         queue.async {
             guard let dev = self.input?.device, (try? dev.lockForConfiguration()) != nil else { return }
-            dev.setExposureTargetBias(max(dev.minExposureTargetBias, min(dev.maxExposureTargetBias, v)), completionHandler: nil)
+            if dev.isFocusPointOfInterestSupported { dev.focusPointOfInterest = p; dev.focusMode = lock ? .autoFocus : .continuousAutoFocus }
+            if dev.isExposurePointOfInterestSupported { dev.exposurePointOfInterest = p; dev.exposureMode = lock ? .autoExpose : .continuousAutoExposure }
+            dev.setExposureTargetBias(0, completionHandler: nil)
+            dev.isSubjectAreaChangeMonitoringEnabled = !lock
+            dev.unlockForConfiguration()
+            if lock {
+                // tras enfocar, se queda fijo
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    self.queue.async {
+                        guard (try? dev.lockForConfiguration()) != nil else { return }
+                        if dev.isFocusModeSupported(.locked) { dev.focusMode = .locked }
+                        if dev.isExposureModeSupported(.locked) { dev.exposureMode = .locked }
+                        dev.unlockForConfiguration()
+                    }
+                }
+            }
+        }
+    }
+
+    func setBias(_ v: Float) {
+        bias = max(-2, min(2, v))
+        let b = bias
+        queue.async {
+            guard let dev = self.input?.device, (try? dev.lockForConfiguration()) != nil else { return }
+            dev.setExposureTargetBias(max(dev.minExposureTargetBias, min(dev.maxExposureTargetBias, b)), completionHandler: nil)
             dev.unlockForConfiguration()
         }
     }
@@ -158,9 +188,10 @@ final class CameraController: NSObject, ObservableObject, AVCapturePhotoCaptureD
                 settings = AVCapturePhotoSettings()
             }
             settings.maxPhotoDimensions = self.output.maxPhotoDimensions
-            settings.photoQualityPrioritization = self.format.is48 ? .balanced : .quality
-            if let conn = self.output.connection(with: .video), conn.isVideoMirroringSupported, self.lens == .front {
-                conn.isVideoMirrored = true
+            settings.photoQualityPrioritization = .balanced
+            if let conn = self.output.connection(with: .video), conn.isVideoMirroringSupported {
+                conn.automaticallyAdjustsVideoMirroring = false
+                conn.isVideoMirrored = self.front
             }
             self.output.capturePhoto(with: settings, delegate: self)
         }
@@ -181,16 +212,35 @@ final class CameraController: NSObject, ObservableObject, AVCapturePhotoCaptureD
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
-    var onTap: (CGPoint, CGPoint) -> Void          // punto en la vista, punto para la cámara (0…1)
+    var onTap: (CGPoint, CGPoint, Bool) -> Void        // punto en la vista, punto para la cámara (0…1), mantener = bloqueo AE/AF
+    var onPinch: (CGFloat, Bool) -> Void
+    var onSlide: (CGFloat, Bool) -> Void               // arrastre vertical (puntos) para la exposición
     var onShutterKey: () -> Void
 
-    final class V: UIView {
+    final class V: UIView, UIGestureRecognizerDelegate {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var pl: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-        var onTap: ((CGPoint, CGPoint) -> Void)?
+        var parent: CameraPreview?
         @objc func tap(_ g: UITapGestureRecognizer) {
             let p = g.location(in: self)
-            onTap?(p, pl.captureDevicePointConverted(fromLayerPoint: p))
+            parent?.onTap(p, pl.captureDevicePointConverted(fromLayerPoint: p), false)
+        }
+        @objc func hold(_ g: UILongPressGestureRecognizer) {
+            guard g.state == .began else { return }
+            let p = g.location(in: self)
+            parent?.onTap(p, pl.captureDevicePointConverted(fromLayerPoint: p), true)
+        }
+        @objc func pinch(_ g: UIPinchGestureRecognizer) {
+            if g.state == .began || g.state == .changed { parent?.onPinch(g.scale, g.state == .began) }
+        }
+        @objc func pan(_ g: UIPanGestureRecognizer) {
+            let t = g.translation(in: self)
+            if g.state == .began || g.state == .changed { parent?.onSlide(t.y, g.state == .began) }
+        }
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let p = g as? UIPanGestureRecognizer else { return true }
+            let v = p.velocity(in: self)
+            return abs(v.y) > abs(v.x)
         }
     }
 
@@ -199,7 +249,14 @@ struct CameraPreview: UIViewRepresentable {
         v.pl.session = session
         v.pl.videoGravity = .resizeAspect
         v.backgroundColor = .black
-        v.addGestureRecognizer(UITapGestureRecognizer(target: v, action: #selector(V.tap(_:))))
+        let tap = UITapGestureRecognizer(target: v, action: #selector(V.tap(_:)))
+        let hold = UILongPressGestureRecognizer(target: v, action: #selector(V.hold(_:)))
+        hold.minimumPressDuration = 0.6
+        let pin = UIPinchGestureRecognizer(target: v, action: #selector(V.pinch(_:)))
+        let pan = UIPanGestureRecognizer(target: v, action: #selector(V.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = v
+        [tap, hold, pin, pan].forEach { v.addGestureRecognizer($0) }
         if #available(iOS 17.2, *) {
             // los botones de volumen disparan
             let i = AVCaptureEventInteraction { ev in if ev.phase == .ended { onShutterKey() } }
@@ -208,7 +265,7 @@ struct CameraPreview: UIViewRepresentable {
         return v
     }
 
-    func updateUIView(_ v: V, context: Context) { v.onTap = onTap }
+    func updateUIView(_ v: V, context: Context) { v.parent = self }
 }
 
 /// Nivel: lee la gravedad para saber cuánto está girado el móvil.
@@ -244,7 +301,8 @@ struct CameraScreen: View {
     @State private var lastThumb: UIImage?
     @State private var focusPt: CGPoint?
     @State private var flash = false
-    @State private var showBias = false
+    @State private var slideStart: Float = 0
+    @State private var focusTask = 0
     @State private var pick: PhotosPickerItem?
     @State private var askThird = false
 
@@ -252,10 +310,18 @@ struct CameraScreen: View {
         VStack(spacing: 0) {
             topBar
             ZStack {
-                CameraPreview(session: cam.session, onTap: { p, dp in
-                    cam.focus(at: dp)
+                CameraPreview(session: cam.session, onTap: { p, dp, lock in
+                    cam.focus(at: dp, lock: lock)
                     withAnimation(.easeOut(duration: 0.15)) { focusPt = p }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation { focusPt = nil } }
+                    hideFocusLater()
+                }, onPinch: { sc, began in
+                    cam.pinch(sc, began: began)
+                }, onSlide: { dy, began in
+                    // como el sol del iPhone: arrastrar arriba aclara, abajo oscurece
+                    if began { slideStart = cam.bias }
+                    cam.setBias(slideStart - Float(dy) / 120)
+                    if focusPt == nil { focusPt = CGPoint(x: UIScreen.main.bounds.width / 2, y: UIScreen.main.bounds.width * 2 / 3) }
+                    hideFocusLater()
                 }, onShutterKey: shoot)
                 .aspectRatio(3 / 4, contentMode: .fit)
                 .overlay { if let g = ghost, double { ghostView(g) } }
@@ -264,15 +330,23 @@ struct CameraScreen: View {
                 .overlay {
                     GeometryReader { _ in
                         if let p = focusPt {
-                            RoundedRectangle(cornerRadius: 3).stroke(Color.yellow, lineWidth: 1.4).frame(width: 74, height: 74).position(p)
+                            HStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 3).stroke(Color.yellow, lineWidth: 1.3).frame(width: 74, height: 74)
+                                VStack(spacing: 3) {
+                                    Image(systemName: "sun.max.fill").font(.system(size: 14)).foregroundStyle(Color.yellow)
+                                        .offset(y: CGFloat(-cam.bias) * 18)
+                                }
+                                .frame(width: 18, height: 74)
+                            }
+                            .position(x: p.x + 12, y: p.y)
                         }
                     }
                 }
                 .overlay { if flash { Color.black.opacity(0.75) } }
                 .overlay(alignment: .top) {
-                    if !cam.note.isEmpty {
-                        Text(cam.note).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.6), in: Capsule()).padding(.top, 10)
+                    if cam.locked {
+                        Text("BLOQUEO AE/AF").font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
+                            .padding(.horizontal, 8).padding(.vertical, 3).background(Color.yellow, in: RoundedRectangle(cornerRadius: 4)).padding(.top, 10)
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -396,24 +470,22 @@ struct CameraScreen: View {
 
     private var controls: some View {
         VStack(spacing: 14) {
-            if showBias {
-                HStack(spacing: 10) {
-                    Text("Exposición").font(.system(size: 12)).foregroundStyle(Color.mut)
-                    WebSlider(value: Binding(get: { cam.bias }, set: { cam.setBias($0) }), range: -2...2, origin: 0, label: nil,
-                              valueText: String(format: "%+.1f", cam.bias).replacingOccurrences(of: ".", with: ","))
-                }
-                .padding(.horizontal, 22)
-            }
-            HStack(spacing: 8) {
-                ForEach(cam.available.filter { $0 != .front }) { l in
-                    Button { cam.setLens(l) } label: {
-                        Text(l.label).font(.system(size: 12, weight: .bold))
-                            .frame(width: 38, height: 38)
-                            .background(Circle().fill(Color.white.opacity(cam.lens == l ? 0.22 : 0.08)))
-                            .foregroundStyle(cam.lens == l ? Color.yellow : Color.white)
+            // zoom como el iPhone: 0,5 · 1× · 2 · 3; el que está puesto enseña el valor exacto (también al pellizcar)
+            HStack(spacing: 6) {
+                ForEach(cam.stops, id: \.self) { z in
+                    let next = cam.stops.first { $0 > z } ?? .infinity
+                    let on = !cam.front && cam.zoom >= z - 0.01 && cam.zoom < next - 0.01
+                    Button { cam.setZoom(z) } label: {
+                        Text(on ? Self.zoomText(cam.zoom) + "×" : Self.zoomText(z))
+                            .font(.system(size: on ? 12.5 : 11, weight: .bold))
+                            .frame(width: on ? 42 : 34, height: on ? 42 : 34)
+                            .background(Circle().fill(Color.black.opacity(0.45)))
+                            .foregroundStyle(on ? Color.yellow : Color.white)
                     }
                 }
             }
+            .frame(height: 44)
+            .opacity(cam.front ? 0 : 1)
             HStack {
                 // izquierda: última foto (Foto) o foto de la galería como toma (Doble)
                 Group {
@@ -443,13 +515,8 @@ struct CameraScreen: View {
                 }
                 .disabled(cam.capturing || model.busy)
                 Spacer()
-                HStack(spacing: 4) {
-                    Button { withAnimation { showBias.toggle() } } label: { sideIcon("t-exp") }
-                    if cam.available.contains(.front) {
-                        Button { cam.setLens(cam.lens == .front ? .wide : .front) } label: { sideIcon("i-reset") }
-                    }
-                }
-                .frame(width: 92)
+                Button { cam.flip() } label: { sideIcon("i-reset") }
+                    .frame(width: 70)
             }
             .padding(.horizontal, 14)
             // Foto · Doble
@@ -461,6 +528,18 @@ struct CameraScreen: View {
         }
         .padding(.top, 10)
         .foregroundStyle(.white)
+    }
+
+    static func zoomText(_ z: CGFloat) -> String {
+        let r = (z * 10).rounded() / 10
+        let t = r == r.rounded() ? String(format: "%.0f", r) : String(format: "%.1f", r)
+        return t.replacingOccurrences(of: ".", with: ",")
+    }
+
+    private func hideFocusLater() {
+        focusTask += 1
+        let k = focusTask
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { if focusTask == k { withAnimation { focusPt = nil } } }
     }
 
     private func sideIcon(_ n: String) -> some View {
