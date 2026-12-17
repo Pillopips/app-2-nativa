@@ -148,12 +148,14 @@ final class EditorModel: ObservableObject {
             thumbsInFlight.insert(id)
             Task {
                 defer { thumbsInFlight.remove(id) }
-                let jpg: Data? = await Task.detached(priority: .utility) { () -> Data? in
+                let out: (Data?, Data?) = await Task.detached(priority: .utility) { () -> (Data?, Data?) in
                     let d = s.thumbnail(e, props: props, hdrBase: hdr)
+                    let big = s.thumbnail(e, props: props, hdrBase: hdr, side: 2048)
                     ImageEngine.shared.trim()
-                    return d
+                    return (d, big)
                 }.value
-                if let j = jpg, library.item(id) != nil { library.setThumbnail(id, jpeg: j) }
+                if let j = out.0, library.item(id) != nil { library.setThumbnail(id, jpeg: j) }
+                if let b = out.1, library.item(id) != nil { library.setPreview(id, jpeg: b) }
             }
         }
         thumbQueue = []
@@ -434,6 +436,40 @@ final class EditorModel: ObservableObject {
 
     func delete(_ ids: Set<UUID>) { library.remove(ids) }
 
+    /// Mensaje de progreso de las acciones de la galería («Aplicando… 2 de 5»).
+    @Published var batchMsg = ""
+
+    /// Aplica un look guardado a varias fotos de la galería: cada una se queda con los ajustes del look y su propio recorte
+    /// (igual que al elegir el look en el editor). Rehace sus miniaturas. Devuelve cuántas se cambiaron.
+    func applyLook(_ l: OwnLook, to ids: [UUID]) async -> Int {
+        busy = true
+        defer { busy = false; batchMsg = "" }
+        var ok = 0
+        for (n, id) in ids.enumerated() {
+            batchMsg = "Aplicando… \(n + 1) de \(ids.count)"
+            guard let it = library.item(id), let data = library.originalData(it) else { continue }
+            var e = l.edit
+            e.geo = it.edit.geo
+            library.update(id, edit: e)
+            let typeId = it.typeId, name = it.name, hdr = it.hdr ?? true
+            let jpg: Data? = await Task.detached(priority: .userInitiated) { EditorModel.renderThumb(data, typeId, e, name, hdr) }.value
+            if let j = jpg { library.setThumbnail(id, jpeg: j) }
+            ok += 1
+        }
+        return ok
+    }
+
+    /// Imagen grande (2048 px, con los ajustes) para mantener pulsada una foto en la galería. Si no está guardada, se prepara.
+    func bigPreview(_ id: UUID) async -> UIImage? {
+        if let p = library.preview(id) { return p }
+        guard let it = library.item(id), let data = library.originalData(it) else { return nil }
+        let typeId = it.typeId, e = it.edit, name = it.name, hdr = it.hdr ?? true
+        let jpg: Data? = await Task.detached(priority: .userInitiated) { EditorModel.renderThumb(data, typeId, e, name, hdr, side: 2048) }.value
+        guard let j = jpg, library.item(id)?.edit == e else { return jpg.flatMap { UIImage(data: $0) } }
+        library.setPreview(id, jpeg: j)
+        return UIImage(data: j)
+    }
+
     /// Rehace las miniaturas que falten (por ejemplo, fotos importadas de una copia sin miniatura).
     func ensureThumbnails() async {
         guard !thumbsFilling else { return }
@@ -451,12 +487,12 @@ final class EditorModel: ObservableObject {
     }
 
     /// Miniatura de una foto de la galería sin abrirla en el editor.
-    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?, _ hdr: Bool) -> Data? {
+    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?, _ hdr: Bool, side: CGFloat = 480) -> Data? {
         defer { ImageEngine.shared.trim() }
         guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
         o.session.fileName = name
         var useHDR = false
         if #available(iOS 18.0, *) { useHDR = hdr && o.isHDR }
-        return o.session.thumbnail(e, props: o.props, hdrBase: useHDR)
+        return o.session.thumbnail(e, props: o.props, hdrBase: useHDR, side: side)
     }
 }

@@ -20,45 +20,37 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-/// Galería de la app (estilo VSCO): rejilla de fotos editadas; al seleccionar aparece Editar / Compartir / Look / Eliminar.
+/// Galería de la app (como el «Estudio» de VSCO y como la galería de la web):
+/// tocar una foto la selecciona (otro toque la quita; al quitar la última se sale solo) → barra con Editar imagen / Compartir / Look / Eliminar.
+/// Mantener pulsada una foto la muestra a pantalla completa mientras se mantiene. Las fotos editadas llevan un botón que abre el editor directamente.
 struct GalleryView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var library = Library.shared
     @ObservedObject var looks = OwnLookStore.shared
     @State private var pick: PhotosPickerItem?
+    @State private var selecting = false
+    @State private var autoSel = false           // se entró tocando una foto: al quitar la última se sale solo
     @State private var selected: [UUID] = []
-    @State private var confirmDelete = false
+    @State private var armDelete = false
+    @State private var armTask: Task<Void, Never>?
+    @State private var showLooks = false
     @State private var backupURL: URL?
     @State private var showExporter = false
     @State private var showImporter = false
+    // vista previa al mantener pulsado
+    @GestureState private var held: UUID?
+    @State private var pvId: UUID?
+    @State private var pvImage: UIImage?
+    @State private var swallowTap = false
 
-    private let cols = [GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2)]
+    private var sorted: [LibraryItem] { library.items.sorted { $0.added > $1.added } }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Menu {
-                        Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
-                        Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
-                        Button { checkUpdates() } label: { Label("Buscar actualizaciones", systemImage: "arrow.down.circle") }
-                        Text("Editor 2 · v\(AppInfo.version) · contenido \(AppContent.currentVersion)")
-                    } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 44, height: 44) }
-                    Spacer()
-                    if !selected.isEmpty {
-                        Text("\(selected.count) seleccionada\(selected.count == 1 ? "" : "s")").font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.soft)
-                    }
-                }
-                .foregroundStyle(Color.txt)
-                .padding(.horizontal, 12)
-                .frame(height: 48)
-                Text("Estudio")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(Color.txt)
-                    .padding(.horizontal, 16).padding(.bottom, 10)
-
+                header
                 if library.items.isEmpty {
+                    title
                     Spacer()
                     VStack(spacing: 12) {
                         Icon("i-grid", size: 44, lw: 1.1).foregroundStyle(Color.mut)
@@ -72,45 +64,54 @@ struct GalleryView: View {
                     Spacer(); Spacer()
                 } else {
                     ScrollView {
+                        title
                         // rejilla como la de VSCO: cada foto entera, en columnas que se van llenando por la más corta
                         let cols3 = columns()
-                        HStack(alignment: .top, spacing: 2) {
+                        HStack(alignment: .top, spacing: 6) {
                             ForEach(0..<cols3.count, id: \.self) { c in
-                                LazyVStack(spacing: 2) { ForEach(cols3[c]) { it in cell(it) } }
+                                LazyVStack(spacing: 6) { ForEach(cols3[c]) { it in cell(it) } }
                             }
                         }
+                        .padding(.horizontal, 6)
                         .id(library.thumbTick)
-                        .padding(.bottom, 90)
+                        .padding(.bottom, selecting ? 110 : 100)
                     }
+                    .scrollDisabled(pvId != nil)
                 }
-                if !model.info.isEmpty {
+                if !model.info.isEmpty && !selecting {
                     Text(model.info).font(.system(size: 10.5)).foregroundStyle(Color.dim).lineLimit(1)
                         .frame(maxWidth: .infinity).padding(.vertical, 3)
                 }
-                if !selected.isEmpty { actionBar }
             }
-            if selected.isEmpty {
+            if selecting {
+                actionBar
+            } else {
                 PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
-                    Icon("i-plus", size: 28, lw: 1.8)
+                    Icon("i-plus", size: 30, lw: 1.5)
                         .foregroundStyle(Color.white)
                         .frame(width: 64, height: 64)
-                        .background(Color.raise2, in: Circle())
-                        .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                        .background(Color(hex: "#2c2c31"), in: Circle())
+                        .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
                 }
                 .padding(.trailing, 20).padding(.bottom, 24)
             }
+            if let id = pvId { previewOverlay(id) }
         }
         .background(Color.bg.ignoresSafeArea())
-        .overlay { if model.busy { ProgressView().tint(.white) } }
+        .overlay { if model.busy && model.batchMsg.isEmpty { ProgressView().tint(.white) } }
+        .onChange(of: held) { h in
+            if let h { openPreview(h) } else { closePreview() }
+        }
         .onChange(of: pick) { item in
             guard let item else { return }
             pick = nil
             Task { await model.importPhoto(item) }
         }
-        .confirmationDialog("¿Quitar \(selected.count) foto(s) de la galería? Los originales de Fotos no se tocan.",
-                            isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Eliminar", role: .destructive) { model.delete(Set(selected)); selected = [] }
+        .onChange(of: library.items) { _ in
+            selected.removeAll { id in library.item(id) == nil }
+            if selecting && autoSel && selected.isEmpty { exitSelection() }
         }
+        .sheet(isPresented: $showLooks) { lookSheet }
         .sheet(isPresented: Binding(get: { !model.shareURLs.isEmpty }, set: { if !$0 { model.shareURLs = [] } })) {
             ShareSheet(items: model.shareURLs)
         }
@@ -137,14 +138,65 @@ struct GalleryView: View {
         .task { await model.ensureThumbnails() }
     }
 
-    /// Reparte las fotos en 3 columnas según su proporción (siempre a la más corta).
+    // MARK: cabecera
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            if selecting {
+                Button { exitSelection() } label: { Icon("i-x", size: 24, lw: 1.6).frame(width: 44, height: 44) }
+                    .disabled(model.busy)
+                Text(selected.isEmpty ? "Elige fotos" : "\(selected.count) seleccionada\(selected.count == 1 ? "" : "s")")
+                    .font(.system(size: 16, weight: .semibold))
+                Spacer()
+                Button {
+                    let all = !selected.isEmpty && selected.count == library.items.count
+                    selected = all ? [] : sorted.map(\.id)
+                    disarm()
+                    if autoSel && selected.isEmpty { exitSelection() }
+                } label: {
+                    Text(!selected.isEmpty && selected.count == library.items.count ? "Ninguna" : "Todas")
+                        .font(.system(size: 14)).foregroundStyle(Color.soft)
+                        .padding(.horizontal, 14).frame(height: 36)
+                }
+                .disabled(model.busy)
+            } else {
+                Menu {
+                    Button { makeBackup() } label: { Label("Hacer copia de seguridad", systemImage: "externaldrive") }
+                    Button { showImporter = true } label: { Label("Restaurar copia", systemImage: "arrow.down.doc") }
+                    Button { checkUpdates() } label: { Label("Buscar actualizaciones", systemImage: "arrow.down.circle") }
+                    Text("Editor 2 · v\(AppInfo.version) · contenido \(AppContent.currentVersion)")
+                } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 44, height: 44) }
+                Spacer()
+            }
+        }
+        .foregroundStyle(Color.txt)
+        .padding(.horizontal, 8)
+        .frame(height: 52)
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Estudio").font(.system(size: 34, weight: .bold)).foregroundStyle(Color.txt)
+            if !library.items.isEmpty {
+                let n = library.items.count
+                Text("\(n) foto\(n == 1 ? "" : "s") · \(ByteCountFormatter.string(fromByteCount: library.totalBytes, countStyle: .file)) en este dispositivo")
+                    .font(.system(size: 12.5)).foregroundStyle(Color.mut)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.bottom, 16)
+    }
+
+    // MARK: rejilla
+
+    /// Reparte las fotos en 3 columnas según su proporción (siempre a la más corta), de la más nueva a la más antigua.
     private func columns() -> [[LibraryItem]] {
         var cols: [[LibraryItem]] = [[], [], []]
         var h: [CGFloat] = [0, 0, 0]
-        for it in library.items {
+        for it in sorted {
             let k = h.firstIndex(of: h.min() ?? 0) ?? 0
             cols[k].append(it)
-            h[k] += aspect(it) + 0.02
+            h[k] += aspect(it) + 0.03
         }
         return cols
     }
@@ -155,64 +207,254 @@ struct GalleryView: View {
         return min(3, max(0.33, t.size.height / t.size.width))
     }
 
+    private func isRaw(_ it: LibraryItem) -> Bool {
+        guard let s = it.typeId, let t = UTType(s) else { return false }
+        return t.conforms(to: .rawImage)
+    }
+
     private func cell(_ it: LibraryItem) -> some View {
         let on = selected.contains(it.id)
         let img = library.thumbnail(it.id)
         return ZStack {
             if let img {
-                Image(uiImage: img).resizable().scaledToFit()
+                Image(uiImage: img).resizable().scaledToFit().opacity(on ? 0.72 : 1)
             } else {
                 Color.raise.aspectRatio(1, contentMode: .fit)
-            }
-            if on {
-                Color.black.opacity(0.35)
-                Icon("i-check", size: 18, lw: 2.4).foregroundStyle(Color.chipOnTxt)
-                    .frame(width: 26, height: 26).background(Color.chipOn, in: Circle())
+                    .overlay(Icon("i-open", size: 36, lw: 1.2).foregroundStyle(Color.dim))
             }
         }
         .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if selected.isEmpty { Task { await model.open(it.id) } }
-            else if on { selected.removeAll { $0 == it.id } } else { selected.append(it.id) }
+        .overlay(alignment: .topLeading) {
+            if selecting {
+                ZStack {
+                    Circle().fill(on ? Color.white : Color.black.opacity(0.4))
+                    Circle().stroke(Color.white, lineWidth: 2)
+                    if on { Icon("i-check", size: 14, lw: 2.6).foregroundStyle(Color.chipOnTxt) }
+                }
+                .frame(width: 24, height: 24)
+                .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                .padding(6)
+                .allowsHitTesting(false)
+            }
         }
-        .onLongPressGesture { if !on { selected.append(it.id) } }
+        .overlay(alignment: .bottomLeading) {
+            if it.edit != Edit() && !selecting {
+                // el icono de ajustes (foto editada) lleva directo al editor
+                Button { Task { await model.open(it.id) } } label: {
+                    Icon("i-adjust", size: 20, lw: 1.7).foregroundStyle(Color.white)
+                        .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
+                        .frame(width: 28, height: 28)
+                        .background(Color.black.opacity(0.34), in: Circle())
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .padding(2)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if isRaw(it) {
+                Text("R").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.white)
+                    .frame(width: 20, height: 20)
+                    .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .overlay { if on { RoundedRectangle(cornerRadius: 5).stroke(Color.white, lineWidth: 3).padding(-1.5) } }
+        .contentShape(Rectangle())
+        .onTapGesture { tap(it.id) }
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.32, maximumDistance: 9)
+                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                .updating($held) { v, st, _ in
+                    if case .second(true, _) = v { st = it.id }
+                }
+        )
     }
 
-    private var actionBar: some View {
-        HStack(spacing: 0) {
-            barButton("Editar", "i-adjust") {
-                if let f = selected.first { selected = []; Task { await model.open(f) } }
-            }
-            .disabled(selected.count != 1)
-            Menu {
-                Button("Compartir SDR (JPEG)") { let s = selected; Task { await model.share(s, hdr: false) } }
-                Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true) } }
-            } label: { barLabel("Compartir", "i-export") }
-            Menu {
-                Button("Copiar ajustes") { if let f = selected.first { model.copyEdit(f) } }
-                    .disabled(selected.count != 1)
-                Button("Pegar ajustes") { let s = selected; Task { await model.paste(to: s) } }
-                    .disabled(model.clipboard == nil)
-            } label: { barLabel("Look", "i-filters") }
-            barButton("Eliminar", "i-trash") { confirmDelete = true }
-            barButton("Listo", "i-x") { selected = [] }
+    // MARK: selección
+
+    private func tap(_ id: UUID) {
+        if swallowTap { swallowTap = false; return }
+        if model.busy { return }
+        if !selecting { selecting = true; autoSel = true; model.info = "" }
+        if let i = selected.firstIndex(of: id) { selected.remove(at: i) } else { selected.append(id) }
+        disarm()
+        if autoSel && selected.isEmpty { exitSelection() }
+    }
+
+    private func exitSelection() {
+        selecting = false; autoSel = false; selected = []
+        disarm()
+    }
+
+    private func disarm() {
+        armTask?.cancel(); armTask = nil
+        armDelete = false
+    }
+
+    // MARK: vista previa (mantener pulsado)
+
+    private func openPreview(_ id: UUID) {
+        guard pvId == nil else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        swallowTap = true
+        pvImage = library.thumbnail(id)
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { pvId = id }
+        Task {
+            let big = await model.bigPreview(id)
+            if pvId == id, let big { pvImage = big }
         }
-        .frame(height: 58)
-        .background(Color.chrome)
+    }
+
+    private func closePreview() {
+        guard pvId != nil else { return }
+        withAnimation(.easeOut(duration: 0.25)) { pvId = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { swallowTap = false; if pvId == nil { pvImage = nil } }
+    }
+
+    private func previewOverlay(_ id: UUID) -> some View {
+        ZStack {
+            Color.black.opacity(0.92).ignoresSafeArea()
+            if let im = pvImage {
+                Image(uiImage: im).resizable().scaledToFit()
+            }
+        }
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        .allowsHitTesting(false)
+        .zIndex(10)
+    }
+
+    // MARK: barra de la selección
+
+    private var actionBar: some View {
+        VStack(spacing: 10) {
+            let msg = model.batchMsg.isEmpty ? model.info : model.batchMsg
+            if !msg.isEmpty {
+                Text(msg).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Color.soft).lineLimit(1)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Color(hex: "#28282c").opacity(0.96), in: Capsule())
+            }
+            HStack(spacing: 0) {
+                barButton("Editar imagen", "i-adjust") {
+                    if let f = selected.first { exitSelection(); Task { await model.open(f) } }
+                }
+                .disabled(selected.count != 1)
+                Menu {
+                    Button("Compartir SDR (JPEG)") { let s = selected; Task { await model.share(s, hdr: false); exitSelection() } }
+                    Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } }
+                } label: { barLabel("Compartir", "i-export") }
+                .disabled(selected.isEmpty)
+                barButton("Look", "i-filters") { showLooks = true }
+                    .disabled(selected.isEmpty)
+                Button { deleteTapped() } label: {
+                    barLabel(armDelete ? (selected.count == 1 ? "¿Eliminar?" : "¿Eliminar \(selected.count)?") : "Eliminar", "i-trash")
+                        .foregroundStyle(armDelete ? Color(hex: "#ff7b72") : Color.txt)
+                        .background(armDelete ? Color(hex: "#ff5f56").opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(selected.isEmpty)
+            }
+            .disabled(model.busy)
+            .opacity(model.busy ? 0.4 : 1)
+            .padding(8)
+            .padding(.bottom, 0)
+            .background(Color(hex: "#141416"), in: TopRounded(radius: 22))
+            .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.horizontal, 22) }
+        }
+        .frame(maxWidth: .infinity)
+        .background(alignment: .bottom) { Color(hex: "#141416").frame(height: 30).ignoresSafeArea(edges: .bottom) }
+    }
+
+    private func deleteTapped() {
+        guard !selected.isEmpty else { return }
+        if !armDelete {
+            armDelete = true
+            armTask = Task { try? await Task.sleep(nanoseconds: 3_200_000_000); if !Task.isCancelled { armDelete = false } }
+            return
+        }
+        let n = selected.count
+        model.delete(Set(selected))
+        exitSelection()
+        model.info = n == 1 ? "Foto eliminada" : "\(n) fotos eliminadas"
     }
 
     private func barLabel(_ t: String, _ icon: String) -> some View {
-        VStack(spacing: 3) {
-            Icon(icon, size: 22, lw: 1.6)
-            Text(t).font(.system(size: 10.5))
+        VStack(spacing: 6) {
+            Icon(icon, size: 26, lw: 1.5)
+            Text(t).font(.system(size: 12, weight: .medium)).lineLimit(1)
         }
         .foregroundStyle(Color.txt)
         .frame(maxWidth: .infinity)
+        .frame(height: 64)
+        .contentShape(Rectangle())
     }
 
     private func barButton(_ t: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { barLabel(t, icon) }
+    }
+
+    // MARK: aplicar look a las fotos elegidas
+
+    private var lookSheet: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Aplicar look").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.txt)
+            Text(looks.looks.isEmpty && model.clipboard == nil
+                 ? "Todavía no tienes looks guardados. En el editor: Filtros → «Guardar look» y aparecerán aquí."
+                 : "Se pondrá en \(selected.count) foto\(selected.count == 1 ? "" : "s"). Cada una conserva su recorte.")
+                .font(.system(size: 13)).foregroundStyle(Color.mut)
+                .padding(.bottom, 8)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(looks.looks) { l in
+                        lookRow(l.name, "i-bookmark") { runLook(l) }
+                    }
+                    if model.clipboard != nil {
+                        lookRow("Pegar los ajustes copiados", "i-check") {
+                            let s = selected
+                            showLooks = false
+                            Task { await model.paste(to: s); exitSelection(); model.info = "Ajustes pegados en \(s.count) foto\(s.count == 1 ? "" : "s")" }
+                        }
+                    }
+                    if selected.count == 1 {
+                        lookRow("Copiar los ajustes de esta foto", "i-adjust") {
+                            if let f = selected.first { model.copyEdit(f) }
+                            showLooks = false
+                        }
+                    }
+                }
+            }
+            Button("Cancelar") { showLooks = false }
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.mut)
+                .frame(maxWidth: .infinity).frame(height: 40)
+        }
+        .padding(.horizontal, 20).padding(.top, 22)
+        .background(Color(hex: "#171719").ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func lookRow(_ name: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Icon(icon, size: 20, lw: 1.6).foregroundStyle(Color.soft)
+                Text(name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.txt).lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 16).frame(height: 52)
+            .background(Color.raise, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func runLook(_ l: OwnLook) {
+        let ids = selected
+        showLooks = false
+        Task {
+            let ok = await model.applyLook(l, to: ids)
+            exitSelection()
+            model.info = ok == ids.count ? "Look «\(l.name)» aplicado a \(ok) foto\(ok == 1 ? "" : "s")"
+                                         : "\(ok) de \(ids.count) fotos con el look «\(l.name)»"
+        }
     }
 
     private func checkUpdates() {
@@ -240,5 +482,14 @@ struct GalleryView: View {
                 showExporter = true
             } catch { model.info = "No se pudo crear la copia: \(error.localizedDescription)" }
         }
+    }
+}
+
+/// Rectángulo con solo las esquinas de arriba redondeadas (iOS 16 no tiene UnevenRoundedRectangle).
+struct TopRounded: Shape {
+    var radius: CGFloat
+    func path(in r: CGRect) -> Path {
+        Path(UIBezierPath(roundedRect: r, byRoundingCorners: [.topLeft, .topRight],
+                          cornerRadii: CGSize(width: radius, height: radius)).cgPath)
     }
 }

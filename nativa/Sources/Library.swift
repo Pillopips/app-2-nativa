@@ -64,11 +64,14 @@ final class Library: ObservableObject {
     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     var originalsDir: URL { docs.appendingPathComponent("originals", isDirectory: true) }
     var thumbsDir: URL { docs.appendingPathComponent("thumbs", isDirectory: true) }
+    /// Versión grande (2048 px) con los ajustes, para la vista previa a pantalla completa de la galería.
+    var previewsDir: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("previews", isDirectory: true) }
     private var indexURL: URL { docs.appendingPathComponent("library.json") }
 
     init() {
         try? FileManager.default.createDirectory(at: originalsDir, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: thumbsDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: previewsDir, withIntermediateDirectories: true)
         if let d = try? Data(contentsOf: indexURL) {
             if let l = try? JSONDecoder().decode([Lenient<LibraryItem>].self, from: d) {
                 items = l.compactMap { $0.value }.filter { $0.fileIsSafe }
@@ -102,12 +105,14 @@ final class Library: ObservableObject {
         if items[i].edit == edit { return }
         items[i].edit = edit
         items[i].modified = Date()
+        dropPreview(id)
         persist()
     }
 
     func setHDR(_ id: UUID, _ on: Bool) {
         guard let i = items.firstIndex(where: { $0.id == id }), items[i].hdr != on else { return }
         items[i].hdr = on
+        dropPreview(id)
         persist()
     }
 
@@ -115,7 +120,9 @@ final class Library: ObservableObject {
         for it in items where ids.contains(it.id) {
             try? FileManager.default.removeItem(at: originalsDir.appendingPathComponent(it.file))
             try? FileManager.default.removeItem(at: thumbURL(it.id))
+            dropPreview(it.id)
             thumbCache[it.id] = nil
+            sizeCache[it.file] = nil
         }
         items.removeAll { ids.contains($0.id) }
         persist()
@@ -126,6 +133,21 @@ final class Library: ObservableObject {
     func originalData(_ it: LibraryItem) -> Data? { try? Data(contentsOf: originalsDir.appendingPathComponent(it.file)) }
 
     func thumbURL(_ id: UUID) -> URL { thumbsDir.appendingPathComponent("\(id.uuidString).jpg") }
+
+    func previewURL(_ id: UUID) -> URL { previewsDir.appendingPathComponent("\(id.uuidString).jpg") }
+    func preview(_ id: UUID) -> UIImage? { UIImage(contentsOfFile: previewURL(id).path) }
+    func setPreview(_ id: UUID, jpeg: Data) { try? jpeg.write(to: previewURL(id), options: .atomic) }
+    func dropPreview(_ id: UUID) { try? FileManager.default.removeItem(at: previewURL(id)) }
+
+    private var sizeCache: [String: Int64] = [:]
+    /// Bytes que ocupan los originales guardados en la app.
+    func bytes(_ it: LibraryItem) -> Int64 {
+        if let b = sizeCache[it.file] { return b }
+        let b = ((try? FileManager.default.attributesOfItem(atPath: originalsDir.appendingPathComponent(it.file).path))?[.size] as? NSNumber)?.int64Value ?? 0
+        sizeCache[it.file] = b
+        return b
+    }
+    var totalBytes: Int64 { items.reduce(0) { $0 + bytes($1) } }
 
     private var thumbCache: [UUID: UIImage] = [:]
 

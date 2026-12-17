@@ -425,16 +425,16 @@ final class DevelopSession {
         return engine.context.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: engine.srgb)
     }
 
-    /// Miniatura JPEG (lado largo 480) para la galería.
+    /// Miniatura JPEG (lado largo `side`: 480 para la rejilla, 2048 para la vista previa a pantalla completa).
     /// `hdrBase`: la foto se editó en HDR → la miniatura es la base SDR del HEIC (los colores que se ven en la galería de Fotos).
-    func thumbnail(_ edit: Edit, props: [String: Any] = [:], hdrBase: Bool = false) -> Data? {
+    func thumbnail(_ edit: Edit, props: [String: Any] = [:], hdrBase: Bool = false, side: CGFloat = 480) -> Data? {
         lock.lock(); defer { lock.unlock() }
         guard let img = try? preview(edit, hdr: hdrBase, props: props, hdrBase: hdrBase) else { return nil }
         let e = img.extent
-        let k = 480 / max(e.width, e.height)
+        let k = min(1, side / max(e.width, e.height))
         let small = img.transformed(by: CGAffineTransform(scaleX: k, y: k))
         let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        return engine.context.jpegRepresentation(of: small, colorSpace: engine.srgb, options: [q: 0.8])
+        return engine.context.jpegRepresentation(of: small, colorSpace: engine.srgb, options: [q: side > 1000 ? 0.88 : 0.8])
     }
 
     /// Exportación SDR a resolución completa (JPEG Display P3).
