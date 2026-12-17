@@ -169,6 +169,7 @@ final class EditorModel: ObservableObject {
         if let id = openItem, let s = session {
             library.update(id, edit: edit)
             library.setMask(id, s.mask?.pack())
+            s.previewNoFrame = false; s.maskView = false        // la miniatura lleva el marco y no las zonas del pincel
             library.setHDR(id, hdrView)
             let e = edit, props = photoProps, hdr = hdrView
             thumbsInFlight.insert(id)
