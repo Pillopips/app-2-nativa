@@ -109,6 +109,7 @@ struct EditorScreen: View {
     @State private var organizeTab = "tools"
     @State private var canvasReset = 0        // vuelve la foto a «ajustar» (al cerrar Ajustar)
     @State private var toast: String?
+    @State private var lastCell: String?      // última herramienta o efecto abierto (para volver a esa altura de la fila)
     @State private var toastToken = 0
 
     private let panelHeight: CGFloat = 128
@@ -320,22 +321,30 @@ struct EditorScreen: View {
                     .frame(maxHeight: .infinity)
             }
         case .tools:
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(prefs.visibleTools) { t in
-                        VscoToolCell(icon: t.icon, label: t.name, modified: toolModified(t.id)) { openTool(t.id) }
+            // al volver de una herramienta, la fila sigue donde la dejaste
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) {
+                        ForEach(prefs.visibleTools) { t in
+                            VscoToolCell(icon: t.icon, label: t.name, modified: toolModified(t.id)) { lastCell = t.id; openTool(t.id) }
+                                .id(t.id)
+                        }
                     }
+                    .padding(.horizontal, 10)
+                    .frame(maxHeight: .infinity)
                 }
-                .padding(.horizontal, 10)
-                .frame(maxHeight: .infinity)
+                .onAppear { if let l = lastCell { proxy.scrollTo(l, anchor: .center) } }
             }
         case .effects:
             VStack(spacing: 0) {
                 TextTabs(items: [("fx", "Efectos"), ("dream", "Dream")], sel: fxCat) { fxCat = $0 }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .center, spacing: fxCat == "dream" ? 8 : 2) { effectsRow }
-                        .padding(.horizontal, 10)
-                        .frame(maxHeight: .infinity)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .center, spacing: fxCat == "dream" ? 8 : 2) { effectsRow }
+                            .padding(.horizontal, 10)
+                            .frame(maxHeight: .infinity)
+                    }
+                    .onAppear { if let l = lastCell { proxy.scrollTo(l, anchor: .center) } }
                 }
                 .id(fxCat)
             }
@@ -379,8 +388,10 @@ struct EditorScreen: View {
 
     private func pieceCell(_ g: ToolGroup) -> some View {
         VscoToolCell(icon: g.icon, label: g.name, modified: changed(g.items.map { $0.id } + [g.options?.id].compactMap { $0 })) {
+            lastCell = "fx-" + g.name
             open(Focus(title: g.name, items: g.items, options: g.options, seed: g.seed))
         }
+        .id("fx-" + g.name)
     }
 
     private func items(_ group: String) -> [ToolItem] {
@@ -804,19 +815,14 @@ struct FocusPanel: View {
 
     // MARK: Grano: cantidad, tamaño, nitidez y color; los tipos; y el ajuste fino
 
+    /// Como VSCO: Intensidad, Tamaño y Color a la vista; Nitidez, los tipos de grano y el resto en «Ajustes avanzados».
     @ViewBuilder private var grainContent: some View {
-        ForEach(focus.items) { it in slider(it, label: it.label) }
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(UIData.grainTypes) { gt in
-                    WebPill(title: gt.name, on: false, height: 34) { model.applyGrainType(gt) }
-                }
-            }
-        }
-        .padding(.vertical, 4)
+        slider(ToolItem(id: "grain", label: "Intensidad"), label: "Intensidad")
+        slider(ToolItem(id: "grainSize", label: "Tamaño"), label: "Tamaño")
+        slider(ToolItem(id: "grainColor", label: "Color"), label: "Color")
         Button { withAnimation(.easeOut(duration: 0.2)) { fineGrain.toggle() } } label: {
             HStack(spacing: 6) {
-                Text("Ajuste fino").font(.system(size: 13, weight: .semibold))
+                Text("Ajustes avanzados").font(.system(size: 13, weight: .semibold))
                 Icon("i-chev", size: 14, lw: 2).rotationEffect(.degrees(fineGrain ? 180 : 0))
                 Spacer()
             }
@@ -824,6 +830,15 @@ struct FocusPanel: View {
         }
         .buttonStyle(.plain)
         if fineGrain {
+            slider(ToolItem(id: "grainRough", label: "Nitidez"), label: "Nitidez")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(UIData.grainTypes) { gt in
+                        WebPill(title: gt.name, on: false, height: 34) { model.applyGrainType(gt) }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
             ForEach(ParamTable.group("Grano avanzado").map { ToolItem(id: $0.def.id, label: $0.def.label) }) { it in slider(it, label: it.label) }
         }
     }
@@ -1025,9 +1040,12 @@ struct FilterStrip: View {
         if bare {
             tiles
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .center, spacing: 6) { tiles }
-                    .padding(.leading, 12).padding(.trailing, 18)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .center, spacing: 6) { tiles }
+                        .padding(.leading, 12).padding(.trailing, 18)
+                }
+                .onAppear { if let f = model.edit.filterId { proxy.scrollTo(f, anchor: .center) } }
             }
         }
     }
@@ -1058,6 +1076,7 @@ struct FilterStrip: View {
             }
         }
         .task { await model.loadThumb(e.fid) }
+        .id(e.fid ?? "none")
     }
 }
 
