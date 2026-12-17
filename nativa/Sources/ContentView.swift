@@ -398,6 +398,12 @@ struct EditorScreen: View {
         }
     }
 
+    /// Cierra la hoja abierta y abre otra cuando ha terminado de bajar.
+    private func switchSheet(_ next: EdSheet) {
+        sheet = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { sheet = next }
+    }
+
     private var nextRows: [SheetRow] {
         let sdr = model.exportPNG ? "SDR · PNG" : "SDR · JPG"
         let hdrRec = model.hdrCapable && model.hdrView
@@ -416,7 +422,7 @@ struct EditorScreen: View {
         r.append(SheetRow(icon: "i-export", title: "Compartir", detail: hdrRec ? "HDR · HEIC" : sdr) {
             sheet = nil; Task { await model.shareCurrent(hdr: hdrRec) }
         })
-        r.append(SheetRow(icon: "i-adjust", title: "Opciones de exportación") { sheet = .exportOpts })
+        r.append(SheetRow(icon: "i-adjust", title: "Opciones de exportación") { switchSheet(.exportOpts) })
         return r
     }
 
@@ -426,9 +432,9 @@ struct EditorScreen: View {
                 sheet = nil; open(Focus(title: "Historial", items: [], special: .history))
             },
             SheetRow(icon: "i-menu", title: "Organizar barra de herramientas", detail: "Herramientas, preajustes favoritos y fórmulas") {
-                organizeTab = "tools"; sheet = .organize
+                organizeTab = "tools"; switchSheet(.organize)
             },
-            SheetRow(icon: "i-export", title: "Opciones de exportación") { sheet = .exportOpts },
+            SheetRow(icon: "i-export", title: "Opciones de exportación") { switchSheet(.exportOpts) },
             SheetRow(icon: "i-reset", title: "Restablecer todo", destructive: true) { sheet = nil; model.resetAll() },
         ]
     }
