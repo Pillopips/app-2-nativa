@@ -2,16 +2,23 @@ import CoreImage
 import MetalKit
 import SwiftUI
 
-/// Lienzo Metal: dibuja la foto revelada ajustada al tamaño de la pantalla.
+/// Lienzo Metal: dibuja la foto revelada ajustada a la pantalla, con los gestos de la web:
+/// dos dedos = ampliar y mover a la vez · un dedo con la foto ampliada = mover · doble toque = ajustar / ampliar ·
+/// mantener pulsado = ver el original (al soltar vuelven los ajustes).
 struct MetalCanvas: UIViewRepresentable {
     var image: CIImage?
     var tick: Int
+    var interactive = true                 // en Recortar los gestos son del marco de recorte
+    var resetToken = 0                     // al cambiar, vuelve a «ajustar»
+    var onCompare: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MTKView {
         let v = MTKView(frame: .zero, device: ImageEngine.shared.device)
-        v.delegate = context.coordinator
+        let c = context.coordinator
+        v.delegate = c
+        c.view = v
         v.framebufferOnly = false
         // Siempre en coma flotante con EDR: lo SDR se ve igual y lo HDR puede pasar del blanco de la pantalla (luces de verdad)
         v.colorPixelFormat = .rgba16Float
@@ -23,18 +30,146 @@ struct MetalCanvas: UIViewRepresentable {
         v.layer.contentsGravity = .resizeAspect      // al cambiar de tamaño (modo herramienta) la última imagen no se deforma
         v.enableSetNeedsDisplay = true
         v.backgroundColor = UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
+        v.isMultipleTouchEnabled = true
+
+        let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinch(_:)))
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        let dbl = UITapGestureRecognizer(target: c, action: #selector(Coordinator.doubleTap(_:)))
+        dbl.numberOfTapsRequired = 2
+        let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.hold(_:)))
+        hold.minimumPressDuration = 0.14
+        hold.allowableMovement = 9
+        for g in [pinch, pan, dbl, hold] as [UIGestureRecognizer] { g.delegate = c; v.addGestureRecognizer(g) }
+        c.pinchG = pinch; c.panG = pan; c.holdG = hold
         return v
     }
 
     func updateUIView(_ v: MTKView, context: Context) {
-        context.coordinator.image = image
+        let c = context.coordinator
+        c.image = image
+        c.onCompare = onCompare
+        c.interactive = interactive
+        if c.resetToken != resetToken || !interactive { c.resetToken = resetToken; c.zoom = 1; c.off = .zero }
         v.setNeedsDisplay()
     }
 
-    final class Coordinator: NSObject, MTKViewDelegate {
+    final class Coordinator: NSObject, MTKViewDelegate, UIGestureRecognizerDelegate {
+        weak var view: MTKView?
         var image: CIImage?
+        var onCompare: (Bool) -> Void = { _ in }
+        var interactive = true
+        var resetToken = 0
+        var zoom: CGFloat = 1                // sobre «ajustar»
+        var off: CGPoint = .zero             // desplazamiento del centro de la foto, en puntos de pantalla (y hacia abajo)
+        var pinchG: UIPinchGestureRecognizer?
+        var panG: UIPanGestureRecognizer?
+        var holdG: UILongPressGestureRecognizer?
+        private var lastPinch: (scale: CGFloat, loc: CGPoint)?
+        private var comparing = false
+        private let maxZoom: CGFloat = 8
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.setNeedsDisplay() }
+
+        // MARK: geometría
+
+        /// Escala de «ajustar» en puntos de pantalla por píxel de la imagen.
+        private func fitScale(_ v: UIView) -> CGFloat {
+            guard let e = image?.extent, e.width > 0, e.height > 0 else { return 1 }
+            return min(v.bounds.width / e.width, v.bounds.height / e.height)
+        }
+
+        /// Mantiene la foto dentro de la vista (sin huecos al ampliar; centrada si cabe).
+        private func clamp(_ v: UIView) {
+            guard let e = image?.extent else { return }
+            zoom = min(max(zoom, 1), maxZoom)
+            let s = fitScale(v) * zoom
+            let mx = max(0, (e.width * s - v.bounds.width) / 2), my = max(0, (e.height * s - v.bounds.height) / 2)
+            off.x = min(max(off.x, -mx), mx)
+            off.y = min(max(off.y, -my), my)
+        }
+
+        /// Amplía a `z` manteniendo quieto el punto de la pantalla `p`.
+        private func zoom(to z: CGFloat, at p: CGPoint, in v: UIView) {
+            let z2 = min(max(z, 1), maxZoom)
+            let c = CGPoint(x: v.bounds.midX, y: v.bounds.midY)
+            let k = z2 / zoom
+            off.x = (off.x - (p.x - c.x)) * k + (p.x - c.x)
+            off.y = (off.y - (p.y - c.y)) * k + (p.y - c.y)
+            zoom = z2
+            clamp(v)
+        }
+
+        // MARK: gestos
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool {
+            (g === pinchG && o === panG) || (g === panG && o === pinchG)
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard interactive, image != nil else { return false }
+            if g === panG { return zoom > 1.001 }        // con la foto ajustada, arrastrar un dedo no hace nada
+            return true
+        }
+
+        @objc func pinch(_ g: UIPinchGestureRecognizer) {
+            guard let v = view else { return }
+            endCompare()
+            let loc = g.location(in: v)
+            switch g.state {
+            case .began:
+                lastPinch = (g.scale, loc)
+            case .changed:
+                guard let l = lastPinch else { lastPinch = (g.scale, loc); return }
+                off.x += loc.x - l.loc.x; off.y += loc.y - l.loc.y       // primero se mueve con el centro de los dedos…
+                zoom(to: zoom * g.scale / l.scale, at: loc, in: v)       // …y luego se amplía alrededor de él
+                lastPinch = (g.scale, loc)
+                v.setNeedsDisplay()
+            default:
+                lastPinch = nil
+            }
+        }
+
+        @objc func pan(_ g: UIPanGestureRecognizer) {
+            guard let v = view, g.numberOfTouches <= 1 || g.state == .ended else { return }
+            endCompare()
+            let t = g.translation(in: v)
+            off.x += t.x; off.y += t.y
+            g.setTranslation(.zero, in: v)
+            clamp(v)
+            v.setNeedsDisplay()
+        }
+
+        @objc func doubleTap(_ g: UITapGestureRecognizer) {
+            guard let v = view, image != nil else { return }
+            endCompare()
+            if zoom > 1.01 {
+                zoom = 1; off = .zero
+            } else {
+                // 100 %: un píxel de la vista previa = un píxel de la pantalla (al menos el doble que «ajustar»)
+                let px = 1 / (fitScale(v) * v.contentScaleFactor)
+                zoom(to: max(2, px), at: g.location(in: v), in: v)
+            }
+            v.setNeedsDisplay()
+        }
+
+        @objc func hold(_ g: UILongPressGestureRecognizer) {
+            switch g.state {
+            case .began:
+                if pinchG?.state == .changed || pinchG?.state == .began { return }
+                comparing = true
+                onCompare(true)
+            case .ended, .cancelled, .failed:
+                endCompare()
+            default: break
+            }
+        }
+
+        private func endCompare() {
+            if comparing { comparing = false; onCompare(false) }
+        }
+
+        // MARK: dibujo
 
         func draw(in view: MTKView) {
             let engine = ImageEngine.shared
@@ -43,13 +178,17 @@ struct MetalCanvas: UIViewRepresentable {
             let bounds = CGRect(x: 0, y: 0, width: w, height: h)
             var out = CIImage(color: CIColor(red: 0.06, green: 0.06, blue: 0.07)).cropped(to: bounds)
             if let img = image {
+                clamp(view)
                 let e = img.extent
-                let s = min(w / e.width, h / e.height)
+                let px = view.bounds.width > 0 ? w / view.bounds.width : view.contentScaleFactor     // píxeles por punto
+                let s = min(w / e.width, h / e.height) * zoom
+                let tx = (w - e.width * s) / 2 + off.x * px
+                let ty = (h - e.height * s) / 2 - off.y * px        // la imagen de Core Image va con y hacia arriba
                 let fit = img
                     .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
                     .transformed(by: CGAffineTransform(scaleX: s, y: s))
-                    .transformed(by: CGAffineTransform(translationX: (w - e.width * s) / 2, y: (h - e.height * s) / 2))
-                out = fit.composited(over: out)
+                    .transformed(by: CGAffineTransform(translationX: tx, y: ty))
+                out = fit.cropped(to: bounds).composited(over: out)
             }
             let dest = CIRenderDestination(mtlTexture: drawable.texture, commandBuffer: cb)
             dest.colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)

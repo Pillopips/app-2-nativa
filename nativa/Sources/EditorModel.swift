@@ -356,6 +356,14 @@ final class EditorModel: ObservableObject {
 
     // MARK: exportar
 
+    /// Opciones de exportación (se recuerdan): formato de la versión SDR y calidad.
+    @Published var exportPNG = UserDefaults.standard.bool(forKey: "export.png") {
+        didSet { UserDefaults.standard.set(exportPNG, forKey: "export.png") }
+    }
+    @Published var exportQuality: Double = (UserDefaults.standard.object(forKey: "export.q") as? Double) ?? 0.95 {
+        didSet { UserDefaults.standard.set(exportQuality, forKey: "export.q") }
+    }
+
     func export(hdr: Bool) async {
         guard let s = session else { return }
         busy = true
@@ -364,20 +372,21 @@ final class EditorModel: ObservableObject {
         let e = edit
         let props = photoProps
         let t0 = Date()
+        let png = exportPNG, q = exportQuality
         let result: Result<Data, Error> = await Task.detached(priority: .userInitiated) {
             do {
                 defer { ImageEngine.shared.trim() }
-                if hdr { return .success(try s.exportHDR(e, props: props)) }
-                return .success(try s.exportSDR(e, props: props))
+                if hdr { return .success(try s.exportHDR(e, props: props, quality: q)) }
+                return .success(try s.exportSDR(e, props: props, png: png, quality: q))
             } catch { return .failure(error) }
         }.value
         switch result {
         case .failure(let err):
             info = "Error al exportar: \(err.localizedDescription)"
         case .success(let data):
-            let ok = await Library.saveToPhotos(data, type: hdr ? .heic : .jpeg)
+            let ok = await Library.saveToPhotos(data, type: hdr ? .heic : (png ? .png : .jpeg))
             let mb = Double(data.count) / 1_000_000
-            info = ok ? String(format: "Guardada en «%@» (%@) · %.1f MB · %.1f s", Library.albumName, hdr ? "HDR" : "SDR", mb, Date().timeIntervalSince(t0))
+            info = ok ? String(format: "Guardada en «%@» (%@) · %.1f MB · %.1f s", Library.albumName, hdr ? "HDR" : (png ? "PNG" : "SDR"), mb, Date().timeIntervalSince(t0))
                       : "No se pudo guardar en Fotos (revisa el permiso)"
         }
     }
@@ -390,6 +399,7 @@ final class EditorModel: ObservableObject {
         defer { busy = false }
         var urls: [URL] = []
         var failed = 0
+        let png = exportPNG, q = exportQuality
         for id in ids {
             guard let it = library.item(id), let data = library.originalData(it) else { failed += 1; continue }
             let typeId = it.typeId, e = it.edit, name = it.name
@@ -398,12 +408,13 @@ final class EditorModel: ObservableObject {
                 defer { ImageEngine.shared.trim() }
                 guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
                 o.session.fileName = name
-                if hdr { return try? o.session.exportHDR(e, props: o.props) }
-                return try? o.session.exportSDR(e, props: o.props)
+                if hdr { return try? o.session.exportHDR(e, props: o.props, quality: q) }
+                return try? o.session.exportSDR(e, props: o.props, png: png, quality: q)
             }.value
             guard let d = out else { failed += 1; continue }
-            let isHeic = d.count > 12 && String(data: d.subdata(in: 4..<12), encoding: .ascii)?.hasPrefix("ftyp") == true
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Editor2-\(id.uuidString.prefix(8)).\(isHeic ? "heic" : "jpg")")
+            let ext = hdr ? "heic" : (png ? "png" : "jpg")
+            let base = (it.name.map { ($0 as NSString).deletingPathExtension } ?? "Editor2-\(id.uuidString.prefix(8))") + "-editada"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(base).\(ext)")
             try? d.write(to: url, options: .atomic)
             urls.append(url)
         }

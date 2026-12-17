@@ -311,6 +311,8 @@ struct WebSlider: View {
     var label: String? = nil
     var valueText: String = ""
     var onEnd: () -> Void = {}
+    @State private var lastTap = Date.distantPast       // doble toque = vuelve a su valor de partida (como en la web)
+    @State private var startValue: Float?
 
     var body: some View {
         GeometryReader { g in
@@ -355,12 +357,26 @@ struct WebSlider: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
+                    if startValue == nil { startValue = value }
                     let x = min(max(0, v.location.x - th / 2), w)
                     var nv = range.lowerBound + Float(x / w) * span
                     if let o2 = origin, abs(nv - o2) < span * 0.012 { nv = o2 }    // se engancha al valor por defecto
                     value = nv
                 }
-                .onEnded { _ in onEnd() })
+                .onEnded { v in
+                    let tapLike = hypot(v.translation.width, v.translation.height) < 8
+                    if tapLike {
+                        if Date().timeIntervalSince(lastTap) < 0.35 {
+                            value = origin ?? startValue ?? value            // doble toque: al valor de partida
+                            lastTap = .distantPast
+                        } else {
+                            if let s0 = startValue { value = s0 }            // un toque suelto no mueve el deslizador
+                            lastTap = Date()
+                        }
+                    } else { lastTap = .distantPast }
+                    startValue = nil
+                    onEnd()
+                })
         }
         .frame(height: 62)
     }

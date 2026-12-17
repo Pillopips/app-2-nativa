@@ -438,7 +438,7 @@ final class DevelopSession {
     }
 
     /// Exportación SDR a resolución completa (JPEG Display P3).
-    func exportSDR(_ edit0: Edit, props: [String: Any] = [:]) throws -> Data {
+    func exportSDR(_ edit0: Edit, props: [String: Any] = [:], png: Bool = false, quality: Double = 0.95) throws -> Data {
         lock.lock(); defer { lock.unlock() }
         let ef = LookLibrary.effective(edit0)
         let edit = ef.edit
@@ -452,15 +452,21 @@ final class DevelopSession {
                            extras: extras(for: edit, scale: 1, props: props))
         }
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+        if png {
+            guard let d = engine.context.pngRepresentation(of: ci, format: .RGBA8, colorSpace: engine.displayP3) else {
+                throw EngineError.msg("Core Image no pudo crear el PNG")
+            }
+            return d
+        }
         let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        guard let d = engine.context.jpegRepresentation(of: ci, colorSpace: engine.displayP3, options: [q: 0.95]) else {
+        guard let d = engine.context.jpegRepresentation(of: ci, colorSpace: engine.displayP3, options: [q: quality]) else {
             throw EngineError.msg("Core Image no pudo crear el JPEG")
         }
         return d
     }
 
     /// Exportación HDR: base SDR con la curva de VSCO + versión HDR; Core Image deriva el mapa de ganancia (HEIC Display P3).
-    func exportHDR(_ edit0: Edit, props: [String: Any] = [:]) throws -> Data {
+    func exportHDR(_ edit0: Edit, props: [String: Any] = [:], quality: Double = 0.95) throws -> Data {
         lock.lock(); defer { lock.unlock() }
         let ef = LookLibrary.effective(edit0)
         let edit = ef.edit
@@ -481,7 +487,9 @@ final class DevelopSession {
         let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.srgb])
         let hdrCI = CIImage(cvPixelBuffer: hdr.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
         do {
-            if let d = try engine.context.heifRepresentation(of: baseCI, format: .RGBA8, colorSpace: engine.displayP3, options: [.hdrImage: hdrCI]) { return d }
+            let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+            if let d = try engine.context.heifRepresentation(of: baseCI, format: .RGBA8, colorSpace: engine.displayP3,
+                                                             options: [.hdrImage: hdrCI, q: quality]) { return d }
             throw EngineError.msg("Core Image no devolvió datos")
         } catch {
             if error is EngineError { throw error }

@@ -109,6 +109,8 @@ struct EditorScreen: View {
     @State private var askExport = false
     @State private var scrollTarget: String?  // chip pulsado: la tira salta a esa sección
     @State private var chipLock = Date.distantPast   // mientras salta, el chip pulsado no cambia
+    @State private var canvasReset = 0
+    @State private var showExportOpts = false                // vuelve la foto a «ajustar» (al cambiar el recorte)
 
     private let adjustSections = ["Luz", "Color", "Detalle", "Look", "Tono dividido", "HSL", "Curvas", "Grano"]
     private let fxSections = ["Efectos", "Marco"]
@@ -117,17 +119,13 @@ struct EditorScreen: View {
         VStack(spacing: 0) {
             if focus == nil { topBar }
             ZStack {
-                MetalCanvas(image: model.preview, tick: model.previewTick)
+                // gestos como en la web: pellizco = ampliar y mover, doble toque = ajustar / ampliar, mantener = original
+                MetalCanvas(image: model.preview, tick: model.previewTick, interactive: !(tab == .crop && focus == nil),
+                            resetToken: canvasReset, onCompare: { on in model.comparing = on })
                 if tab == .crop && focus == nil && !model.comparing { CropOverlay(model: model) }
                 if model.busy { ProgressView().tint(.white) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            // mantener pulsada la foto = original; al soltar vuelven los ajustes (como en la app web)
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !model.comparing { model.comparing = true } }
-                .onEnded { _ in model.comparing = false },
-                     including: tab == .crop && focus == nil ? .subviews : .all)
             if !model.info.isEmpty && focus == nil {
                 Text(model.info)
                     .font(.system(size: 10.5))
@@ -159,8 +157,11 @@ struct EditorScreen: View {
             if model.hdrCapable {
                 Button(model.hdrView ? "HDR (HEIC) · recomendado" : "HDR (HEIC)") { Task { await model.export(hdr: true) } }
             }
-            Button(model.hdrView ? "SDR (JPEG)" : "SDR (JPEG) · recomendado") { Task { await model.export(hdr: false) } }
+            let sdr = model.exportPNG ? "SDR (PNG)" : "SDR (JPEG)"
+            Button(model.hdrView ? sdr : "\(sdr) · recomendado") { Task { await model.export(hdr: false) } }
+            Button("Opciones de exportación…") { showExportOpts = true }
         }
+        .sheet(isPresented: $showExportOpts) { ExportOptionsSheet(model: model) }
     }
 
     private var stripHeight: CGFloat {
@@ -201,6 +202,7 @@ struct EditorScreen: View {
                 .disabled(model.busy)
             Menu {
                 Button { lookName = ""; askLook = true } label: { Label("Guardar look", systemImage: "bookmark") }
+                Button { showExportOpts = true } label: { Label("Opciones de exportación", systemImage: "square.and.arrow.up") }
                 Button(role: .destructive) { model.resetAll() } label: { Label("Restablecer todo", systemImage: "arrow.counterclockwise") }
             } label: { Icon("i-more", lw: 1.5).frame(width: 44, height: 44) }
         }
@@ -1016,6 +1018,59 @@ struct HistoryPanel: View {
                     }
                 }
                 .padding(.horizontal, 18)
+            }
+        }
+    }
+}
+
+/// Opciones de exportación (como el desplegable de Exportar de la web): formato de la versión SDR y calidad. Se recuerdan.
+struct ExportOptionsSheet: View {
+    @ObservedObject var model: EditorModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Opciones de exportación").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.txt)
+            field("Formato (SDR)") {
+                seg(["JPG", "PNG"], on: model.exportPNG ? 1 : 0) { model.exportPNG = $0 == 1 }
+            }
+            if !model.exportPNG || model.hdrCapable {
+                field("Calidad") {
+                    let qs: [Double] = [0.85, 0.95, 1]
+                    seg(["Media", "Alta", "Máxima"], on: qs.firstIndex { abs($0 - model.exportQuality) < 0.001 } ?? 1) { model.exportQuality = qs[$0] }
+                }
+            }
+            Text(model.exportPNG
+                 ? "PNG: sin pérdida y en Display P3; ocupa mucho más. El HDR siempre se guarda en HEIC."
+                 : "JPG en Display P3. El HDR se guarda en HEIC con la misma calidad.")
+                .font(.system(size: 13)).foregroundStyle(Color.mut)
+            Button("Listo") { dismiss() }
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.mut)
+                .frame(maxWidth: .infinity).frame(height: 40)
+        }
+        .padding(.horizontal, 20).padding(.top, 22)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(hex: "#171719").ignoresSafeArea())
+        .presentationDetents([.height(330)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func field<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.soft)
+            c()
+        }
+    }
+
+    private func seg(_ opts: [String], on: Int, _ pick: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 4) {
+            ForEach(opts.indices, id: \.self) { i in
+                Button { pick(i) } label: {
+                    Text(opts[i]).font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(i == on ? Color.chipOnTxt : Color.soft)
+                        .frame(maxWidth: .infinity).frame(height: 36)
+                        .background(i == on ? Color.chipOn : Color.raise, in: RoundedRectangle(cornerRadius: 10))
+                }
             }
         }
     }
