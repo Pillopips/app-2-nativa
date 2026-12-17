@@ -101,6 +101,9 @@ constant float TX[21] = {0, 21, 33, 45, 57, 69, 81, 93, 105, 117, 129, 141, 153,
 constant float TY[21] = {32, 34, 39, 46, 52, 59, 64, 70, 76, 83, 90, 99, 108.5, 122, 138, 158, 184, 214, 242, 249, 250};
 constant float GX[12] = {0, 0.1, 0.175, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95, 1.0};
 constant float GY[12] = {0.2, 0.2, 0.22, 0.28, 0.32, 0.37, 0.39, 0.39, 0.41, 0.48, 0.8, 1.0};
+// Base del HDR de VSCO SIN filtro: casi neutra, con un poco más de contraste (medida en la foto de la plaza, sin filtro).
+// Con filtro (P5…) VSCO oscurece y tiñe la base mucho más: esa es la curva por canal PCR/PCG/PCB (medida con filtro).
+constant float PCN[21] = {0.0f, 16.6f, 24.4f, 33.6f, 43.8f, 54.1f, 64.7f, 75.9f, 88.3f, 101.0f, 115.1f, 129.7f, 150.3f, 171.0f, 186.5f, 201.5f, 214.7f, 227.1f, 237.9f, 247.8f, 255.0f};
 constant float PCR[21] = {HDR_KNOTS_R};
 constant float PCG[21] = {HDR_KNOTS_G};
 constant float PCB[21] = {HDR_KNOTS_B};
@@ -311,10 +314,9 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         }
         float3 fo = clamp(frL.rgb, float3(0.0f), float3(1.0f));
         if (X.hdr < 0.5f) { outSDR.write(float4(fo, 1.0f), gid); return; }
-        float3 pcf = float3(pcurve(PCR, fo.r), pcurve(PCG, fo.g), pcurve(PCB, fo.b));
-        float3 bf = fo + X.bodyK * (pcf - fo);
-        outBase.write(float4(bf, 1.0f), gid);
-        outHDR.write(float4(s2l(bf), 1.0f), gid);    // el marco no lleva ganancia HDR
+        // el marco no lleva la curva de la base ni ganancia HDR: sale igual que en SDR (un marco blanco sigue blanco)
+        outBase.write(float4(fo, 1.0f), gid);
+        outHDR.write(float4(s2l(fo), 1.0f), gid);
         return;
     }
     float maxdim = max(size.x, size.y);
@@ -578,8 +580,11 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (X.hdr < 0.5f) outSDR.write(float4(res, 1.0f), gid);
 
     if (X.hdr > 0.5f) {
-        // Base del archivo HDR: la curva por canal que mide el HEIC de VSCO frente a su JPG SDR
-        float3 pc = float3(pcurve(PCR, res.r), pcurve(PCG, res.g), pcurve(PCB, res.b));
+        // Base del archivo HDR: la curva que mide el HEIC de VSCO frente a su JPG SDR. Depende de si hay filtro:
+        // sin filtro casi neutra (PCN); con filtro, la de VSCO con filtro (PCR/PCG/PCB), según la intensidad del filtro.
+        float3 pcf = float3(pcurve(PCR, res.r), pcurve(PCG, res.g), pcurve(PCB, res.b));
+        float3 pcn = float3(pcurve(PCN, res.r), pcurve(PCN, res.g), pcurve(PCN, res.b));
+        float3 pc = mix(pcn, pcf, clamp(X.lutAmt, 0.0f, 1.0f));
         float3 b = res + X.bodyK * (pc - res);
         float y = dot(s2l(res), LUMA);
         float e = l2s1(y);
