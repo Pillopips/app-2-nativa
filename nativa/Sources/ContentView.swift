@@ -27,7 +27,7 @@ enum Features {
 
 /// Herramienta abierta («modo foco»): la foto crece y abajo quedan solo sus controles con ✕ · nombre · ✓.
 struct Focus {
-    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves, layer, brush, crop, grain, history }
+    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves, layer, brush, crop, grain, history, borders }
     var title: String
     var items: [ToolItem]
     var options: OptionRow? = nil
@@ -277,7 +277,7 @@ struct EditorScreen: View {
     }
 
     private var fxIds: [String] {
-        UIData.fx.flatMap { $0.items.map { $0.id } } + ["leakType", "frStyle"] + ParamTable.group("Dream").map { $0.def.id }
+        UIData.fx.flatMap { $0.items.map { $0.id } } + ["leakType"] + ParamTable.group("Dream").map { $0.def.id }
     }
 
     private func dot(_ t: EdTab) -> Bool {
@@ -313,7 +313,7 @@ struct EditorScreen: View {
             }
         case .effects:
             VStack(spacing: 0) {
-                TextTabs(items: [("fx", "Efectos"), ("dream", "Dream"), ("borders", "Bordes")], sel: fxCat) { fxCat = $0 }
+                TextTabs(items: [("fx", "Efectos"), ("dream", "Dream")], sel: fxCat) { fxCat = $0 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .center, spacing: fxCat == "dream" ? 8 : 2) { effectsRow }
                         .padding(.horizontal, 10)
@@ -354,20 +354,6 @@ struct EditorScreen: View {
             FilterStrip(model: model, cat: "dream", bare: true) { title in open(Focus(title: title, items: [], special: .strength)) }
             VerticalHeader(text: "Ajustes")
             ForEach(UIData.dream) { g in pieceCell(g) }
-        case "borders":
-            VscoToolCell(icon: "i-frame", label: "Estilo", modified: changed(["frStyle", "frThick", "frFit"])) {
-                open(Focus(title: "Estilo", items: [ToolItem(id: "frThick", label: "Grosor")], special: .frameStyle))
-            }
-            VscoToolCell(icon: "t-hue", label: "Color", modified: changed(["frHue", "frSat", "frLum"])) {
-                open(Focus(title: "Color", items: [ToolItem(id: "frHue", label: "Tono"), ToolItem(id: "frSat", label: "Intensidad"),
-                                                    ToolItem(id: "frLum", label: "Brillo")], special: .frameColor))
-            }
-            VscoToolCell(icon: "t-vig", label: "Forma", modified: changed(["frRound", "frShadow"])) {
-                open(Focus(title: "Forma", items: [ToolItem(id: "frRound", label: "Esquinas"), ToolItem(id: "frShadow", label: "Sombra")]))
-            }
-            VscoToolCell(icon: "t-rough", label: "Variación", modified: changed(["frRough"])) {
-                open(Focus(title: "Variación", items: [ToolItem(id: "frRough", label: "Irregularidad")], seed: "frSeed"))
-            }
         default:
             ForEach(UIData.fx) { g in pieceCell(g) }
         }
@@ -401,6 +387,13 @@ struct EditorScreen: View {
         case "hsl": open(Focus(title: t.name, items: [], special: .hsl))
         case "curves": open(Focus(title: t.name, items: [], special: .curves))
         case "grain": open(Focus(title: t.name, items: items("Grano"), special: .grain))
+        case "borders":
+            open(Focus(title: t.name, items: [ToolItem(id: "frThick", label: "Grosor")], special: .borders))
+            if model.edit[P.frStyle] < 0.5 {
+                // como VSCO: al abrir Bordes ya se ve un borde blanco liso en un lienzo cuadrado (✕ lo quita)
+                model.edit[P.frStyle] = 1; model.edit[P.frFit] = 2
+                model.edit[P.frHue] = 40; model.edit[P.frSat] = 0; model.edit[P.frLum] = 1
+            }
         default:
             let ids = EdTools.params[id] ?? []
             open(Focus(title: t.name, items: ids.map { ToolItem(id: $0, label: ParamTable.index[$0].map { ParamTable.defs[$0].label } ?? $0) }))
@@ -473,6 +466,8 @@ struct FocusPanel: View {
     let cancel: () -> Void
     let done: () -> Void
     @State private var fineGrain = false
+    @State private var customColor = false
+    @State private var moreBorder = false
 
     private func binding(_ i: Int) -> Binding<Float> {
         Binding(get: { model.shown(i) }, set: { model.setShown(i, $0) })
@@ -522,6 +517,8 @@ struct FocusPanel: View {
             CropPanel(model: model).padding(.horizontal, -26)
         case .grain:
             grainContent
+        case .borders:
+            bordersContent
         case .history:
             HistoryPanel(model: model).frame(height: 250).padding(.horizontal, -26)
         case .none:
@@ -536,12 +533,12 @@ struct FocusPanel: View {
         let hex = UIData.bands.indices.contains(k) ? UIData.bands[k].color : "#ffffff"
         let h = HexColor.hue(hex)
         let c = Color(hex: hex)
-        slider(ToolItem(id: "hslH\(k)", label: "Tono"), label: "Tono",
+        slider(ToolItem(id: "hslH\(k)", label: "H"), label: "H",
                gradient: [Color(hue: (h - 0.09 + 1).truncatingRemainder(dividingBy: 1), saturation: 0.8, brightness: 0.95), c,
                           Color(hue: (h + 0.09).truncatingRemainder(dividingBy: 1), saturation: 0.8, brightness: 0.95)])
-        slider(ToolItem(id: "hslS\(k)", label: "Saturación"), label: "Saturación",
+        slider(ToolItem(id: "hslS\(k)", label: "S"), label: "S",
                gradient: [Color(white: 0.55), c])
-        slider(ToolItem(id: "hslL\(k)", label: "Luminosidad"), label: "Luminosidad",
+        slider(ToolItem(id: "hslL\(k)", label: "L"), label: "L",
                gradient: [Color(hue: h, saturation: 0.9, brightness: 0.22), c, Color(hue: h, saturation: 0.25, brightness: 1)])
         HStack(spacing: 0) {
             ForEach(UIData.bands.indices, id: \.self) { j in
@@ -573,12 +570,12 @@ struct FocusPanel: View {
                                                          ("#3cc4c4", 180), ("#4a7de8", 220), ("#8e5ae0", 270), ("#d94fb0", 320)]
 
     @ViewBuilder private var splitContent: some View {
-        let z = ["sh", "mid", "hi"][min(max(idx, 0), 2)]
+        let z = ["sh", "hi"][min(max(idx, 0), 1)]
         let hi = ParamTable.index["\(z)Hue"], si = ParamTable.index["\(z)Sat"]
         let sat = si.map { model.edit[$0] } ?? 0
         let hue = hi.map { model.edit[$0] } ?? 0
         HStack(spacing: 26) {
-            ForEach(Array(["Sombras", "Medios", "Luces"].enumerated()), id: \.0) { k, n in
+            ForEach(Array(["Tono de sombras", "Tono de resaltos"].enumerated()), id: \.0) { k, n in
                 Button { idx = k } label: {
                     Text(n).font(.system(size: 13, weight: idx == k ? .semibold : .regular))
                         .foregroundStyle(idx == k ? Color.white : Color.mut)
@@ -665,6 +662,105 @@ struct FocusPanel: View {
         }
         .padding(.vertical, 4)
         ForEach(focus.items) { it in slider(it, label: it.label) }
+    }
+
+    // MARK: Bordes como VSCO: grosor, círculos de color y, debajo, el estilo, el formato y el número de variante
+
+    private static let borderColors: [(String, [Float])] = [("Blanco", [40, 0, 1]), ("Negro", [40, 0, 0]), ("Gris claro", [40, 0, 0.8]),
+                                                            ("Gris", [40, 0, 0.5]), ("Crema", [45, 0.3, 0.94]), ("Amarillo", [46, 0.9, 0.6]),
+                                                            ("Naranja", [26, 0.9, 0.55])]
+
+    private static func hsl(_ c: [Float]) -> Color {
+        let h = Double(c[0]) / 360, s = Double(c[1]), l = Double(c[2])
+        let q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q
+        func f(_ t0: Double) -> Double {
+            var t = t0; if t < 0 { t += 1 }; if t > 1 { t -= 1 }
+            if t < 1 / 6 { return p + (q - p) * 6 * t }
+            if t < 1 / 2 { return q }
+            if t < 2 / 3 { return p + (q - p) * (2 / 3 - t) * 6 }
+            return p
+        }
+        return Color(red: f(h + 1 / 3), green: f(h), blue: f(h - 1 / 3))
+    }
+
+    private func sameColor(_ c: [Float]) -> Bool {
+        abs(model.edit[P.frHue] - c[0]) < 0.6 && abs(model.edit[P.frSat] - c[1]) < 0.006 && abs(model.edit[P.frLum] - c[2]) < 0.006
+    }
+
+    @ViewBuilder private var bordersContent: some View {
+        let st = Int(model.edit[P.frStyle].rounded())
+        slider(ToolItem(id: "frThick", label: "Grosor"), label: nil)
+        HStack(spacing: 0) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { customColor.toggle() } } label: {
+                Circle().stroke(Color.soft, lineWidth: 1.4).frame(width: 28, height: 28)
+                    .overlay(Icon("i-plus", size: 16, lw: 1.8).foregroundStyle(Color.soft))
+                    .overlay(Circle().stroke(Color.white, lineWidth: customColor ? 2 : 0).padding(-4))
+                    .frame(maxWidth: .infinity, minHeight: 46)
+            }
+            .buttonStyle(.plain)
+            ForEach(Self.borderColors, id: \.0) { c in
+                Button {
+                    model.edit[P.frHue] = c.1[0]; model.edit[P.frSat] = c.1[1]; model.edit[P.frLum] = c.1[2]
+                    if model.edit[P.frStyle] < 0.5 { model.edit[P.frStyle] = 1 }
+                    model.commit()
+                } label: {
+                    Circle().fill(Self.hsl(c.1)).frame(width: 28, height: 28)
+                        .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                        .overlay(Circle().stroke(Color.white, lineWidth: sameColor(c.1) ? 2 : 0).padding(-4))
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        if customColor {
+            slider(ToolItem(id: "frHue", label: "Tono"), label: "Tono")
+            slider(ToolItem(id: "frSat", label: "Intensidad"), label: "Intensidad")
+            slider(ToolItem(id: "frLum", label: "Brillo"), label: "Brillo")
+        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(UIData.frVisible.filter { $0 > 0 }, id: \.self) { k in
+                    WebPill(title: UIData.frStyles.indices.contains(k) ? UIData.frStyles[k] : "\(k)", on: st == k, height: 34) { pickFrame(k) }
+                }
+            }
+        }
+        .padding(.top, 4)
+        HStack(spacing: 6) {
+            ForEach(Array(["Mantener formato", "Bordes iguales", "Cuadrado"].enumerated()), id: \.0) { k, n in
+                WebPill(title: n, on: Int(model.edit[P.frFit].rounded()) == k, height: 34) { model.edit[P.frFit] = Float(k); model.commit() }
+            }
+            Spacer(minLength: 0)
+        }
+        if st >= 6 { seedRow("frSeed", title: "Variante") }
+        Button { withAnimation(.easeOut(duration: 0.2)) { moreBorder.toggle() } } label: {
+            HStack(spacing: 6) {
+                Text("Más ajustes").font(.system(size: 13, weight: .semibold))
+                Icon("i-chev", size: 14, lw: 2).rotationEffect(.degrees(moreBorder ? 180 : 0))
+                Spacer()
+            }
+            .foregroundStyle(Color.soft).frame(height: 36).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        if moreBorder {
+            slider(ToolItem(id: "frRound", label: "Esquinas"), label: "Esquinas")
+            slider(ToolItem(id: "frShadow", label: "Sombra"), label: "Sombra")
+            if st >= 6 { slider(ToolItem(id: "frRough", label: "Irregularidad"), label: "Irregularidad") }
+        }
+    }
+
+    /// Semilla con − número + y dado (la «variante» de los marcos irregulares: se puede volver a una que gustó).
+    private func seedRow(_ id: String, title: String) -> some View {
+        let si = ParamTable.index[id] ?? 0
+        return HStack(spacing: 14) {
+            Text(title).font(.system(size: 12.5)).foregroundStyle(Color.mut)
+            Spacer()
+            Button { model.edit[si] = max(0, model.edit[si] - 1); model.commit() } label: { Icon("i-minus", size: 20).frame(width: 36, height: 40) }
+            Text(String(format: "%.0f", model.edit[si])).font(.system(size: 15, weight: .semibold)).monospacedDigit().frame(minWidth: 48)
+            Button { model.edit[si] = min(9999, model.edit[si] + 1); model.commit() } label: { Icon("i-plus", size: 20).frame(width: 36, height: 40) }
+            Button { model.edit[si] = Float(Int.random(in: 1...9999)); model.commit() } label: { Icon("i-dice", size: 22).frame(width: 40, height: 40) }
+        }
+        .foregroundStyle(Color.soft)
+        .frame(height: 44)
     }
 
     /// Cambiar de estilo: si el color no se había tocado, se pone el que sugiere el estilo; los estilos irregulares sacan semilla nueva.
@@ -801,6 +897,7 @@ struct FocusPanel: View {
         case .history: return model.canUndo
         case .frameStyle: return ids(["frStyle", "frThick", "frFit"])
         case .frameColor: return ids(["frHue", "frSat", "frLum"])
+        case .borders: return ids(EdTools.borderIds)
         case .layer: return true
         case .none: return ids(focus.items.map(\.id) + [focus.options?.id].compactMap { $0 })
         }
@@ -816,7 +913,7 @@ struct FocusPanel: View {
         case .curves:
             model.edit.curves = CurveSet()
         case .split:
-            let z = ["sh", "mid", "hi"][min(max(idx, 0), 2)]
+            let z = ["sh", "hi"][min(max(idx, 0), 1)]
             for id in ["\(z)Hue", "\(z)Sat"] { if let i = ParamTable.index[id] { model.edit[i] = ParamTable.defs[i].def } }
         case .crop:
             model.edit.geo = Geometry()
@@ -826,6 +923,8 @@ struct FocusPanel: View {
             model.clearMask(); return
         case .history:
             model.resetAll(); return
+        case .borders:
+            for id in EdTools.borderIds { if let i = ParamTable.index[id] { model.edit[i] = ParamTable.defs[i].def } }
         case .layer:
             return
         default:

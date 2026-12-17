@@ -52,6 +52,7 @@ enum FrameCanvas {
     /// Tamaño del lienzo (= textura de salida) para un recorte de outW x outH px.
     /// «Mantener formato» (frFit 0): el lienzo es el recorte y la foto se encoge dentro.
     /// «Bordes iguales» (frFit 1): el lienzo crece lo justo para el marco y la foto no se encoge.
+    /// «Cuadrado» (frFit 2, como los bordes de VSCO): el lienzo es cuadrado y la foto, sin encogerse, va en el centro.
     static func size(edit: Edit, outW: Int, outH: Int, enabled: Bool = true) -> (w: Int, h: Int) {
         if !isOn(edit, enabled: enabled) { return (outW, outH) }
         if !(edit[P.frFit] > 0.5) { return (outW, outH) }
@@ -64,6 +65,7 @@ enum FrameCanvas {
         let cw = FrameText.jsRound(w + 2.0 * m.x * t)
         let vertical = m.top + m.bottom
         let ch = FrameText.jsRound(h + vertical * t)
+        if edit[P.frFit] > 1.5 { let side = max(1, max(cw, ch)); return (side, side) }
         return (max(1, cw), max(1, ch))
     }
 }

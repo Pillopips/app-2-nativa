@@ -69,6 +69,7 @@ enum EdTools {
         EdTool(id: "fade", name: "Descoloración", icon: "t-fade"),
         EdTool(id: "rolloff", name: "Suavizar luces", icon: "t-roll"),
         EdTool(id: "split", name: "Tono dividido", icon: "t-split"),
+        EdTool(id: "borders", name: "Bordes", icon: "i-frame"),
         EdTool(id: "hsl", name: "HSL", icon: "t-hsl"),
         EdTool(id: "curves", name: "Curvas", icon: "i-curves"),
         EdTool(id: "brush", name: "Sub y sobreexposición", icon: "i-brush"),
@@ -79,13 +80,14 @@ enum EdTools {
     static let grainIds: [String] = ParamTable.group("Grano").map { $0.def.id } + ParamTable.group("Grano avanzado").map { $0.def.id }
     static let splitIds = ["shHue", "shSat", "midHue", "midSat", "hiHue", "hiSat"]
     static let hslIds: [String] = ParamTable.defs.map(\.id).filter { $0.hasPrefix("hsl") }
+    static let borderIds = ["frStyle", "frThick", "frFit", "frHue", "frSat", "frLum", "frRound", "frShadow", "frRough", "frSeed"]
 
     /// Ajustes que mueve cada herramienta.
     static let params: [String: [String]] = [
         "exposure": ["exposure"], "contrast": ["contrast"], "sharpen": ["sharpen"], "clarity": ["clarity"],
         "saturation": ["saturation"], "vibrance": ["vibrance"], "tone": ["highlights", "shadows", "whites", "blacks"],
         "wb": ["temp", "tint"], "skin": ["skin", "skinRange"], "vignette": ["vignette"], "fade": ["fade"], "rolloff": ["rolloff"],
-        "grain": grainIds, "split": splitIds, "hsl": hslIds,
+        "grain": grainIds, "split": splitIds, "hsl": hslIds, "borders": borderIds,
     ]
 
     /// Todo lo de la pestaña Herramientas (para el punto de la barra de abajo).

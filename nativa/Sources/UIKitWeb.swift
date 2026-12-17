@@ -325,7 +325,7 @@ struct WebSlider: View {
             HStack(spacing: 10) {
                 Text(l).font(.system(size: 12.5)).foregroundStyle(Color.mut)
                     .lineLimit(2).minimumScaleFactor(0.8)
-                    .frame(width: 84, alignment: .leading)
+                    .frame(width: l.count <= 2 ? 18 : 84, alignment: .leading)
                 GeometryReader { g in
                     let w = max(1, g.size.width - th)
                     trackLayer(w: w, y: g.size.height / 2)

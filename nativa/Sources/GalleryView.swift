@@ -56,7 +56,7 @@ struct GalleryView: View {
                     VStack(spacing: 12) {
                         Icon("i-grid", size: 44, lw: 1.1).foregroundStyle(Color.mut)
                         Text("Aquí aparecerán tus fotos").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.txt)
-                        Text("Toca + arriba a la derecha para añadir una. Se guardará con sus ajustes para que puedas volver a retocarla cuando quieras.")
+                        Text("Toca el botón + para añadir una. Se guardará con sus ajustes para que puedas volver a retocarla cuando quieras.")
                             .font(.system(size: 13.5)).foregroundStyle(Color.mut)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 40)
@@ -78,7 +78,7 @@ struct GalleryView: View {
                         }
                         .padding(.horizontal, 3)
                         .id(library.thumbTick)
-                        .padding(.bottom, selecting ? 150 : 40)
+                        .padding(.bottom, selecting ? 150 : 100)
                     }
                     .scrollDisabled(pvId != nil)
                 }
@@ -87,7 +87,21 @@ struct GalleryView: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 3)
                 }
             }
-            if selecting { selectionUI }
+            if selecting {
+                selectionUI
+            } else {
+                HStack {
+                    Spacer()
+                    PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
+                        Icon("i-plus", size: 30, lw: 1.5)
+                            .foregroundStyle(Color.white)
+                            .frame(width: 64, height: 64)
+                            .background(Color(hex: "#2c2c31"), in: Circle())
+                            .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
+                    }
+                    .padding(.trailing, 20).padding(.bottom, 24)
+                }
+            }
             if let id = pvId { previewOverlay(id) }
         }
         .background(Color.bg.ignoresSafeArea())
@@ -178,9 +192,6 @@ struct GalleryView: View {
                         Text("Editor 2 · v\(AppInfo.version) · contenido \(AppContent.currentVersion)")
                     } label: { Icon("i-menu", size: 24, lw: 1.6).frame(width: 48, height: 48) }
                     Spacer()
-                    PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
-                        Icon("i-plus", size: 27, lw: 1.6).frame(width: 48, height: 48)
-                    }
                 }
             }
         }
@@ -329,25 +340,18 @@ struct GalleryView: View {
             HStack(spacing: 0) {
                 Button { exitSelection() } label: { barIcon("i-x") }
                 Menu {
-                    Button("Compartir SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { let s = selected; Task { await model.share(s, hdr: false); exitSelection() } }
-                    if hdrOK { Button("Compartir HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } } }
+                    Section("Guardar en Fotos") {
+                        if hdrOK { Button("HDR (HEIC)") { saveSelected(hdr: true) } }
+                        Button("SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { saveSelected(hdr: false) }
+                    }
+                    Section("Compartir") {
+                        if hdrOK { Button("HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } } }
+                        Button("SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { let s = selected; Task { await model.share(s, hdr: false); exitSelection() } }
+                    }
                 } label: { barIcon("i-export") }
                 .disabled(selected.isEmpty)
-                Menu {
-                    Button("Guardar en Fotos SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { saveSelected(hdr: false) }
-                    if hdrOK { Button("Guardar en Fotos HDR (HEIC)") { saveSelected(hdr: true) } }
-                } label: { barIcon("i-down") }
-                .disabled(selected.isEmpty)
-                Menu {
-                    if selected.count == 1 {
-                        Button { if let f = selected.first { exitSelection(); Task { await model.open(f) } } } label: { Label("Editar", systemImage: "slider.horizontal.3") }
-                        Button { formulaName = ""; askFormula = true } label: { Label("Crear fórmula con esta foto", systemImage: "bookmark") }
-                    }
-                    Button(role: .destructive) { askDelete = true } label: {
-                        Label(selected.count == 1 ? "Eliminar" : "Eliminar \(selected.count)", systemImage: "trash")
-                    }
-                } label: { barIcon("i-more") }
-                .disabled(selected.isEmpty)
+                Button { askDelete = true } label: { barIcon("i-trash") }
+                    .disabled(selected.isEmpty)
             }
             .disabled(model.busy)
             .opacity(model.busy ? 0.4 : 1)
