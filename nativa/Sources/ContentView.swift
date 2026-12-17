@@ -120,7 +120,7 @@ struct EditorScreen: View {
                 // gestos como en la web: pellizco = ampliar y mover, doble toque = ajustar / ampliar, mantener = original
                 MetalCanvas(image: model.preview, tick: model.previewTick, interactive: !cropOpen,
                             resetToken: canvasReset, onCompare: { on in model.comparing = on },
-                            paintMode: model.brushOn, brushFraction: CGFloat(model.brushDiameterFraction),
+                            paintMode: model.brushOn,
                             onPaint: { phase, n in
                                 switch phase {
                                 case 0: model.brushBegin(n)
@@ -128,7 +128,8 @@ struct EditorScreen: View {
                                 case 2: model.brushEnd()
                                 default: model.brushCancel()
                                 }
-                            })
+                            },
+                            brushFraction: CGFloat(model.brushDiameterFraction))
                 if cropOpen && !model.comparing { CropOverlay(model: model) }
                 if model.busy { ProgressView().tint(.white) }
             }
