@@ -351,23 +351,28 @@ enum PresetCatalog {
         let film = Group(id: "film", title: "Película analógica", entries: looks("film"))
         let trend = Group(id: "trend", title: "Tendencia", entries: looks("trend"))
         let look = Group(id: "look", title: "Looks", entries: looks("looks"))
+        // los filtros con Carácter y Calidez van los primeros (y salen de su colección para no repetirse)
+        let subSet = Set(lib.subIds)
+        let sub: [Group] = lib.subIds.isEmpty ? [] : [Group(id: "sub", title: "Carácter y Calidez", entries: lib.subIds.compactMap { id in
+            lib.filters.first { $0.id == id }.map { Entry(fid: $0.id, name: $0.name, colors: $0.c) }
+        })]
         let vsco = lib.collections.filter { $0 != "Copias exactas" }.map { col in
-            Group(id: col, title: col, entries: lib.filters.filter { $0.col == col }.map { Entry(fid: $0.id, name: $0.name, colors: $0.c) })
-        }
+            Group(id: col, title: col, entries: lib.filters.filter { $0.col == col && !subSet.contains($0.id) }.map { Entry(fid: $0.id, name: $0.name, colors: $0.c) })
+        }.filter { !$0.entries.isEmpty }
         switch cat {
         case "real": return [real]
         case "film": return [film]
         case "trend": return [trend]
         case "look": return [look]
-        case "vsco": return vsco
-        case "every": return [real] + vsco + [film, trend, look]
+        case "vsco": return sub + vsco
+        case "every": return sub + [real] + vsco + [film, trend, look]
         case "dream":
             var gs: [String] = []
             for l in UIData.dreamLooks where !gs.contains(l.group) { gs.append(l.group) }
             return gs.map { g in
                 Group(id: g, title: g, entries: UIData.dreamLooks.filter { $0.group == g }.map { Entry(fid: LookLibrary.id("dream", $0.name), name: $0.name, colors: $0.c) })
             }
-        default: return [real, film, trend, look]
+        default: return sub + [real, film, trend, look]
         }
     }
 

@@ -525,12 +525,24 @@ struct FocusPanel: View {
         }
     }
 
+    private static func subText(_ v: Float) -> String { v == 0 ? "0" : String(format: "%+.1f", v) }
+
     @ViewBuilder private var content: some View {
         switch focus.special {
         case .strength:
-            // como en la web en el móvil: solo la intensidad del filtro (0–150 %)
+            // intensidad del filtro (0–150 %) y, en los filtros medidos en VSCO, Carácter y Calidez (−6…+6)
+            let sup = FilterLibrary.shared.subSupport(model.edit.filterId)
             WebSlider(value: Binding(get: { model.edit.strength * 100 }, set: { model.edit.strength = $0 / 100 }), range: 0...150, origin: 100,
+                      label: sup.char ? "Intensidad" : nil,
                       valueText: "\(Int((model.edit.strength * 100).rounded()))%", onEnd: { model.commit() })
+            if sup.char {
+                WebSlider(value: Binding(get: { model.edit.fChar }, set: { model.edit.fChar = ($0 * 10).rounded() / 10 }), range: -6...6, origin: 0,
+                          label: "Carácter", valueText: Self.subText(model.edit.fChar), onEnd: { model.commit() })
+            }
+            if sup.warm {
+                WebSlider(value: Binding(get: { model.edit.fWarm }, set: { model.edit.fWarm = ($0 * 10).rounded() / 10 }), range: -6...6, origin: 0,
+                          label: "Calidez", valueText: Self.subText(model.edit.fWarm), onEnd: { model.commit() })
+            }
         case .hsl:
             hslContent
         case .curves:
@@ -925,7 +937,7 @@ struct FocusPanel: View {
     /// ¿Está tocado lo que enseña el foco? (el punto del nombre)
     private var modified: Bool {
         switch focus.special {
-        case .strength: return abs(model.edit.strength - 1) > 1e-3
+        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0
         case .curves: return !model.edit.curves.isIdentity
         case .crop: return !model.edit.geo.isIdentity
         case .hsl: return ids(EdTools.hslIds)
@@ -947,6 +959,8 @@ struct FocusPanel: View {
         switch focus.special {
         case .strength:
             model.edit.strength = 1
+            model.edit.fChar = 0
+            model.edit.fWarm = 0
         case .hsl:
             for c in ["H", "S", "L"] { if let i = ParamTable.index["hsl\(c)\(idx)"] { model.edit[i] = 0 } }
         case .curves:

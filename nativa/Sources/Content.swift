@@ -11,7 +11,7 @@ import Metal
 /// - Si un arranque con contenido nuevo se cae, o el sombreador no compila, ese contenido se descarta y se vuelve al de la app.
 enum AppContent {
     static let files = ["filters.json", "icons.json", "looks.json", "params.json", "ui.json",
-                        "vslut.bin", "vslut_custom.bin", "develop.metal", "dreambake.metal", "hdrbase.json"]
+                        "vslut.bin", "vslut_custom.bin", "vsub.bin", "vsub.json", "develop.metal", "dreambake.metal", "hdrbase.json"]
 
     struct Manifest: Codable {
         let version: Int

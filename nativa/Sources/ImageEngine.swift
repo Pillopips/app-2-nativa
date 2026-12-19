@@ -312,7 +312,7 @@ final class DevelopSession {
 
     private func lut(for edit: Edit) -> MTLTexture? {
         guard let id = edit.filterId else { return nil }
-        return FilterLibrary.shared.texture(for: id, device: engine.device)
+        return FilterLibrary.shared.texture(for: id, char: edit.fChar, warm: edit.fWarm, device: engine.device)
     }
 
     private var fullLong: Float { Float(max(width, height)) }
