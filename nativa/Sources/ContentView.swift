@@ -404,6 +404,7 @@ struct EditorScreen: View {
         case "double": return !model.takes.isEmpty
         case "crop": return !model.edit.geo.isIdentity
         case "curves": return !model.edit.curves.isIdentity
+        case "borders": return FrameCanvas.isOn(model.edit)
         default: return changed(EdTools.params[id] ?? [], manual: true)
         }
     }
@@ -934,7 +935,7 @@ struct FocusPanel: View {
         case .history: return model.canUndo
         case .frameStyle: return ids(["frStyle", "frThick", "frFit"])
         case .frameColor: return ids(["frHue", "frSat", "frLum"])
-        case .borders: return ids(EdTools.borderIds)
+        case .borders: return FrameCanvas.isOn(model.edit)
         case .double: return !model.takes.isEmpty
         case .layer: return true
         case .none: return ids(focus.items.map(\.id) + [focus.options?.id].compactMap { $0 })

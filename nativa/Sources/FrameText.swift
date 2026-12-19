@@ -46,7 +46,8 @@ enum FrameCanvas {
 
     /// Hay marco en esta edición (enabled = false en Recortar y en Pincel, como en el web).
     static func isOn(_ edit: Edit, enabled: Bool = true) -> Bool {
-        return enabled && edit[P.frStyle] > 0.5
+        // Grosor a 0 = sin borde (ni lienzo cuadrado), como en VSCO
+        return enabled && edit[P.frStyle] > 0.5 && edit[P.frThick] > 0.001
     }
 
     /// Tamaño del lienzo (= textura de salida) para un recorte de outW x outH px.

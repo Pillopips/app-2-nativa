@@ -83,6 +83,11 @@ final class EditorModel: ObservableObject {
 
     private var history: [Edit] = [Edit()]
     private var hIdx = 0
+    /// Pasos que se han caído por el principio del historial (tope de 100). Las marcas de las herramientas cuentan
+    /// desde el principio de verdad (hIdx + hBase), así siguen apuntando al paso correcto aunque se pase de 100.
+    private var hBase = 0
+    /// Lo que había al abrir la herramienta, por si su paso ya se ha caído del historial.
+    private var markEdit: (mark: Int, edit: Edit)?
     var session: DevelopSession?
 
     // MARK: pincel (como en la web): modo, tamaño, suavidad, flujo y opacidad; la máscara vive en la sesión de la foto abierta
@@ -154,7 +159,7 @@ final class EditorModel: ObservableObject {
         maskPatches = [:]; maskShown = 0; maskNext = 1; stroke = nil
         o.session.mask = library.maskData(id).flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
         o.session.previewNoFrame = brushOn
-        history = [e0]; hIdx = 0
+        history = [e0]; hIdx = 0; hBase = 0; markEdit = nil
         syncHistory()
         edit = e0
         requestRender()
@@ -262,15 +267,22 @@ final class EditorModel: ObservableObject {
     /// Marca el punto del historial al abrir una herramienta.
     func focusMark() -> Int {
         commit()
-        return hIdx
+        markEdit = (hIdx + hBase, history[hIdx])
+        return hIdx + hBase
     }
 
     /// ✕: vuelve a la marca y descarta lo hecho desde entonces.
     func revert(to mark: Int) {
-        guard mark >= 0, mark < history.count else { return }
-        if hIdx > mark { history.removeSubrange((mark + 1)...) }
-        hIdx = mark
-        edit = history[mark]
+        let m = mark - hBase
+        if m >= 0 && m < history.count {
+            if hIdx > m { history.removeSubrange((m + 1)...) }
+            hIdx = m
+            edit = history[m]
+        } else if let k = markEdit, k.mark == mark {
+            // el paso de la marca ya no está en el historial: se vuelve a lo guardado al abrir
+            history = [k.edit]; hIdx = 0; hBase = mark
+            edit = k.edit
+        } else { return }
         syncHistory()
         if let id = openItem { library.update(id, edit: edit) }
     }
@@ -337,7 +349,7 @@ final class EditorModel: ObservableObject {
         guard edit != history[hIdx] else { return }
         if hIdx < history.count - 1 { history.removeSubrange((hIdx + 1)...) }
         history.append(edit)
-        if history.count > 100 { history.removeFirst() }
+        if history.count > 100 { history.removeFirst(); hBase += 1 }
         hIdx = history.count - 1
         syncHistory()
         if let id = openItem { library.update(id, edit: edit) }
@@ -380,7 +392,7 @@ final class EditorModel: ObservableObject {
     }
 
     /// Paso del historial en el que estamos (el pincel no deja deshacer más allá de cuando se abrió).
-    var historyIndex: Int { hIdx }
+    var historyIndex: Int { hIdx + hBase }
 
     private func syncHistory() {
         canUndo = hIdx > 0
