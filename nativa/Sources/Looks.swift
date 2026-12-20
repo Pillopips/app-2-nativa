@@ -81,7 +81,11 @@ enum LookLibrary {
         let lk = look(for: e.filterId)
         for (i, d) in ParamTable.defs.enumerated() {
             var x = e.v[i]
-            if let lk, let val = lk.d[d.id], !hueLayer.contains(d.id) { x += (val - d.def) * e.strength * fgScale(d.id, e) }
+            if let lk, let val = lk.d[d.id], !hueLayer.contains(d.id) {
+                // «Desenfoque» del panel del look escala el desenfoque que trae el look Dream
+                let blurK: Float = d.id == "dzBlur" ? e.fxBlur : 1
+                x += (val - d.def) * e.strength * fgScale(d.id, e) * blurK
+            }
             out.v[i] = min(d.max, max(d.min, x))
         }
         guard let lk else { return (out, (0, 1, 1)) }

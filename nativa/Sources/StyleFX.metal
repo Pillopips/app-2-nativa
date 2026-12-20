@@ -326,6 +326,43 @@ kernel void impCombine(texture2d<float, access::sample> sbT [[texture(0)]],     
     outT.write(float4(r, 1.0f), gid);
 }
 
+
+// ======================= CAJAS (estelas) =======================
+// Media móvil por filas / columnas con suma en 32 bits (las cajas grandes de MPS en 16 bits se desbordan).
+// Un hilo por fila (o columna); los bordes repiten el último píxel.
+kernel void fxBoxRow(texture2d<float, access::read> src [[texture(0)]],
+                     texture2d<float, access::write> dst [[texture(1)]],
+                     constant int &r [[buffer(0)]],
+                     uint gid [[thread_position_in_grid]]) {
+    int W = int(src.get_width()), H = int(src.get_height());
+    if (int(gid) >= H) return;
+    uint y = gid;
+    float4 acc = float4(0.0f);
+    for (int i = -r; i <= r; i++) acc += float4(fxClean(src.read(uint2(clamp(i, 0, W - 1), y)).rgb), 0.0f);
+    float inv = 1.0f / float(2 * r + 1);
+    for (int x = 0; x < W; x++) {
+        dst.write(float4(acc.rgb * inv, 1.0f), uint2(x, y));
+        acc += float4(fxClean(src.read(uint2(min(x + r + 1, W - 1), y)).rgb), 0.0f);
+        acc -= float4(fxClean(src.read(uint2(max(x - r, 0), y)).rgb), 0.0f);
+    }
+}
+kernel void fxBoxCol(texture2d<float, access::read> src [[texture(0)]],
+                     texture2d<float, access::write> dst [[texture(1)]],
+                     constant int &r [[buffer(0)]],
+                     uint gid [[thread_position_in_grid]]) {
+    int W = int(src.get_width()), H = int(src.get_height());
+    if (int(gid) >= W) return;
+    uint x = gid;
+    float4 acc = float4(0.0f);
+    for (int i = -r; i <= r; i++) acc += float4(fxClean(src.read(uint2(x, clamp(i, 0, H - 1))).rgb), 0.0f);
+    float inv = 1.0f / float(2 * r + 1);
+    for (int y = 0; y < H; y++) {
+        dst.write(float4(acc.rgb * inv, 1.0f), uint2(x, y));
+        acc += float4(fxClean(src.read(uint2(x, min(y + r + 1, H - 1))).rgb), 0.0f);
+        acc -= float4(fxClean(src.read(uint2(x, max(y - r, 0))).rgb), 0.0f);
+    }
+}
+
 // ======================= SALIDA =======================
 constant float DG_V[10] = {0, 8, 22, 40, 65, 100, 145, 195, 240, 255};
 constant float DG_S[10] = {4, 7, 13, 18, 19, 18.8f, 17, 15, 13, 10};

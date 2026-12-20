@@ -537,7 +537,7 @@ struct FocusPanel: View {
             // intensidad del filtro (0–12, como en VSCO; 12 = filtro completo) y, en los filtros medidos en VSCO, Carácter y Calidez (−6…+6)
             let sup = FilterLibrary.shared.subSupport(model.edit.filterId)
             WebSlider(value: Binding(get: { model.edit.strength * 12 }, set: { model.edit.strength = (($0 * 10).rounded() / 10) / 12 }), range: 0...12, origin: 12,
-                      label: sup.char || StyleFXKind.from(model.edit.filterId) != nil ? "Intensidad" : nil,
+                      label: sup.char || StyleFXKind.from(model.edit.filterId) != nil || (model.edit.filterId?.hasPrefix("look:dream:") ?? false) ? "Intensidad" : nil,
                       valueText: String(format: "%.1f", model.edit.strength * 12), onEnd: { model.commit() })
             if sup.char {
                 WebSlider(value: Binding(get: { model.edit.fChar }, set: { model.edit.fChar = ($0 * 10).rounded() / 10 }), range: -6...6, origin: 0,
@@ -547,10 +547,13 @@ struct FocusPanel: View {
                 WebSlider(value: Binding(get: { model.edit.fWarm }, set: { model.edit.fWarm = ($0 * 10).rounded() / 10 }), range: -6...6, origin: 0,
                           label: "Calidez", valueText: Self.subText(model.edit.fWarm), onEnd: { model.commit() })
             }
-            if let fk = StyleFXKind.from(model.edit.filterId) {
-                // cuánto desenfoca (a 0, nítido) y la persona nítida (máscara de persona del iPhone)
+            if StyleFXKind.from(model.edit.filterId) != nil || (model.edit.filterId?.hasPrefix("look:dream:") ?? false) {
+                // cuánto desenfoca el look (a 0, nada): en todos los Dream
                 WebSlider(value: Binding(get: { model.edit.fxBlur * 100 }, set: { model.edit.fxBlur = $0.rounded() / 100 }), range: 0...100, origin: 100,
                           label: "Desenfoque", valueText: "\(Int((model.edit.fxBlur * 100).rounded()))", onEnd: { model.commit() })
+            }
+            if let fk = StyleFXKind.from(model.edit.filterId) {
+                // la persona nítida (máscara de persona del iPhone)
                 WebSlider(value: Binding(get: { model.edit.fxSharp * 100 }, set: { model.edit.fxSharp = $0.rounded() / 100 }), range: 0...100, origin: 0,
                           label: "Persona nítida", valueText: "\(Int((model.edit.fxSharp * 100).rounded()))", onEnd: { model.commit() })
                 if fk == .dream {

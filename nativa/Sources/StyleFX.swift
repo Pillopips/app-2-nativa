@@ -70,7 +70,8 @@ final class StyleFX {
         self.device = device
         self.queue = queue
         if let lib = AppContent.library("stylefx", device: device) {
-            for n in ["fxPrep", "dreamLight", "dreamTone", "dreamColor", "impPeakY", "impSmall", "impLights", "impCombine", "fxFinal"] {
+            for n in ["fxPrep", "dreamLight", "dreamTone", "dreamColor", "impPeakY", "impSmall", "impLights", "impCombine", "fxFinal",
+                      "fxBoxRow", "fxBoxCol"] {
                 if let f = lib.makeFunction(name: n), let p = try? device.makeComputePipelineState(function: f) { pipes[n] = p }
             }
         }
@@ -79,7 +80,7 @@ final class StyleFX {
         dummy = device.makeTexture(descriptor: d)
     }
 
-    var ready: Bool { pipes.count == 9 && MPSSupportsMTLDevice(device) }
+    var ready: Bool { pipes.count == 11 && MPSSupportsMTLDevice(device) }
 
     // MARK: texturas
 
@@ -394,11 +395,19 @@ final class StyleFX {
         return d
     }
 
+    /// Caja (media) horizontal o vertical, con suma en 32 bits: un hilo por fila o columna.
     private func box(_ cb: MTLCommandBuffer, _ src: MTLTexture, kw: Int, kh: Int, tag: String) -> MTLTexture? {
-        guard let d = tex(tag, src.width, src.height, src.pixelFormat) else { return nil }
-        let b = MPSImageBox(device: device, kernelWidth: max(1, kw) | 1, kernelHeight: max(1, kh) | 1)
-        b.edgeMode = .clamp
-        b.encode(commandBuffer: cb, sourceTexture: src, destinationTexture: d)
+        guard let d = tex(tag, src.width, src.height, src.pixelFormat), let enc = cb.makeComputeCommandEncoder() else { return nil }
+        let rows = kw > 1
+        var r = Int32(((rows ? kw : kh) | 1) / 2)
+        guard let p = pipes[rows ? "fxBoxRow" : "fxBoxCol"] else { enc.endEncoding(); return nil }
+        enc.setComputePipelineState(p)
+        enc.setTexture(src, index: 0)
+        enc.setTexture(d, index: 1)
+        enc.setBytes(&r, length: 4, index: 0)
+        let n = rows ? src.height : src.width
+        enc.dispatchThreads(MTLSize(width: n, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: min(64, n), height: 1, depth: 1))
+        enc.endEncoding()
         return d
     }
 
