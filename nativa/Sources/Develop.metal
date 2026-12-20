@@ -744,8 +744,11 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     }
 
     float3 res = clamp(c, float3(0.0f), float3(1.0f));
-    if (fg.on) res = mix(res, frL.rgb, float3(frL.a));
-    if (X.hdr < 0.5f) outSDR.write(float4(res, 1.0f), gid);
+    float3 frC = clamp(frL.rgb, float3(0.0f), float3(1.0f));
+    if (X.hdr < 0.5f) {
+        if (fg.on) res = mix(res, frC, float3(frL.a));
+        outSDR.write(float4(res, 1.0f), gid);
+    }
 
     if (X.hdr > 0.5f) {
         // Base del archivo HDR: la curva que mide el HEIC de VSCO frente a su JPG SDR. Depende de si hay filtro:
@@ -759,8 +762,10 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float e = l2s1(y);
         float e2 = e + X.bodyK * (tcv(e) - e);
         float gn = (1.0f - X.bodyK) * X.hdrAmt * smoothstep(0.30f, 1.0f, y) + X.bodyK * 1.3f * gsh(e2);
-        if (fg.on) gn *= 1.0f - frL.a;
         float3 hdr = s2l(b) * exp2(gn);
+        // El marco se pinta encima al final, sin la curva de la base ni ganancia HDR (como en el editor web y como la parte
+        // del marco que queda fuera de la foto). Antes la parte que cae SOBRE la foto (Tinta, Escáner) se aclaraba o teñía.
+        if (fg.on) { b = mix(b, frC, float3(frL.a)); hdr = mix(hdr, s2l(frC), float3(frL.a)); }
         outBase.write(float4(b, 1.0f), gid);
         outHDR.write(float4(hdr, 1.0f), gid);
     }

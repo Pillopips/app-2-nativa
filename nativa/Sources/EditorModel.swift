@@ -116,11 +116,32 @@ final class EditorModel: ObservableObject {
 
     // MARK: abrir y cerrar
 
+    /// Importa fotos de la fototeca a la galería de la app. Con una sola, la abre; con varias, las deja en el Estudio.
+    func importPhotos(_ picks: [PhotosPickerItem]) async {
+        guard !picks.isEmpty else { return }
+        if picks.count == 1 { await importPhoto(picks[0]); return }
+        busy = true
+        var ok = 0
+        for (n, p) in picks.enumerated() {
+            batchMsg = "Importando… \(n + 1) de \(picks.count)"
+            if await addPicked(p) != nil { ok += 1 }
+        }
+        busy = false; batchMsg = ""
+        info = ok == picks.count ? "\(ok) fotos importadas" : "\(ok) de \(picks.count) fotos importadas"
+        await ensureThumbnails()
+    }
+
     /// Importa una foto de la fototeca a la galería de la app y la abre.
     func importPhoto(_ pick: PhotosPickerItem) async {
         busy = true
         defer { busy = false }
-        guard let data = try? await pick.loadTransferable(type: Data.self) else { info = "No se pudo leer la foto"; return }
+        guard let id = await addPicked(pick) else { return }
+        await open(id)
+    }
+
+    /// Copia una foto del selector a la galería de la app (sin abrirla).
+    private func addPicked(_ pick: PhotosPickerItem) async -> UUID? {
+        guard let data = try? await pick.loadTransferable(type: Data.self) else { info = "No se pudo leer la foto"; return nil }
         // el tipo se saca de los bytes que de verdad han llegado (no de lo que anuncia el selector)
         var type: UTType? = nil
         if let src = CGImageSourceCreateWithData(data as CFData, nil), let t = CGImageSourceGetType(src) { type = UTType(t as String) }
@@ -132,8 +153,8 @@ final class EditorModel: ObservableObject {
            let fn = PHAssetResource.assetResources(for: a).first?.originalFilename {
             name = (fn as NSString).deletingPathExtension
         }
-        guard let it = library.add(data: data, type: type, assetId: pick.itemIdentifier, name: name) else { info = "No hay espacio para copiar la foto"; return }
-        await open(it.id)
+        guard let it = library.add(data: data, type: type, assetId: pick.itemIdentifier, name: name) else { info = "No hay espacio para copiar la foto"; return nil }
+        return it.id
     }
 
     func open(_ id: UUID) async {

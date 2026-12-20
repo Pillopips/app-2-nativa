@@ -28,7 +28,7 @@ struct GalleryView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var library = Library.shared
     @ObservedObject var looks = OwnLookStore.shared
-    @State private var pick: PhotosPickerItem?
+    @State private var picks: [PhotosPickerItem] = []
     @State private var selecting = false
     @State private var autoSel = false           // se entró tocando una foto: al quitar la última se sale solo
     @State private var selected: [UUID] = []
@@ -101,7 +101,8 @@ struct GalleryView: View {
                             .background(Color(hex: "#2c2c31"), in: Circle())
                             .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
                     }
-                    PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
+                    PhotosPicker(selection: $picks, maxSelectionCount: 50, selectionBehavior: .ordered, matching: .images,
+                                 preferredItemEncoding: .current, photoLibrary: .shared()) {
                         Icon("i-plus", size: 30, lw: 1.5)
                             .foregroundStyle(Color.white)
                             .frame(width: 64, height: 64)
@@ -119,10 +120,10 @@ struct GalleryView: View {
         .onChange(of: held) { h in
             if let h { openPreview(h) } else { closePreview() }
         }
-        .onChange(of: pick) { item in
-            guard let item else { return }
-            pick = nil
-            Task { await model.importPhoto(item) }
+        .onChange(of: picks) { items in
+            guard !items.isEmpty else { return }
+            picks = []
+            Task { await model.importPhotos(items) }
         }
         .onChange(of: library.items) { _ in
             selected.removeAll { id in library.item(id) == nil }

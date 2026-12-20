@@ -10,7 +10,9 @@ final class EditorPrefs: ObservableObject {
 
     init() {
         favorites = UserDefaults.standard.stringArray(forKey: "ed.favs") ?? []
-        let saved = UserDefaults.standard.stringArray(forKey: "ed.tools2") ?? []
+        var saved = UserDefaults.standard.stringArray(forKey: "ed.tools2") ?? []
+        // Tono se separó en 4 herramientas: van donde estaba Tono en la barra del usuario
+        if let i = saved.firstIndex(of: "tone") { saved.replaceSubrange(i...i, with: ["highlights", "shadows", "whites", "blacks"]) }
         var o = saved.filter { EdTools.tool($0) != nil }
         // herramientas nuevas: entran en su sitio de fábrica
         for (k, id) in EdTools.all.map(\.id).enumerated() where !o.contains(id) { o.insert(id, at: min(k, o.count)) }
@@ -62,7 +64,10 @@ enum EdTools {
         EdTool(id: "clarity", name: "Claridad", icon: "t-clar"),
         EdTool(id: "saturation", name: "Saturación", icon: "t-sat"),
         EdTool(id: "vibrance", name: "Vibrance", icon: "t-vib"),
-        EdTool(id: "tone", name: "Tono", icon: "t-mid"),
+        EdTool(id: "highlights", name: "Altas luces", icon: "t-high"),      // Tono separado como en VSCO: una herramienta por ajuste
+        EdTool(id: "shadows", name: "Sombras", icon: "t-shadows"),
+        EdTool(id: "whites", name: "Blancos", icon: "t-whites"),
+        EdTool(id: "blacks", name: "Negros", icon: "t-blacks"),
         EdTool(id: "wb", name: "Balance de blancos", icon: "t-temp"),
         EdTool(id: "skin", name: "Tono de piel", icon: "t-skin"),
         EdTool(id: "vignette", name: "Estampa", icon: "t-vig"),
@@ -86,7 +91,7 @@ enum EdTools {
     /// Ajustes que mueve cada herramienta.
     static let params: [String: [String]] = [
         "exposure": ["exposure"], "contrast": ["contrast"], "sharpen": ["sharpen"], "clarity": ["clarity"],
-        "saturation": ["saturation"], "vibrance": ["vibrance"], "tone": ["highlights", "shadows", "whites", "blacks"],
+        "saturation": ["saturation"], "vibrance": ["vibrance"], "highlights": ["highlights"], "shadows": ["shadows"], "whites": ["whites"], "blacks": ["blacks"],
         "wb": ["temp", "tint"], "skin": ["skin", "skinRange"], "vignette": ["vignette"], "fade": ["fade"], "rolloff": ["rolloff"],
         "grain": grainIds, "split": splitIds, "hsl": hslIds, "borders": borderIds,
     ]
