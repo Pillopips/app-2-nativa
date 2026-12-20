@@ -53,6 +53,7 @@ inline float3 s2l(float3 c) {
 inline float l2s1(float v) {
     return v <= 0.0031308f ? v * 12.92f : 1.055f * pow(v, 1.0f / 2.4f) - 0.055f;
 }
+inline float3 l2s(float3 v) { return float3(l2s1(max(v.x, 0.0f)), l2s1(max(v.y, 0.0f)), l2s1(max(v.z, 0.0f))); }
 
 inline float3 hue2rgb(float h) {
     float3 p = abs(fract(float3(h) + float3(0.0f, 2.0f / 3.0f, 1.0f / 3.0f)) * 6.0f - 3.0f) - 1.0f;
@@ -314,36 +315,60 @@ inline float3 deShoulder(float3 x, float k, float m) {
     return select(x, k + r * (1.0f - exp(-over / r)), x > k);
 }
 // mode: 15 Negativo (en cámara), 16 Diapositiva (en cámara), 17 Sándwich de diapositivas (mandan las sombras),
-// 18 Laboratorio (dos negativos sobre el mismo papel), 19 Media, 20 Aclarar, 21 Oscurecer. w = cobertura de la toma.
+// 18 Laboratorio (dos negativos sobre el mismo papel), 19 Media, 20 Aclarar, 21 Oscurecer, 22 Relleno (la segunda toma
+// solo dentro de la persona, contra un cielo claro). w = cobertura de la toma; pm = máscara de persona de la foto base.
 // Dp.y = exposición de la toma, Dp.z = exposición de la foto base (solo en la primera toma), en pasos.
-inline float3 deBlend(int mode, float3 c, float3 S, float w, float4 Dp) {
-    float3 B = toLin22(c) * exp2(Dp.z);
-    float3 T = toLin22(clamp(S, float3(0.0f), float3(1.0f))) * exp2(Dp.y);
+// Como la película: cada foto ya viene revelada, así que primero se deshace su compresión de luces (luz de escena con
+// margen), se suman las tomas con su exposición, se revela con el hombro de la película y una curva de copia con pie
+// (negros negros, lo oscuro de una toma deja ver la otra limpia) y se recupera la saturación que pierde la suma.
+inline float3 deExpand(float3 y, float k) { return y / (1.0f - k * clamp(y, float3(0.0f), float3(0.999f))); }
+inline float3 deCompress(float3 e, float k) { return e / (1.0f + k * e); }
+inline float3 dePrint(float3 y, float contrast) {
+    float3 l = log2(max(y, float3(1e-6f)) / 0.18f);
+    float3 y2 = 0.18f * exp2(l * contrast);
+    return max(y2 - 0.004f, float3(0.0f)) * 1.004f;
+}
+inline float3 deSat(float3 r, float k) {
+    r = clamp(r, float3(0.0f), float3(1.0f));
+    float l = dot(r, LUMA);
+    return clamp(float3(l) + (r - float3(l)) * k, float3(0.0f), float3(1.0f));
+}
+inline float3 deBlend(int mode, float3 c, float3 S, float w, float4 Dp, float pm) {
+    float3 B = s2l(clamp(c, float3(0.0f), float3(1.0f)));
+    float3 T = s2l(clamp(S, float3(0.0f), float3(1.0f)));
     float3 r;
-    if (mode == 15) {
-        r = deShoulder(B + T * w, 0.6f, 1.0f);
-    } else if (mode == 16) {
-        r = deShoulder(B + T * w, 0.82f, 1.0f);
-        float l = dot(r, LUMA);
-        r = max(mix(float3(l), r, 1.12f), float3(0.0f));
+    if (mode == 15 || mode == 16) {
+        float k = mode == 15 ? 0.82f : 0.55f;
+        float3 E = deExpand(B, k) * exp2(Dp.z) + deExpand(T, k) * exp2(Dp.y) * w;
+        r = dePrint(deCompress(E, k), mode == 15 ? 1.12f : 1.12f * 1.12f);
+        r = deSat(r, mode == 15 ? 1.12f : 1.12f * 1.1f);
+    } else if (mode == 22) {
+        float k = 0.82f;
+        float3 sky = float3(0.92f, 0.92f * 0.97f, 0.92f * 0.93f);
+        float3 Ti = deExpand(T, k) * w;
+        float3 inside = deExpand(B, k) * exp2(-2.0f + Dp.z) + Ti * exp2(-0.25f + Dp.y);
+        float3 outside = deExpand(sky, k) + Ti * exp2(-2.5f + Dp.y);
+        float3 E = mix(outside, inside, clamp(pm, 0.0f, 1.0f));
+        r = deSat(dePrint(deCompress(E, k), 1.15f), 1.1f);
     } else if (mode == 17) {
-        r = deShoulder(B * mix(float3(1.0f), T * 2.5f, w), 0.82f, 1.0f);
+        r = B * (1.0f + (clamp(T * exp2(Dp.y + 2.0f), float3(0.0f), float3(4.0f)) - 1.0f) * w);
+        r = deSat(dePrint(clamp(r, float3(0.0f), float3(1.0f)), 1.12f * 0.95f), 1.12f);
     } else if (mode == 18) {
         float3 H = 2.0f * B * T / max(B + T, float3(1e-5f));   // el papel suma la luz que pasa por cada negativo
-        r = mix(B, H, w);
-    } else if (mode == 19) {
-        r = mix(B, 0.5f * (B + T), w);
-    } else if (mode == 20) {
-        r = mix(B, max(B, T), w);
+        r = deSat(dePrint(mix(B, H, w), 1.12f), 1.12f);
     } else {
-        r = mix(B, min(B, T), w);
+        float3 b2 = toLin22(c) * exp2(Dp.z), t2 = toLin22(clamp(S, float3(0.0f), float3(1.0f))) * exp2(Dp.y);
+        if (mode == 19) r = mix(b2, 0.5f * (b2 + t2), w);
+        else if (mode == 20) r = mix(b2, max(b2, t2), w);
+        else r = mix(b2, min(b2, t2), w);
+        return toSrgb22(r);
     }
-    return toSrgb22(r);
+    return l2s(r);
 }
 
 // Aplica las capas de una etapa (0 = bajo el filtro, 1 = sobre el filtro). Van ancladas al encuadre, como la fuga y el polvo.
 // LY[0].x = nº de capas; A = LY[1+i] (tipo, opacidad, modo, etapa), B = LY[5+i], C = LY[9+i], D = LY[13+i] (ver LayerRun).
-inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, float dustLod, constant float4 *LY,
+inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, float dustLod, float pm, constant float4 *LY,
                           texture2d<float> t0, texture2d<float> t1, texture2d<float> t2, texture2d<float> t3) {
     float2 fuv = float2(fuvDown.x, 1.0f - fuvDown.y);          // y hacia arriba, como en la web
     int nl = int(LY[0].x + 0.5f);
@@ -372,7 +397,7 @@ inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, f
             S = T.rgb;
             if (Dp.x > 0.5f) S = float3(dot(S, float3(0.299f, 0.587f, 0.114f)));
             a = cov * T.a;
-            if (mode >= 15) { c = deBlend(mode, c, S, clamp(a * op, 0.0f, 1.0f), Dp); continue; }
+            if (mode >= 15) { c = deBlend(mode, c, S, clamp(a * op, 0.0f, 1.0f), Dp, pm); continue; }
         } else if (kind == 1) {                           // Fuga de luz: los mismos tipos que en Efectos, con su propia semilla
             float3 L = leakLightV(fuvDown, outSize, Cp.x, Bp.y, Bp.w, Bp.z, Bp.x);
             S = clamp(toSrgb22(L), float3(0.0f), float3(1.0f));
@@ -409,6 +434,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     constant float4 *LY [[buffer(3)]],
                     constant float *HB [[buffer(4)]],
                     texture2d<float> maskT [[texture(15)]],
+                    texture2d<float> personT [[texture(16)]],
                     texture2d<float> ly0 [[texture(11)]],
                     texture2d<float> ly1 [[texture(12)]],
                     texture2d<float> ly2 [[texture(13)]],
@@ -451,6 +477,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     float maxdim = max(size.x, size.y);
 
     float3 base = clamp(src.sample(sLin, uv, level(0)).rgb, float3(0.0f), float3(1.0f));
+    float pmV = X.r3 > 0.5f ? personT.sample(sLin, uv, level(0)).r : 0.0f;     // persona de la foto base (Relleno)
     // Aberración cromática lateral: rojo y azul se desplazan en sentidos opuestos hacia los bordes
     if (P[P_aberration] > 0.0f) {
         float2 dv = fuv - 0.5f;
@@ -522,7 +549,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
 
     // Capas «bajo el filtro» (fotos, fugas, polvo): se funden con la foto ANTES del filtro, la exposición y el tono, así el resto del
     // revelado las trata como parte de la imagen (doble exposición real).
-    if (LY[0].x > 0.5f) { float3 cl0 = applyLayers(c, fuv, 0, outSize, X.dustLod, LY, ly0, ly1, ly2, ly3); org += cl0 - c; c = cl0; }
+    if (LY[0].x > 0.5f) { float3 cl0 = applyLayers(c, fuv, 0, outSize, X.dustLod, pmV, LY, ly0, ly1, ly2, ly3); org += cl0 - c; c = cl0; }
 
     // Filtro de VSCO: tabla de color 3D (25x25x25) medida en las exportaciones
     if (X.lutAmt > 0.0f) {
@@ -714,7 +741,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     }
 
     // Capas «sobre el filtro»: encima del color ya revelado, pero antes del grano (el grano cubre también las capas)
-    if (LY[0].x > 0.5f) c = applyLayers(c, fuv, 1, outSize, X.dustLod, LY, ly0, ly1, ly2, ly3);
+    if (LY[0].x > 0.5f) c = applyLayers(c, fuv, 1, outSize, X.dustLod, pmV, LY, ly0, ly1, ly2, ly3);
 
     // GRANO (modelo medido en exportaciones de VSCO): casi solo de brillo, de paso de banda, anclado a los píxeles de la foto completa
     if (P[P_grain] > 0.0f) {

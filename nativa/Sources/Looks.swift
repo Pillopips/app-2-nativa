@@ -40,6 +40,7 @@ enum LookLibrary {
     }
 
     static func displayName(_ filterId: String) -> String {
+        if let n = StyleFXKind.name(filterId) { return n }
         if let l = look(for: filterId) { return l.name }
         return FilterLibrary.shared.filters.first { $0.id == filterId }?.name ?? filterId
     }

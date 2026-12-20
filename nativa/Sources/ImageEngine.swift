@@ -81,6 +81,7 @@ struct RunExtras {
     var mask: MTLTexture? = nil       // pincel (aclarar / oscurecer / piel)
     var maskOn: Float = 0             // 1 = aplica la máscara; 2 = enseña las zonas pintadas (solo en pantalla)
     var skinReg: Float = 0            // 1 = la piel está marcada a mano: el tono de piel solo actúa ahí
+    var person: MTLTexture? = nil     // máscara de persona de la foto (doble exposición «Relleno»)
 }
 
 /// Dónde cae la salida dentro de la foto: tamaño del recorte y matriz de giro/volteo (en píxeles de la textura de entrada).
@@ -211,6 +212,8 @@ final class ImageEngine {
         x.r0 = extras.dream != nil ? 1 : 0
         x.r1 = extras.maskOn; x.r2 = extras.skinReg
         enc.setTexture(extras.mask ?? d2, index: 15)
+        enc.setTexture(extras.person ?? d2, index: 16)
+        x.r3 = extras.person != nil ? 1 : 0
         enc.setTexture(src.texture, index: 0)
         enc.setTexture(blur, index: 1)
         enc.setTexture(lut ?? d3, index: 2)
@@ -259,6 +262,44 @@ final class DevelopSession {
     var maskView = false                          // pantalla: enseñar las zonas pintadas
     var previewNoFrame = false                    // pantalla: sin marco (con el pincel abierto, como en la web)
     var fileName: String?                         // IMG_1234: número de fotograma en los marcos de película
+    private lazy var styleFX = StyleFX(device: engine.device, queue: engine.queue)
+    private var fxPre: GPUImage?                  // revelado sin el look nuevo (vista previa)
+    private var personTex: MTLTexture?
+    private var personDone = false
+
+    /// Máscara de persona de la foto (Vision), una vez por foto.
+    func personMask() -> MTLTexture? {
+        if !personDone {
+            personDone = true
+            personTex = PersonMask.make(from: CIImage(cvPixelBuffer: proxyIn.pixelBuffer, options: [.colorSpace: engine.extSRGB]),
+                                        context: engine.context, device: engine.device)
+        }
+        return personTex
+    }
+
+    /// Look nuevo (Dream, Impreso 70) si está elegido y este iPhone puede aplicarlo.
+    private func fxKind(_ edit: Edit) -> StyleFXKind? {
+        guard let k = StyleFXKind.from(edit.filterId), styleFX.ready else { return nil }
+        return k
+    }
+
+    private func fxPlace(_ pl: Placement, src: GPUImage, edit: Edit, frame: Bool) -> FXPlace {
+        FXPlace(outW: Float(pl.w), outH: Float(pl.h), offX: pl.ox, offY: pl.oy, srcW: Float(src.width), srcH: Float(src.height),
+                m: pl.m, frame: frame)
+    }
+
+    /// Aplica el look nuevo sobre `pre` (el revelado) y lo escribe en `dst` (y en `hdr`, en lineal).
+    private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace) throws {
+        let sil = edit.fxSil
+        let person: MTLTexture? = (kind == .dream && sil > 0) ? personMask() : nil
+        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, person: person, place: place, pre: pre.texture, dst: dst, hdr: hdr)
+    }
+
+    private func previewPre(_ w: Int, _ h: Int) -> GPUImage? {
+        if let p = fxPre, p.width == w, p.height == h { return p }
+        fxPre = engine.makeImage(w, h)
+        return fxPre
+    }
 
     init?(image: CIImage) {
         let e = image.extent
@@ -347,6 +388,7 @@ final class DevelopSession {
             r.frameText = FrameText.make(edit: edit, props: props, fileName: fileName, fileDate: nil, device: engine.device, queue: engine.queue)
         }
         r.skinGain = skinGain
+        if edit.layers.contains(where: { $0.isTake && $0.blend == 22 && $0.vis }) { r.person = personMask() }
         // las tomas de la doble exposición siempre; el resto de capas solo con Capas activado
         let lys = Features.layers ? edit.layers : edit.layers.filter { $0.isTake }
         if !lys.isEmpty && !showAll { r.layers = LayerRun.make(lys, device: engine.device, queue: engine.queue) }
@@ -408,6 +450,19 @@ final class DevelopSession {
         let pl = placement(edit, scale: sc, showAll: showAll, noFrame: previewNoFrame)
         guard let (o1, o2opt) = previewOuts(pl.cw, pl.ch, hdr: hdr) else { throw EngineError.msg("Sin memoria para la vista previa") }
         let zs = Double(max(proxyIn.width, proxyIn.height)) / Double(max(width, height))
+        if let kind = fxKind(edit), let pre = previewPre(pl.cw, pl.ch) {
+            try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                           grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
+                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true))
+            let fp = fxPlace(pl, src: proxyIn, edit: edit, frame: FrameCanvas.isOn(edit, enabled: !showAll && !previewNoFrame))
+            if hdr, let o2 = o2opt {
+                try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: o2.texture, place: fp)
+                if hdrBase { return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB]) }
+                return CIImage(cvPixelBuffer: o2.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
+            }
+            try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: nil, place: fp)
+            return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+        }
         if hdr, let o2 = o2opt {
             try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: o1, hdrOut: o2, hdr: true,
                            grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
@@ -441,9 +496,16 @@ final class DevelopSession {
         let pl = Placement(w: tin.width, h: tin.height, cw: tin.width, ch: tin.height, m: (1, 0, 0, 1), ox: 0, oy: 0)
         let zs = Double(max(tin.width, tin.height)) / Double(max(width, height))
         do {
-            try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
-                           grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: zs, forThumb: true))
+            if let kind = fxKind(edit), let pre = engine.makeImage(tin.width, tin.height) {
+                try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                               grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
+                               extras: extras(for: edit, scale: zs, forThumb: true))
+                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: tin, edit: edit, frame: false))
+            } else {
+                try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
+                               grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
+                               extras: extras(for: edit, scale: zs, forThumb: true))
+            }
         } catch { return nil }
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         return engine.context.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: engine.srgb)
@@ -471,9 +533,17 @@ final class DevelopSession {
         do {
             guard let full = engine.makeImage(width, height) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
             engine.render(source, into: full)
-            try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
-                           grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: 1, props: props))
+            if let kind = fxKind(edit) {
+                guard let pre = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
+                try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                               grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
+                               extras: extras(for: edit, scale: 1, props: props))
+                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: full, edit: edit, frame: FrameCanvas.isOn(edit)))
+            } else {
+                try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
+                               grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
+                               extras: extras(for: edit, scale: 1, props: props))
+            }
         }
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         if png {
@@ -504,9 +574,17 @@ final class DevelopSession {
                 throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
             }
             engine.render(source, into: src)
-            try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
-                           grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: 1, props: props))
+            if let kind = fxKind(edit) {
+                guard let pre = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
+                try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                               grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
+                               extras: extras(for: edit, scale: 1, props: props))
+                try applyFX(kind, edit: edit, pre: pre, dst: base.texture, hdr: hdr.texture, place: fxPlace(pl, src: src, edit: edit, frame: FrameCanvas.isOn(edit)))
+            } else {
+                try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
+                               grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
+                               extras: extras(for: edit, scale: 1, props: props))
+            }
         }
         let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.srgb])
         let hdrCI = CIImage(cvPixelBuffer: hdr.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])

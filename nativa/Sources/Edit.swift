@@ -43,6 +43,7 @@ struct Edit: Codable, Equatable {
     var strength: Float = 1
     var fChar: Float = 0           // Carácter del filtro (−6…+6, como en VSCO)
     var fWarm: Float = 0           // Calidez del filtro (−6…+6)
+    var fxSil: Float = 0           // Dream nuevo: personas en silueta (0…1)
     var curves = CurveSet()
     var geo = Geometry()
     var fGrain: Float = 1          // grano propio del look: 0 = quitado (p. ej. al elegir un tipo de grano), 1 = el suyo, hasta 1,5
@@ -63,7 +64,7 @@ struct Edit: Codable, Equatable {
 // MARK: - Lectura tolerante: una versión nueva de la app nunca pierde ediciones guardadas por otra anterior
 
 extension Edit {
-    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, curves, geo, fGrain, layers }
+    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, fxSil, curves, geo, fGrain, layers }
 
     /// Los ajustes se guardan por nombre ({"exposure": 0.3, …}), así que añadir o reordenar ajustes no rompe nada.
     init(from decoder: Decoder) throws {
@@ -79,6 +80,7 @@ extension Edit {
         strength = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .strength)) ?? 1))   // como VSCO: nunca más del filtro completo
         fChar = (try? c.decodeIfPresent(Float.self, forKey: .fChar)) ?? 0
         fWarm = (try? c.decodeIfPresent(Float.self, forKey: .fWarm)) ?? 0
+        fxSil = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxSil)) ?? 0))
         curves = (try? c.decodeIfPresent(CurveSet.self, forKey: .curves)) ?? CurveSet()
         geo = (try? c.decodeIfPresent(Geometry.self, forKey: .geo)) ?? Geometry()
         fGrain = (try? c.decodeIfPresent(Float.self, forKey: .fGrain)) ?? 1
@@ -94,6 +96,7 @@ extension Edit {
         try c.encode(strength, forKey: .strength)
         if fChar != 0 { try c.encode(fChar, forKey: .fChar) }
         if fWarm != 0 { try c.encode(fWarm, forKey: .fWarm) }
+        if fxSil != 0 { try c.encode(fxSil, forKey: .fxSil) }
         try c.encode(curves, forKey: .curves)
         try c.encode(geo, forKey: .geo)
         try c.encode(fGrain, forKey: .fGrain)

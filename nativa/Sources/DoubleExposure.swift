@@ -72,7 +72,7 @@ extension EditorModel {
         for i in edit.layers.indices where edit.layers[i].isTake {
             edit.layers[i].blend = mode
             edit.layers[i].ev = ev
-            edit.layers[i].bev = first ? ev : 0
+            edit.layers[i].bev = first ? Layer.defaultBaseEV(mode) : 0
             first = false
         }
         commit()

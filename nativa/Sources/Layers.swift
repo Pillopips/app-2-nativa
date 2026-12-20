@@ -36,19 +36,21 @@ struct Layer: Codable, Equatable, Identifiable {
     static let maxCount = 4
     static let blends = ["Normal", "Multiplicar", "Trama (Screen)", "Superponer", "Luz suave", "Luz intensa", "Oscurecer", "Aclarar",
                          "Sobreexponer color", "Subexponer color", "Diferencia", "Exclusión", "Sumar", "Color", "Luminosidad",
-                         "Negativo", "Diapositiva", "Sándwich", "Laboratorio", "Media", "Aclarar", "Oscurecer"]
+                         "Negativo", "Diapositiva", "Sándwich", "Laboratorio", "Media", "Aclarar", "Oscurecer", "Relleno"]
 
     /// Modos de la doble exposición, como los sistemas analógicos (se mezclan en luz, antes del filtro y del grano).
-    static let deModes: [(Int, String)] = [(15, "Negativo"), (16, "Diapositiva"), (17, "Sándwich"), (18, "Laboratorio"),
+    static let deModes: [(Int, String)] = [(15, "Negativo"), (16, "Diapositiva"), (22, "Relleno"), (17, "Sándwich"), (18, "Laboratorio"),
                                            (19, "Media"), (20, "Aclarar"), (21, "Oscurecer")]
     var isTake: Bool { kind == .photo && blend >= 15 }
 
-    /// Exposición con la que empieza cada modo: en Negativo y Diapositiva cada toma va medio paso por debajo (la luz se suma).
-    static func defaultEV(_ mode: Int) -> Float { mode == 15 || mode == 16 ? -0.5 : 0 }
+    /// Exposición con la que empieza cada toma: en Negativo y Diapositiva la luz se suma, así que la foto base va a −0,4 y
+    /// la toma encima a −1,4 (como en la prueba). En Relleno la exposición es un ajuste sobre la mezcla ya medida (0).
+    static func defaultEV(_ mode: Int) -> Float { mode == 15 || mode == 16 ? -1.4 : 0 }
+    static func defaultBaseEV(_ mode: Int) -> Float { mode == 15 || mode == 16 ? -0.4 : 0 }
 
     /// Otra toma de una doble exposición.
     static func take(img: String, name: String, mode: Int = 15) -> Layer {
-        Layer(kind: .photo, name: name, op: 1, blend: mode, img: img, ev: defaultEV(mode), bev: defaultEV(mode))
+        Layer(kind: .photo, name: name, op: 1, blend: mode, img: img, ev: defaultEV(mode), bev: defaultBaseEV(mode))
     }
 
     static func randomSeed() -> Int { Int.random(in: 1...9999) }

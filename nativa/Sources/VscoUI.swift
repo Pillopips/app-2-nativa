@@ -374,7 +374,9 @@ enum PresetCatalog {
         case "dream":
             var gs: [String] = []
             for l in UIData.dreamLooks where !gs.contains(l.group) { gs.append(l.group) }
-            return gs.map { g in
+            // los nuevos (Dream estudiado con las referencias e Impreso 70) van los primeros
+            let nuevos = Group(id: "fx", title: "Nuevos", entries: StyleFXKind.entries.map { Entry(fid: $0.0, name: $0.1, colors: $0.2) })
+            return [nuevos] + gs.map { g in
                 Group(id: g, title: g, entries: UIData.dreamLooks.filter { $0.group == g }.map { Entry(fid: LookLibrary.id("dream", $0.name), name: $0.name, colors: $0.c) })
             }
         default: return sub + [real, film, trend, look]
@@ -384,6 +386,7 @@ enum PresetCatalog {
     static func entry(_ fid: String) -> Entry? {
         for g in groups("every") { if let e = g.entries.first(where: { $0.fid == fid }) { return e } }
         if let l = LookLibrary.look(for: fid) { return Entry(fid: fid, name: l.name, colors: l.c) }
+        if let f = StyleFXKind.entries.first(where: { $0.0 == fid }) { return Entry(fid: f.0, name: f.1, colors: f.2) }
         return nil
     }
 }

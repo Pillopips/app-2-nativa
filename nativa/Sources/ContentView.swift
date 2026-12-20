@@ -305,7 +305,7 @@ struct EditorScreen: View {
 
     private func dot(_ t: EdTab) -> Bool {
         let e = model.edit
-        let dreamLook = e.filterId?.hasPrefix("look:dream:") ?? false
+        let dreamLook = (e.filterId?.hasPrefix("look:dream:") ?? false) || StyleFXKind.from(e.filterId) != nil
         switch t {
         case .presets: return e.filterId != nil && !dreamLook
         case .tools: return changed(EdTools.allParams, manual: true) || !e.curves.isIdentity || !e.geo.isIdentity
@@ -537,7 +537,7 @@ struct FocusPanel: View {
             // intensidad del filtro (0–12, como en VSCO; 12 = filtro completo) y, en los filtros medidos en VSCO, Carácter y Calidez (−6…+6)
             let sup = FilterLibrary.shared.subSupport(model.edit.filterId)
             WebSlider(value: Binding(get: { model.edit.strength * 12 }, set: { model.edit.strength = (($0 * 10).rounded() / 10) / 12 }), range: 0...12, origin: 12,
-                      label: sup.char ? "Intensidad" : nil,
+                      label: sup.char || StyleFXKind.from(model.edit.filterId) == .dream ? "Intensidad" : nil,
                       valueText: String(format: "%.1f", model.edit.strength * 12), onEnd: { model.commit() })
             if sup.char {
                 WebSlider(value: Binding(get: { model.edit.fChar }, set: { model.edit.fChar = ($0 * 10).rounded() / 10 }), range: -6...6, origin: 0,
@@ -546,6 +546,11 @@ struct FocusPanel: View {
             if sup.warm {
                 WebSlider(value: Binding(get: { model.edit.fWarm }, set: { model.edit.fWarm = ($0 * 10).rounded() / 10 }), range: -6...6, origin: 0,
                           label: "Calidez", valueText: Self.subText(model.edit.fWarm), onEnd: { model.commit() })
+            }
+            if StyleFXKind.from(model.edit.filterId) == .dream {
+                // las personas como sombras oscuras (máscara de persona del iPhone)
+                WebSlider(value: Binding(get: { model.edit.fxSil * 100 }, set: { model.edit.fxSil = $0.rounded() / 100 }), range: 0...100, origin: 0,
+                          label: "Silueta", valueText: "\(Int((model.edit.fxSil * 100).rounded()))", onEnd: { model.commit() })
             }
         case .hsl:
             hslContent
@@ -941,7 +946,7 @@ struct FocusPanel: View {
     /// ¿Está tocado lo que enseña el foco? (el punto del nombre)
     private var modified: Bool {
         switch focus.special {
-        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0
+        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0 || model.edit.fxSil != 0
         case .curves: return !model.edit.curves.isIdentity
         case .crop: return !model.edit.geo.isIdentity
         case .hsl: return ids(EdTools.hslIds)
@@ -965,6 +970,7 @@ struct FocusPanel: View {
             model.edit.strength = 1
             model.edit.fChar = 0
             model.edit.fWarm = 0
+            model.edit.fxSil = 0
         case .hsl:
             for c in ["H", "S", "L"] { if let i = ParamTable.index["hsl\(c)\(idx)"] { model.edit[i] = 0 } }
         case .curves:
@@ -1266,7 +1272,7 @@ struct HistoryPanel: View {
         let e = model.edit
         if let f = e.filterId {
             out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.1f", e.strength * 12)) {
-                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.commit()
+                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.edit.fxSil = 0; model.commit()
             })
         }
         for (i, d) in ParamTable.defs.enumerated() where abs(e.v[i] - d.def) > 1e-4 {
