@@ -274,7 +274,8 @@ constant float IMP_PB[5] = {3.0f, 5.0f, 14.0f, 28.0f, 16.0f};
 inline float3 impGrade(float3 s) {
     float3 lab = fxRgb2Lab(s);
     float C = length(lab.yz);
-    float H = fmod(atan2(lab.z, lab.y) * 57.29578f + 360.0f, 360.0f);
+    // en blanco o gris puro no hay matiz: con las matemáticas rápidas de Metal atan2(0, 0) da NaN y el píxel salía negro
+    float H = C > 1e-3f ? fmod(atan2(lab.z, lab.y) * 57.29578f + 360.0f, 360.0f) : 0.0f;
     float t = fxInterp(H, IMP_HIN, IMP_HOUT, 12);
     float d = fmod(t - H + 540.0f, 360.0f) - 180.0f;
     float Hn = (H + 0.85f * d) * 0.01745329f;

@@ -108,6 +108,7 @@ struct EditorScreen: View {
     @State private var focusMark = 0
     @State private var focusIdx = 0           // dentro del foco: banda del HSL o zona del tono dividido
     @State private var askLook = false
+    @State private var askExit = false
     @State private var lookName = ""
     @State private var sheet: EdSheet?
     @State private var organizeTab = "tools"
@@ -171,6 +172,13 @@ struct EditorScreen: View {
         .onAppear { model.cropMode = false; model.brushOn = false; showToast(model.info) }
         .onChange(of: model.info) { showToast($0) }
         .onChange(of: prefs.favorites.isEmpty) { empty in if empty && presetCat == "fav" { presetCat = "all" } }
+        .confirmationDialog("¿Guardar los cambios?", isPresented: $askExit, titleVisibility: .visible) {
+            Button("Guardar borrador") { model.close() }
+            Button("Descartar cambios", role: .destructive) { model.discardAndClose() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Si los descartas, la foto se queda como estaba antes de entrar a editar.")
+        }
         .alert("Nueva fórmula", isPresented: $askLook) {
             TextField("Nombre", text: $lookName)
             Button("Guardar") { model.saveLook(lookName) }
@@ -234,7 +242,7 @@ struct EditorScreen: View {
                     .disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.3)
             }
             HStack(spacing: 0) {
-                Button { model.close() } label: { Icon("i-x", size: 26, lw: 1.6).frame(width: 48, height: 48) }
+                Button { if model.hasChanges { askExit = true } else { model.close() } } label: { Icon("i-x", size: 26, lw: 1.6).frame(width: 48, height: 48) }
                 Spacer()
                 if model.hdrCapable {
                     Button { model.hdrView.toggle() } label: {

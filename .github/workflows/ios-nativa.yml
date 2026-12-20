@@ -36,9 +36,11 @@ jobs:
           cp nativa/Resources/* contenido/
           python3 tools/bundle_shaders.py nativa/Sources/Develop.metal contenido/develop.metal
           python3 tools/bundle_shaders.py nativa/Sources/DreamBake.metal contenido/dreambake.metal
+          cp nativa/Sources/StyleFX.metal contenido/stylefx.metal          # looks nuevos (Dream, Impreso 70): sin includes
           # Los sombreadores sueltos tienen que compilar tal cual, como en el iPhone
           xcrun -sdk iphoneos metal -c contenido/develop.metal -o /tmp/develop.air
           xcrun -sdk iphoneos metal -c contenido/dreambake.metal -o /tmp/dreambake.air
+          xcrun -sdk iphoneos metal -c contenido/stylefx.metal -o /tmp/stylefx.air
           python3 - <<'PY'
           import hashlib, json, os
           d = "contenido"

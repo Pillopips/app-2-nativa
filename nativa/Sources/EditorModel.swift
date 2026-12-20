@@ -197,10 +197,12 @@ final class EditorModel: ObservableObject {
         openItem = id
         hasPhoto = true
         var e0 = it.edit
+        openedStored = it.edit; openedMask = library.maskData(id)
         e0.maskVer = 0
         maskPatches = [:]; maskShown = 0; maskNext = 1; stroke = nil
         o.session.mask = library.maskData(id).flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
         o.session.previewNoFrame = brushOn
+        openedEdit = e0
         history = [e0]; hIdx = 0; hBase = 0; markEdit = nil
         syncHistory()
         edit = e0
@@ -208,6 +210,22 @@ final class EditorModel: ObservableObject {
         let mp = Double(o.session.width * o.session.height) / 1_000_000
         info = String(format: "%d × %d · %.1f MP%@ · %.1f s", o.session.width, o.session.height, mp, o.isRaw ? " · RAW" : "",
                       Date().timeIntervalSince(t0))
+    }
+
+    /// La edición con la que se abrió la foto (para descartar los cambios al salir).
+    private var openedEdit = Edit()
+    private var openedStored = Edit()           // tal cual estaba guardada (la edición se guarda sola a cada paso)
+    private var openedMask: Data?
+    /// ¿Ha cambiado algo desde que se abrió la foto?
+    var hasChanges: Bool { hasPhoto && edit != openedEdit }
+
+    /// Vuelve a la galería SIN guardar: la foto queda como estaba antes de entrar a editar.
+    func discardAndClose() {
+        if let id = openItem {
+            library.update(id, edit: openedStored)
+            library.setMask(id, openedMask)
+        }
+        leave()
     }
 
     /// Vuelve a la galería guardando la edición y su miniatura.
@@ -232,6 +250,10 @@ final class EditorModel: ObservableObject {
                 if let b = out.1, library.item(id) != nil { library.setPreview(id, jpeg: b) }
             }
         }
+        leave()
+    }
+
+    private func leave() {
         thumbQueue = []
         info = ""                                  // las medidas de la foto no se quedan en la galería
         openItem = nil
