@@ -110,7 +110,8 @@ final class FilterLibrary {
     /// Tabla del filtro con Carácter y Calidez (−6…+6 como en VSCO). Se interpola entre las tablas medidas:
     /// Carácter por tramos (−6, −3, 0, +3, +6) y Calidez recta a cada lado del 0.
     func texture(for id: String, char: Float, warm: Float, device: MTLDevice) -> MTLTexture? {
-        let c = max(-6, min(6, (char * 10).rounded() / 10)), w = max(-6, min(6, (warm * 10).rounded() / 10))
+        let c = max(-6, min(6, (char * 10).rounded() / 10))
+        let w = subCal.contains(id) ? max(-6, min(6, (warm * 10).rounded() / 10)) : 0
         let n = FilterLibrary.n, per = n * n * n * 3
         guard c != 0 || w != 0, let s = sub, let vsd = vs, let slot = subSlot[id], let k = indexOf[id],
               s.count >= (slot + 1) * 6 * per, vsd.count >= (k + 1) * per else { return texture(for: id, device: device) }
@@ -125,9 +126,7 @@ final class FilterLibrary {
         } else if c > 0 {
             if a <= 3 { wt[2] = a / 3 } else { wt[2] = (6 - a) / 3; wt[3] = (a - 3) / 3 }
         }
-        if subCal.contains(id) {
-            if w < 0 { wt[4] = -w / 6 } else if w > 0 { wt[5] = w / 6 }
-        }
+        if w < 0 { wt[4] = -w / 6 } else if w > 0 { wt[5] = w / 6 }
         var rgb = [UInt8](repeating: 0, count: per)
         vsd.withUnsafeBytes { bp in
             s.withUnsafeBytes { sp in

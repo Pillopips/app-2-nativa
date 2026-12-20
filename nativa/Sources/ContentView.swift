@@ -1262,7 +1262,7 @@ struct HistoryPanel: View {
         let e = model.edit
         if let f = e.filterId {
             out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.0f", e.strength * 100)) {
-                model.edit.filterId = nil; model.commit()
+                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.commit()
             })
         }
         for (i, d) in ParamTable.defs.enumerated() where abs(e.v[i] - d.def) > 1e-4 {
