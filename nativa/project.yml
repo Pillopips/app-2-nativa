@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.26"
+    MARKETING_VERSION: "0.27"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -17,9 +17,13 @@ targets:
       - path: Sources
       - path: Resources
       - path: Assets.xcassets
+    dependencies:
+      - target: Editor2Share
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pillopips.editor2
+        INFOPLIST_FILE: AppInfo.plist
+        CODE_SIGN_ENTITLEMENTS: Editor2.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Editor 2
@@ -29,3 +33,18 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: Para hacer fotos y dobles exposiciones con la cámara de la app.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Para guardar tus fotos editadas en Fotos.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
+  Editor2Share:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: Sources/ShareInbox.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pillopips.editor2.share
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ShareSupport/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Editor 2
+        CODE_SIGN_ENTITLEMENTS: ShareSupport/Share.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES

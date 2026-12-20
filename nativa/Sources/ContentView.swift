@@ -42,6 +42,7 @@ struct ContentView: View {
     @ObservedObject private var updates = UpdateChecker.shared
     @ObservedObject private var mejoras = ContentUpdater.shared
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,6 +79,9 @@ struct ContentView: View {
         .background(Color.bg.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .task { await mejoras.check() }     // busca mejoras en silencio al abrir
+        .task { await model.receiveShared() }                                  // fotos llegadas por «Compartir»
+        .onOpenURL { _ in Task { await model.receiveShared() } }
+        .onChange(of: phase) { p in if p == .active { Task { await model.receiveShared() } } }
     }
 }
 

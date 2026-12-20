@@ -101,7 +101,7 @@ struct GalleryView: View {
                             .background(Color(hex: "#2c2c31"), in: Circle())
                             .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
                     }
-                    PhotosPicker(selection: $picks, maxSelectionCount: 50, selectionBehavior: .ordered, matching: .images,
+                    PhotosPicker(selection: $picks, maxSelectionCount: 50, matching: .images,
                                  preferredItemEncoding: .current, photoLibrary: .shared()) {
                         Icon("i-plus", size: 30, lw: 1.5)
                             .foregroundStyle(Color.white)

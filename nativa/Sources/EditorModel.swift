@@ -131,6 +131,27 @@ final class EditorModel: ObservableObject {
         await ensureThumbnails()
     }
 
+    /// Recoge las fotos que llegan por «Compartir» (complemento Editor2Share). Con una sola y sin otra foto abierta, la abre.
+    func receiveShared() async {
+        guard !busy else { return }
+        let got = ShareInbox.takeAll()
+        guard !got.isEmpty else { return }
+        var ids: [UUID] = []
+        for (data, name) in got {
+            var type: UTType? = nil
+            if let src = CGImageSourceCreateWithData(data as CFData, nil), let t = CGImageSourceGetType(src) { type = UTType(t as String) }
+            if let it = library.add(data: data, type: type, assetId: nil, name: name) { ids.append(it.id) }
+        }
+        if ids.count == 1 && !hasPhoto {
+            await open(ids[0])
+        } else if !ids.isEmpty {
+            info = ids.count == 1 ? "1 foto recibida en el Estudio" : "\(ids.count) fotos recibidas en el Estudio"
+            if !hasPhoto { await ensureThumbnails() }
+        } else {
+            info = "No se pudieron leer las fotos compartidas"
+        }
+    }
+
     /// Importa una foto de la fototeca a la galería de la app y la abre.
     func importPhoto(_ pick: PhotosPickerItem) async {
         busy = true
