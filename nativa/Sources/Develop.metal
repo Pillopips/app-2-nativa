@@ -528,7 +528,23 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (X.lutAmt > 0.0f) {
         float3 q = clamp(c, float3(0.0f), float3(1.0f)) * (24.0f / 25.0f) + 0.5f / 25.0f;
         float3 lc = lut.sample(sLin, q).rgb;
-        c = clamp(c + (lc - c) * X.lutAmt, float3(0.0f), float3(1.0f));
+        float3 o = c + (lc - c) * X.lutAmt;
+        // Por encima del 100 % se exagera el filtro, pero el color nunca cruza el gris hacia el lado contrario
+        // (en los de blanco y negro salían zonas de color: el rojo se volvía cian).
+        if (X.lutAmt > 1.0f) {
+            const float3 W = float3(0.2126f, 0.7152f, 0.0722f);
+            float yo = dot(o, W);
+            float3 cc = c - dot(c, W), co = o - yo;
+            float n = length(cc);
+            if (n > 1e-5f) {
+                float3 u = cc / n;
+                float pf = min(dot(lc - dot(lc, W), u), 0.0f);
+                float po = dot(co, u);
+                if (po < pf) co += (pf - po) * u;
+            }
+            o = yo + co;
+        }
+        c = clamp(o, float3(0.0f), float3(1.0f));
     }
 
     // Exposición y balance de blancos en lineal
