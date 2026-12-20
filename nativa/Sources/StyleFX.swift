@@ -12,7 +12,7 @@ enum StyleFXKind: Equatable {
 
     static func from(_ filterId: String?) -> StyleFXKind? {
         switch filterId {
-        case "fx:dream": return .dream
+        case "fx:dream", "fx:dream-sujeto": return .dream
         case "fx:impreso": return .impreso(sky: 0)
         case "fx:impreso-rosa": return .impreso(sky: 1)
         case "fx:impreso-arcoiris": return .impreso(sky: 2)
@@ -23,6 +23,7 @@ enum StyleFXKind: Equatable {
     /// Lo que se ve en la tira de Dream (id, nombre, colores de la ficha).
     static let entries: [(String, String, [String])] = [
         ("fx:dream", "Dream", ["#1b2a4a", "#c2443a", "#e7c39a"]),
+        ("fx:dream-sujeto", "Dream · sujeto nítido", ["#1b2a4a", "#c2443a", "#f2e2c8"]),
         ("fx:impreso", "Impreso 70", ["#2a2220", "#3f7f86", "#e9c98a"]),
         ("fx:impreso-rosa", "Impreso 70 · rosa", ["#2a2220", "#d9687a", "#f0b48c"]),
         ("fx:impreso-arcoiris", "Impreso 70 · arcoíris", ["#4f8c9c", "#c7a04a", "#f08a86"])
@@ -44,7 +45,7 @@ struct FXUniforms {
     var kind: Float = 0
     var dstW: Float = 1, dstH: Float = 1
     var blurAmt: Float = 1, sharp: Float = 0
-    var pad2: Float = 0
+    var hueShift: Float = 0
 }
 
 /// Datos de la foto para colocar la máscara de persona (los mismos del revelado).
@@ -414,7 +415,7 @@ final class StyleFX {
     private static func odd(_ x: Float) -> Int { max(1, Int(x.rounded())) | 1 }
 
     /// Aplica el look. `pre` = revelado sin el look (tamaño de salida); escribe en `dst` (y en `hdr`, lineal, si se pasa).
-    func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, person: MTLTexture?, place: FXPlace,
+    func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, hue: Float, person: MTLTexture?, place: FXPlace,
                pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?) throws {
         guard ready, let nz = noise() else { throw EngineError.msg("Este iPhone no puede aplicar este look") }
         let W = dst.width, H = dst.height
@@ -447,6 +448,7 @@ final class StyleFX {
         let mask: MTLTexture? = place.frame ? nil : person
         u.hasMask = mask != nil ? 1 : 0
         u.blurAmt = min(1, max(0, blurAmt))
+        u.hueShift = hue
         u.sharp = mask != nil ? min(1, max(0, sharp)) : 0
         let bk = u.blurAmt                 // los desenfoques de la imagen se escalan con «Desenfoque»
         let fw = Float(ww)
@@ -475,7 +477,7 @@ final class StyleFX {
             guard let S = tex("S", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
             kernel(cb, "dreamTone", tex: [base, lv2, lv3a, lv3b, l01, streak, g10, g045, g028, g016, g008, S, lin, mask], u: u, w: ww, h: wh)
             let Sb = blur(cb, S, sigma: 0.008 * fw, tag: "Sb")
-            kernel(cb, "dreamColor", tex: [S, Sb, T], w: ww, h: wh)
+            kernel(cb, "dreamColor", tex: [S, Sb, T], u: u, w: ww, h: wh)
         case .impreso(let sky):
             u.lowKey = 1.7
             u.kind = 1; u.grainRef = 1543; u.grainAmt = 1
@@ -523,18 +525,54 @@ final class StyleFX {
     }
 }
 
-/// Máscara de persona de la foto (Vision), en el sistema de la foto original. Se calcula una vez por foto.
+/// Máscara del sujeto de la foto (Vision), en el sistema de la foto original. Se calcula una vez por foto.
+/// Con iOS 17 es el «sujeto» de Fotos (personas, animales u objetos en primer plano); si no hay o es un iOS anterior,
+/// la de personas.
 enum PersonMask {
     static func make(from image: CIImage, context: CIContext, device: MTLDevice) -> MTLTexture? {
         let e = image.extent
         let k = min(1, 1024 / max(e.width, e.height))
         let small = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
         guard let cg = context.createCGImage(small, from: small.extent) else { return nil }
+        if #available(iOS 17.0, *), let t = subject(cg, device: device) { return t }
         let req = VNGeneratePersonSegmentationRequest()
         req.qualityLevel = .balanced
         req.outputPixelFormat = kCVPixelFormatType_OneComponent8
         let h = VNImageRequestHandler(cgImage: cg, options: [:])
         guard (try? h.perform([req])) != nil, let pb = req.results?.first?.pixelBuffer else { return nil }
+        return texture8(pb, device: device)
+    }
+
+    @available(iOS 17.0, *)
+    private static func subject(_ cg: CGImage, device: MTLDevice) -> MTLTexture? {
+        let req = VNGenerateForegroundInstanceMaskRequest()
+        let h = VNImageRequestHandler(cgImage: cg, options: [:])
+        guard (try? h.perform([req])) != nil, let obs = req.results?.first, !obs.allInstances.isEmpty,
+              let pb = try? obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: h) else { return nil }
+        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        let w = CVPixelBufferGetWidth(pb), hh = CVPixelBufferGetHeight(pb), rb = CVPixelBufferGetBytesPerRow(pb)
+        guard let base = CVPixelBufferGetBaseAddress(pb) else { return nil }
+        var out = [UInt8](repeating: 0, count: w * hh)
+        let fmt = CVPixelBufferGetPixelFormatType(pb)
+        for y in 0..<hh {
+            let row = base.advanced(by: y * rb)
+            for x in 0..<w {
+                let v: Float = fmt == kCVPixelFormatType_OneComponent8
+                    ? Float(row.load(fromByteOffset: x, as: UInt8.self)) / 255
+                    : row.load(fromByteOffset: x * 4, as: Float.self)
+                out[y * w + x] = UInt8(max(0, min(255, (v * 255).rounded())))
+            }
+        }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: hh, mipmapped: false)
+        d.usage = [.shaderRead]
+        d.storageMode = .shared
+        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        out.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, hh), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w) }
+        return t
+    }
+
+    private static func texture8(_ pb: CVPixelBuffer, device: MTLDevice) -> MTLTexture? {
         CVPixelBufferLockBaseAddress(pb, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
         let w = CVPixelBufferGetWidth(pb), hh = CVPixelBufferGetHeight(pb), rb = CVPixelBufferGetBytesPerRow(pb)

@@ -24,8 +24,8 @@ struct FXU {
     float kind;                // 0 = Dream, 1 = Impreso
     float dstW, dstH;          // tamaño de la salida final
     float blurAmt;             // Desenfoque (0 = nada, 1 = el del look)
-    float sharp;               // Persona nítida (0…1)
-    float pad2;
+    float sharp;               // Sujeto nítido (0…1)
+    float hueShift;            // Tono: giro de las tintas en grados
 };
 
 inline float3 fxS2L(float3 c) {
@@ -199,6 +199,7 @@ constant float DZ_TB[7] = {-8, -16, -12, -8, 8, 18, 10};
 kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
                        texture2d<float, access::sample> sbT [[texture(1)]],      // la misma, σ 0,8 % (el color se decide en grande)
                        texture2d<float, access::write> outT [[texture(2)]],
+                       constant FXU &U [[buffer(0)]],
                        uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
@@ -208,7 +209,7 @@ kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
     float hh = hsb.x, ss = hsb.y;
     float tgt = fxInterp(hh, DZ_HIN, DZ_HOUT, 10);
     float d = fmod(tgt - hh + 540.0f, 360.0f) - 180.0f;
-    hh = hh + 0.75f * d;
+    hh = hh + 0.75f * d + U.hueShift;
     float neu = clamp(1.0f - ss / 0.09f, 0.0f, 1.0f);
     ss = 1.0f - pow(1.0f - clamp(ss, 0.0f, 1.0f), 3.8f);
     float3 r = fxHsv2Rgb(hh, clamp(ss, 0.0f, 1.0f), vv);
@@ -271,14 +272,14 @@ constant float IMP_PB[5] = {3.0f, 5.0f, 14.0f, 28.0f, 16.0f};
 
 // tintas de imprenta en LCh: el matiz se empuja hacia rosa, salmón, naranja, amarillo, oliva, verde y turquesa; el croma
 // tiene un techo que sube con el brillo; lo casi gris toma el papel (crema en las luces).
-inline float3 impGrade(float3 s) {
+inline float3 impGrade(float3 s, float shift) {
     float3 lab = fxRgb2Lab(s);
     float C = length(lab.yz);
     // en blanco o gris puro no hay matiz: con las matemáticas rápidas de Metal atan2(0, 0) da NaN y el píxel salía negro
     float H = C > 1e-3f ? fmod(atan2(lab.z, lab.y) * 57.29578f + 360.0f, 360.0f) : 0.0f;
     float t = fxInterp(H, IMP_HIN, IMP_HOUT, 12);
     float d = fmod(t - H + 540.0f, 360.0f) - 180.0f;
-    float Hn = (H + 0.85f * d) * 0.01745329f;
+    float Hn = (H + 0.85f * d + shift) * 0.01745329f;
     float cm = fxInterp(lab.x, IMP_CL, IMP_CM, 11);
     float Cn = cm * tanh(min(C * 2.1f / max(cm, 1e-3f), 9.0f));   // con matemáticas rápidas tanh de valores grandes da NaN
     float neu = clamp(1.0f - C / 12.0f, 0.0f, 1.0f);
@@ -310,12 +311,14 @@ kernel void impCombine(texture2d<float, access::sample> sbT [[texture(0)]],     
     float k = 0.7f;
     float3 x = max(lin + L, float3(0.0f));
     float3 s = fxL2S(clamp(x / (x + k) * (1.0f + k), float3(0.0f), float3(1.0f)));
-    float3 lab = impGrade(s);
+    float3 lab = impGrade(s, U.hueShift);
     if (U.skyOn > 0.5f) {
         float ws = clamp(skyT.sample(fxLin, uv).r, 0.0f, 1.0f);
         if (ws > 0.001f) {
             float tt = clamp((U.yh - uv.y) / max(U.yh, 1e-3f), 0.0f, 1.0f);
             float3 g = gradT.sample(fxLin, float2((tt * 255.0f + 0.5f) / 256.0f, 0.5f)).rgb;
+            float hc = cos(U.hueShift * 0.01745329f), hs = sin(U.hueShift * 0.01745329f);
+            g.yz = float2(g.y * hc - g.z * hs, g.y * hs + g.z * hc);      // el cielo gira con las tintas
             float Lsky = lab.x + (g.x - U.meanL) * U.skyL;
             lab.x = mix(lab.x, Lsky, ws);
             lab.yz = mix(lab.yz, g.yz, ws);

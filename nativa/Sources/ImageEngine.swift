@@ -292,7 +292,7 @@ final class DevelopSession {
     private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace) throws {
         let sil: Float = kind == .dream ? edit.fxSil : 0
         let person: MTLTexture? = (sil > 0 || edit.fxSharp > 0) ? personMask() : nil
-        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, person: person,
+        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, hue: edit.fxHue, person: person,
                           place: place, pre: pre.texture, dst: dst, hdr: hdr)
     }
 

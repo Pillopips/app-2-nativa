@@ -561,9 +561,12 @@ struct FocusPanel: View {
                           label: "Desenfoque", valueText: "\(Int((model.edit.fxBlur * 100).rounded()))", onEnd: { model.commit() })
             }
             if let fk = StyleFXKind.from(model.edit.filterId) {
-                // la persona nítida (máscara de persona del iPhone)
+                // giro de las tintas (rosa, amarillo, verde… pasan a otros colores)
+                WebSlider(value: Binding(get: { model.edit.fxHue }, set: { model.edit.fxHue = $0.rounded() }), range: -180...180, origin: 0,
+                          label: "Tono", valueText: "\(Int(model.edit.fxHue))°", onEnd: { model.commit() })
+                // el sujeto nítido (máscara del sujeto del iPhone)
                 WebSlider(value: Binding(get: { model.edit.fxSharp * 100 }, set: { model.edit.fxSharp = $0.rounded() / 100 }), range: 0...100, origin: 0,
-                          label: "Persona nítida", valueText: "\(Int((model.edit.fxSharp * 100).rounded()))", onEnd: { model.commit() })
+                          label: "Sujeto nítido", valueText: "\(Int((model.edit.fxSharp * 100).rounded()))", onEnd: { model.commit() })
                 if fk == .dream {
                     // las personas como sombras oscuras
                     WebSlider(value: Binding(get: { model.edit.fxSil * 100 }, set: { model.edit.fxSil = $0.rounded() / 100 }), range: 0...100, origin: 0,
@@ -964,7 +967,7 @@ struct FocusPanel: View {
     /// ¿Está tocado lo que enseña el foco? (el punto del nombre)
     private var modified: Bool {
         switch focus.special {
-        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0 || model.edit.fxSil != 0 || model.edit.fxBlur != 1 || model.edit.fxSharp != 0
+        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0 || model.edit.fxSil != 0 || model.edit.fxBlur != 1 || model.edit.fxSharp != (model.edit.filterId == "fx:dream-sujeto" ? 1 : 0) || model.edit.fxHue != 0
         case .curves: return !model.edit.curves.isIdentity
         case .crop: return !model.edit.geo.isIdentity
         case .hsl: return ids(EdTools.hslIds)
@@ -990,7 +993,8 @@ struct FocusPanel: View {
             model.edit.fWarm = 0
             model.edit.fxSil = 0
             model.edit.fxBlur = 1
-            model.edit.fxSharp = 0
+            model.edit.fxSharp = model.edit.filterId == "fx:dream-sujeto" ? 1 : 0
+            model.edit.fxHue = 0
         case .hsl:
             for c in ["H", "S", "L"] { if let i = ParamTable.index["hsl\(c)\(idx)"] { model.edit[i] = 0 } }
         case .curves:
@@ -1292,7 +1296,7 @@ struct HistoryPanel: View {
         let e = model.edit
         if let f = e.filterId {
             out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.1f", e.strength * 12)) {
-                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.edit.fxSil = 0; model.edit.fxBlur = 1; model.edit.fxSharp = 0; model.commit()
+                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.edit.fxSil = 0; model.edit.fxBlur = 1; model.edit.fxSharp = 0; model.edit.fxHue = 0; model.commit()
             })
         }
         for (i, d) in ParamTable.defs.enumerated() where abs(e.v[i] - d.def) > 1e-4 {
