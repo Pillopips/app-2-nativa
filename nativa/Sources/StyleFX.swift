@@ -43,7 +43,8 @@ struct FXUniforms {
     var grainRef: Float = 1543, grainAmt: Float = 1, vig: Float = 0, ca: Float = 0
     var kind: Float = 0
     var dstW: Float = 1, dstH: Float = 1
-    var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
+    var blurAmt: Float = 1, sharp: Float = 0
+    var pad2: Float = 0
 }
 
 /// Datos de la foto para colocar la máscara de persona (los mismos del revelado).
@@ -166,7 +167,7 @@ final class StyleFX {
             ? [(0, (251, 132, 131)), (0.15, (246, 139, 109)), (0.3, (227, 148, 68)), (0.42, (191, 152, 68)),
                (0.55, (133, 154, 86)), (0.68, (101, 150, 101)), (0.82, (89, 141, 132)), (1, (79, 134, 157))]
             : [(0, (223, 100, 120)), (0.35, (217, 105, 122)), (0.6, (193, 116, 126)), (1, (160, 124, 130))]
-        var px = [Float](repeating: 0, count: 256 * 4)
+        var px = [UInt16](repeating: 0, count: 256 * 4)
         for i in 0..<256 {
             let t = Float(i) / 255
             var j = 0
@@ -175,13 +176,14 @@ final class StyleFX {
             let f = min(1, max(0, (t - a.0) / max(b.0 - a.0, 1e-6)))
             let r = (a.1.0 + (b.1.0 - a.1.0) * f) / 255, g = (a.1.1 + (b.1.1 - a.1.1) * f) / 255, bl = (a.1.2 + (b.1.2 - a.1.2) * f) / 255
             let lab = StyleFX.lab(r, g, bl)
-            px[i * 4] = lab.0; px[i * 4 + 1] = lab.1; px[i * 4 + 2] = lab.2; px[i * 4 + 3] = 1
+            px[i * 4] = Float16(lab.0).bitPattern; px[i * 4 + 1] = Float16(lab.1).bitPattern
+            px[i * 4 + 2] = Float16(lab.2).bitPattern; px[i * 4 + 3] = Float16(1).bitPattern
         }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: 256, height: 1, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 256, height: 1, mipmapped: false)
         d.usage = [.shaderRead]
         d.storageMode = .shared
         guard let t = device.makeTexture(descriptor: d) else { return nil }
-        px.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, 256, 1), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: 256 * 16) }
+        px.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, 256, 1), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: 256 * 8) }
         gradTex[sky] = t
         return t
     }
@@ -321,6 +323,7 @@ final class StyleFX {
             let top = f.prefix(Swift.max(2, h / 10)).reduce(0, +) / Float(Swift.max(2, h / 10))
             var yh = 0
             for y in 0..<h where f[y] > 0.5 * top { yh = y }
+            guard Float(yh) < 0.75 * Float(h) else { return out }
             yh = Swift.max(yh, Int(0.2 * Float(h)))
             out.yh = (Float(yh) + 0.5) / Float(h)
             // brillo medio del cielo ya revelado (para conservar las nubes)
@@ -402,7 +405,7 @@ final class StyleFX {
     private static func odd(_ x: Float) -> Int { max(1, Int(x.rounded())) | 1 }
 
     /// Aplica el look. `pre` = revelado sin el look (tamaño de salida); escribe en `dst` (y en `hdr`, lineal, si se pasa).
-    func apply(kind: StyleFXKind, strength: Float, sil: Float, person: MTLTexture?, place: FXPlace,
+    func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, person: MTLTexture?, place: FXPlace,
                pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?) throws {
         guard ready, let nz = noise() else { throw EngineError.msg("Este iPhone no puede aplicar este look") }
         let W = dst.width, H = dst.height
@@ -419,7 +422,10 @@ final class StyleFX {
         cb1.waitUntilCompleted()
         var raw = [UInt16](repeating: 0, count: aw * ah * 4)
         raw.withUnsafeMutableBytes { ana.getBytes($0.baseAddress!, bytesPerRow: aw * 8, from: MTLRegionMake2D(0, 0, aw, ah), mipmapLevel: 0) }
-        let px = raw.map { Float(Float16(bitPattern: $0)) }
+        let px = raw.map { v -> Float in
+            let f = Float(Float16(bitPattern: v))
+            return f.isFinite ? f : (f == .infinity ? 1 : 0)     // píxeles rotos del revelado
+        }
         let an = StyleFX.analyze(px, aw, ah, kind: kind)
 
         var u = FXUniforms()
@@ -429,16 +435,20 @@ final class StyleFX {
         u.m0 = place.m.0; u.m1 = place.m.1; u.m2 = place.m.2; u.m3 = place.m.3
         u.offX = place.offX; u.offY = place.offY; u.outW = place.outW; u.outH = place.outH; u.srcW = place.srcW; u.srcH = place.srcH
         u.dstW = Float(W); u.dstH = Float(H)
+        let mask: MTLTexture? = place.frame ? nil : person
+        u.hasMask = mask != nil ? 1 : 0
+        u.blurAmt = min(1, max(0, blurAmt))
+        u.sharp = mask != nil ? min(1, max(0, sharp)) : 0
+        let bk = u.blurAmt                 // los desenfoques de la imagen se escalan con «Desenfoque»
         let fw = Float(ww)
         guard let cb = queue.makeCommandBuffer(), let lin = tex("lin", ww, wh), let T = tex("T", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
 
         switch kind {
         case .dream:
             u.lowKey = 1.75
-            u.sil = person != nil && !place.frame ? sil : 0
-            u.hasMask = u.sil > 0 ? 1 : 0
+            u.sil = mask != nil ? sil : 0
             u.kind = 0; u.grainRef = 1100; u.grainAmt = 1; u.vig = 0.5; u.ca = 0.003
-            kernel(cb, "fxPrep", tex: [work, person, lin], u: u, w: ww, h: wh)
+            kernel(cb, "fxPrep", tex: [work, mask, lin], u: u, w: ww, h: wh)
             guard let light = tex("light", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
             kernel(cb, "dreamLight", tex: [lin, light], w: ww, h: wh)
             let sb = box(cb, light, kw: StyleFX.odd(0.14 * fw), kh: 1, tag: "sbox")
@@ -448,20 +458,20 @@ final class StyleFX {
             let g028 = blur(cb, light, sigma: 0.028 * fw, tag: "g028")
             let g016 = blur(cb, light, sigma: 0.016 * fw, tag: "g016")
             let g008 = blur(cb, light, sigma: 0.008 * fw, tag: "g008")
-            let base = blur(cb, lin, sigma: 0.0068 * fw, tag: "base")
-            let lv2 = blur(cb, lin, sigma: 0.017 * fw, tag: "lv2")
-            let lv3a = blur(cb, lin, sigma: 0.015 * fw, tag: "lv3a")
-            let lv3b = blur(cb, lin, sigma: 0.03 * fw, tag: "lv3b")
+            let base = blur(cb, lin, sigma: 0.0068 * fw * bk, tag: "base")
+            let lv2 = blur(cb, lin, sigma: 0.017 * fw * bk, tag: "lv2")
+            let lv3a = blur(cb, lin, sigma: 0.015 * fw * bk, tag: "lv3a")
+            let lv3b = blur(cb, lin, sigma: 0.03 * fw * bk, tag: "lv3b")
             let l01 = blur(cb, lin, sigma: 0.01 * fw, tag: "l01")
             guard let S = tex("S", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
-            kernel(cb, "dreamTone", tex: [base, lv2, lv3a, lv3b, l01, streak, g10, g045, g028, g016, g008, S], w: ww, h: wh)
+            kernel(cb, "dreamTone", tex: [base, lv2, lv3a, lv3b, l01, streak, g10, g045, g028, g016, g008, S, lin, mask], u: u, w: ww, h: wh)
             let Sb = blur(cb, S, sigma: 0.008 * fw, tag: "Sb")
             kernel(cb, "dreamColor", tex: [S, Sb, T], w: ww, h: wh)
         case .impreso(let sky):
             u.lowKey = 1.7
             u.kind = 1; u.grainRef = 1543; u.grainAmt = 1
             u.misreg = 0.004
-            kernel(cb, "fxPrep", tex: [work, nil, lin], u: u, w: ww, h: wh)
+            kernel(cb, "fxPrep", tex: [work, mask, lin], u: u, w: ww, h: wh)
             guard let pk = blur(cb, lin, sigma: 0.0012 * fw, tag: "pk", same: true) else { throw EngineError.msg("Sin memoria para el look") }
             guard let yp = tex("yp", ww, wh, .r16Float), let er = tex("er", ww, wh, .r16Float), let op = tex("open", ww, wh, .r16Float),
                   let small = tex("small", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
@@ -483,18 +493,19 @@ final class StyleFX {
             let nv = StyleFX.odd((6 * sv * sv + 1).squareRoot())
             let lt3 = lt2.flatMap { box(cb, $0, kw: 1, kh: nv, tag: "tmpB") }
             let lights = lt3.flatMap { box(cb, $0, kw: 1, kh: nv, tag: "tmpC") }
-            let sbT = blur(cb, lin, sigma: 0.0028 * fw, tag: "small", same: true)
-            let mbT = sbT.flatMap { box(cb, $0, kw: StyleFX.odd(0.012 * fw), kh: 1, tag: "tmpA") }
+            let sbT = blur(cb, lin, sigma: 0.0028 * fw * bk, tag: "small", same: true)
+            let mbT = sbT.flatMap { box(cb, $0, kw: StyleFX.odd(0.012 * fw * bk), kh: 1, tag: "tmpA") }
             var skyT: MTLTexture? = nil
-            if sky > 0, let ws = an.sky, let st = tex("sky", aw, ah, .r32Float, shared: true) {
-                ws.withUnsafeBytes { st.replace(region: MTLRegionMake2D(0, 0, aw, ah), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: aw * 4) }
+            if sky > 0, let ws = an.sky, let st = tex("sky", aw, ah, .r16Float, shared: true) {
+                let hb = ws.map { Float16(min(1, max(0, $0))).bitPattern }
+                hb.withUnsafeBytes { st.replace(region: MTLRegionMake2D(0, 0, aw, ah), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: aw * 2) }
                 skyT = st
                 u.skyOn = 1; u.yh = an.yh; u.meanL = an.meanL; u.skyL = 0.35
             }
-            kernel(cb, "impCombine", tex: [sbT, mbT, lights, skyT, gradient(max(sky, 1)), T], u: u, w: ww, h: wh)
+            kernel(cb, "impCombine", tex: [sbT, mbT, lights, skyT, gradient(max(sky, 1)), T, lin, mask], u: u, w: ww, h: wh)
         }
         var isH: Float = hdr != nil ? 1 : 0
-        kernel(cb, "fxFinal", tex: [T, pre, nz, dst, hdr], u: u, w: W, h: H) { enc in
+        kernel(cb, "fxFinal", tex: [T, pre, nz, dst, hdr, work, mask], u: u, w: W, h: H) { enc in
             enc.setBytes(&isH, length: MemoryLayout<Float>.stride, index: 1)
         }
         cb.commit()

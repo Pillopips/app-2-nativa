@@ -344,7 +344,7 @@ final class EditorModel: ObservableObject {
         e.filterId = fid
         e.strength = 1                    // un filtro nuevo empieza al 100 %
         e.fChar = 0; e.fWarm = 0          // y sin Carácter ni Calidez
-        e.fxSil = 0
+        e.fxSil = 0; e.fxBlur = 1; e.fxSharp = 0
         if e.fGrain <= 0 && LookLibrary.lookHasGrain(e) {
             e.fGrain = 1
             for id in LookLibrary.grainKeys { if let i = ParamTable.index[id] { e[i] = ParamTable.defs[i].def } }
@@ -642,7 +642,7 @@ final class EditorModel: ObservableObject {
             e.strength = l.edit.strength
             e.fChar = l.edit.fChar
             e.fWarm = l.edit.fWarm
-            e.fxSil = l.edit.fxSil
+            e.fxSil = l.edit.fxSil; e.fxBlur = l.edit.fxBlur; e.fxSharp = l.edit.fxSharp
             e.fGrain = l.edit.fGrain
             if !l.edit.curves.isIdentity { e.curves = l.edit.curves }
             e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }

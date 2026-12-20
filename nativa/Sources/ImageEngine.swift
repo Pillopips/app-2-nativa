@@ -290,9 +290,10 @@ final class DevelopSession {
 
     /// Aplica el look nuevo sobre `pre` (el revelado) y lo escribe en `dst` (y en `hdr`, en lineal).
     private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace) throws {
-        let sil = edit.fxSil
-        let person: MTLTexture? = (kind == .dream && sil > 0) ? personMask() : nil
-        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, person: person, place: place, pre: pre.texture, dst: dst, hdr: hdr)
+        let sil: Float = kind == .dream ? edit.fxSil : 0
+        let person: MTLTexture? = (sil > 0 || edit.fxSharp > 0) ? personMask() : nil
+        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, person: person,
+                          place: place, pre: pre.texture, dst: dst, hdr: hdr)
     }
 
     private func previewPre(_ w: Int, _ h: Int) -> GPUImage? {
