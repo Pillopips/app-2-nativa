@@ -530,11 +530,11 @@ struct FocusPanel: View {
     @ViewBuilder private var content: some View {
         switch focus.special {
         case .strength:
-            // intensidad del filtro (0–150 %) y, en los filtros medidos en VSCO, Carácter y Calidez (−6…+6)
+            // intensidad del filtro (0–12, como en VSCO; 12 = filtro completo) y, en los filtros medidos en VSCO, Carácter y Calidez (−6…+6)
             let sup = FilterLibrary.shared.subSupport(model.edit.filterId)
-            WebSlider(value: Binding(get: { model.edit.strength * 100 }, set: { model.edit.strength = $0 / 100 }), range: 0...150, origin: 100,
+            WebSlider(value: Binding(get: { model.edit.strength * 12 }, set: { model.edit.strength = (($0 * 10).rounded() / 10) / 12 }), range: 0...12, origin: 12,
                       label: sup.char ? "Intensidad" : nil,
-                      valueText: "\(Int((model.edit.strength * 100).rounded()))%", onEnd: { model.commit() })
+                      valueText: String(format: "%.1f", model.edit.strength * 12), onEnd: { model.commit() })
             if sup.char {
                 WebSlider(value: Binding(get: { model.edit.fChar }, set: { model.edit.fChar = ($0 * 10).rounded() / 10 }), range: -6...6, origin: 0,
                           label: "Carácter", valueText: Self.subText(model.edit.fChar), onEnd: { model.commit() })
@@ -1261,7 +1261,7 @@ struct HistoryPanel: View {
         var out: [Row] = []
         let e = model.edit
         if let f = e.filterId {
-            out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.0f", e.strength * 100)) {
+            out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.1f", e.strength * 12)) {
                 model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.commit()
             })
         }

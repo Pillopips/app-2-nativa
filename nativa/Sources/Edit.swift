@@ -76,7 +76,7 @@ extension Edit {
         }
         v = vals
         filterId = (try? c.decodeIfPresent(String.self, forKey: .filterId)) ?? nil
-        strength = (try? c.decodeIfPresent(Float.self, forKey: .strength)) ?? 1
+        strength = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .strength)) ?? 1))   // como VSCO: nunca más del filtro completo
         fChar = (try? c.decodeIfPresent(Float.self, forKey: .fChar)) ?? 0
         fWarm = (try? c.decodeIfPresent(Float.self, forKey: .fWarm)) ?? 0
         curves = (try? c.decodeIfPresent(CurveSet.self, forKey: .curves)) ?? CurveSet()
