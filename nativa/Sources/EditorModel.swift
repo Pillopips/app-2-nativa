@@ -296,11 +296,12 @@ final class EditorModel: ObservableObject {
         commit()
     }
 
-    /// Elegir un filtro o look: la intensidad se conserva; si trae grano propio y habías quitado el suyo por un tipo de grano, vuelve el del look.
+    /// Elegir un filtro o look: empieza al 100 % (como en VSCO); si trae grano propio y habías quitado el suyo por un tipo de grano, vuelve el del look.
     func pickFilter(_ fid: String?) {
         var e = edit
         e.filterId = fid
-        e.fChar = 0; e.fWarm = 0          // un filtro nuevo empieza sin Carácter ni Calidez
+        e.strength = 1                    // un filtro nuevo empieza al 100 %
+        e.fChar = 0; e.fWarm = 0          // y sin Carácter ni Calidez
         if e.fGrain <= 0 && LookLibrary.lookHasGrain(e) {
             e.fGrain = 1
             for id in LookLibrary.grainKeys { if let i = ParamTable.index[id] { e[i] = ParamTable.defs[i].def } }
