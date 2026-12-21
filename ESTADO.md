@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.34** (ver `nativa/project.yml`).
+Última versión publicada: **0.35** (ver `nativa/project.yml`).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -25,6 +25,7 @@ Son Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se ap
 0.33:
 - **Tono:** en Dream solo gira el fondo y las luces. El sujeto (máscara de Vision), la piel y lo casi gris no cambian.
   - 0.34: el resplandor que cae encima del sujeto sí gira, para que no quede una silueta de otro color.
+  - 0.35: el sujeto solo se protege por dentro (sin halo) y sus luces fuertes (contraluz) giran con la escena. Probado también con fotos de día (`work/test4`).
   - Imágenes de prueba de Dream: fotos nocturnas gratuitas de Pexels con la máscara sacada con rembg (en `work/test3`, no en el repo).
 - **Sujeto nítido:**
   - El sujeto queda a medio camino entre nítido y Dream.

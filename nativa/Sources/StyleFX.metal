@@ -240,7 +240,11 @@ kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
         float skin = fxSstep(4.0f, 14.0f, h0) * (1.0f - fxSstep(40.0f, 52.0f, h0))
                    * fxSstep(0.05f, 0.10f, s0) * (1.0f - fxSstep(0.45f, 0.60f, s0));
         skin *= (U.hasMask > 0.5f ? 0.3f : 1.0f) * own;              // con sujeto detectado, la máscara ya protege la piel
-        tw = (1.0f - fxPersonSoft(maskT, uv, U, 0.015f) * own) * (1.0f - skin) * fxSstep(0.015f, 0.06f, s0);
+        // el sujeto se protege solo por dentro (sin halo alrededor), en lo que es suyo (no el resplandor que le cae)
+        // y menos en sus luces fuertes (un contraluz es luz de la escena)
+        float prot = fxSstep(0.8f, 1.0f, fxPersonSoft(maskT, uv, U, 0.02f)) * own
+                   * (1.0f - 0.85f * fxSstep(0.55f, 0.85f, dot(s, FXW)));
+        tw = (1.0f - prot) * (1.0f - skin) * fxSstep(0.015f, 0.06f, s0);
     }
     hh = hh + 0.75f * d + U.hueShift * tw;
     float neu = clamp(1.0f - ss / 0.09f, 0.0f, 1.0f);
