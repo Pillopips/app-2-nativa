@@ -25,8 +25,8 @@ Son Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se ap
 0.33:
 - **Tono:** en Dream solo gira el fondo y las luces. El sujeto (máscara de Vision), la piel y lo casi gris no cambian.
   - 0.34: el resplandor que cae encima del sujeto sí gira, para que no quede una silueta de otro color.
-  - 0.35: el sujeto solo se protege por dentro (sin halo) y sus luces fuertes (contraluz) giran con la escena. Probado también con fotos de día (`work/test4`).
-  - Imágenes de prueba de Dream: fotos nocturnas gratuitas de Pexels con la máscara sacada con rembg (en `work/test3`, no en el repo).
+  - 0.35: el sujeto solo se protege por dentro (sin halo) y sus luces fuertes (contraluz) giran con la escena.
+  - Queda un poco de borde en el pelo a contraluz cuando Dream desenfoca al sujeto.
 - **Sujeto nítido:**
   - El sujeto queda a medio camino entre nítido y Dream.
   - Sin estelas ni resplandor encima.
@@ -36,7 +36,15 @@ Son Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se ap
 - **Grano de los looks antiguos con grano:** si ya tenías grano puesto, al elegir filtro se queda el tuyo y el del look empieza en 0.
 - **HDR:** se guarda más comprimido (Media 0,68 · Alta 0,77 · Máxima 0,82). El objetivo es que Máxima pese como mucho 15–20 MB.
 
-## Por comprobar en el iPhone (0.33)
+## Cómo probar looks sin el iPhone
+- Prototipos en Python: simulan los pasos de Metal (simfx.py, dream2.py, impreso3.py). No están en el repo; se pierden entre chats y hay que rehacerlos desde StyleFX.metal si hacen falta.
+- Fotos de prueba:
+  - Fotos gratuitas de Pexels, abiertas en el navegador de Claude y guardadas como captura.
+  - La máscara del sujeto se saca con `pip install rembg` (modelo u2net_human_seg).
+  - Probar de día y de noche. Nunca con fotos del usuario.
+- Enseñar solo el resultado con el look, no la foto original.
+
+## Por comprobar en el iPhone (0.33 instalada; 0.34 y 0.35 llegan solas)
 - Tono en Dream: ¿el sujeto se queda natural?
 - Dream · sujeto nítido: ¿menos luces encima y menos definido?
 - Poner grano y luego cambiar de filtro: ¿se mantiene?
@@ -44,6 +52,8 @@ Son Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se ap
 - La foto del atardecer con Impreso 70: ¿siguen las manchas negras? Se arreglaron en 0.31.
 
 ## Pendientes
+- Al usuario Dream le parece «rarillo» en los ejemplos de noche. Propuesta: comparar una foto suya con Dream junto a una referencia y ver qué le chirría.
+- La rama `dev` de GitHub no se puede borrar desde Claude; la puede borrar el usuario en https://github.com/Pillopips/app-2-nativa/branches (no afecta).
 - Galería: cuando una foto tiene borde, no se nota bien si está seleccionada.
 - Luz expansiva (looks Dream antiguos): quema mucho a valores altos. Se ofreció suavizarla; falta el visto bueno.
 - Impreso 70:
