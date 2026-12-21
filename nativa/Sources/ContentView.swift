@@ -1370,7 +1370,7 @@ struct ExportOptionsSheet: View {
             }
             Text(model.exportPNG
                  ? "PNG: sin pérdida y en Display P3; ocupa mucho más. El HDR siempre se guarda en HEIC."
-                 : "JPG en Display P3. El HDR se guarda en HEIC con la misma calidad.")
+                 : "JPG en Display P3. El HDR se guarda en HEIC, algo más comprimido para que no pese tanto.")
                 .font(.system(size: 13)).foregroundStyle(Color.mut)
             Button("Listo") { dismiss() }
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.mut)

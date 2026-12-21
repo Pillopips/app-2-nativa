@@ -289,11 +289,26 @@ final class DevelopSession {
     }
 
     /// Aplica el look nuevo sobre `pre` (el revelado) y lo escribe en `dst` (y en `hdr`, en lineal).
-    private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace) throws {
+    private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace,
+                         scale: Double) throws {
         let sil: Float = kind == .dream ? edit.fxSil : 0
-        let person: MTLTexture? = (sil > 0 || edit.fxSharp > 0) ? personMask() : nil
+        // la máscara del sujeto también protege al sujeto del Tono en Dream
+        let person: MTLTexture? = (sil > 0 || edit.fxSharp > 0 || (kind == .dream && edit.fxHue != 0)) ? personMask() : nil
+        var ug: FXUserGrain?
+        if let g = grain(for: edit, scale: scale) {
+            ug = FXUserGrain(texture: g.texture, amt: edit[P.grain], color: edit[P.grainColor], sh: edit[P.grainShadow], mid: edit[P.grainMid],
+                             hi: edit[P.grainHigh], lod: g.lod, gain: g.gain, scale: Float(1 / max(scale, 1e-6)),
+                             ampL: min(2.5, max(0.5, pow(cropLong(edit) / 4032, -0.33))))
+        }
         try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, hue: edit.fxHue, person: person,
-                          place: place, pre: pre.texture, dst: dst, hdr: hdr)
+                          place: place, pre: pre.texture, dst: dst, hdr: hdr, userGrain: ug)
+    }
+
+    /// Con los looks nuevos el grano del usuario no entra en el revelado previo: se pone después, encima del look.
+    private func noGrain(_ e: Edit) -> Edit {
+        var x = e
+        x[P.grain] = 0
+        return x
     }
 
     private func previewPre(_ w: Int, _ h: Int) -> GPUImage? {
@@ -452,16 +467,16 @@ final class DevelopSession {
         guard let (o1, o2opt) = previewOuts(pl.cw, pl.ch, hdr: hdr) else { throw EngineError.msg("Sin memoria para la vista previa") }
         let zs = Double(max(proxyIn.width, proxyIn.height)) / Double(max(width, height))
         if let kind = fxKind(edit), let pre = previewPre(pl.cw, pl.ch) {
-            try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
-                           grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
+            try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                           grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                            extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true))
             let fp = fxPlace(pl, src: proxyIn, edit: edit, frame: FrameCanvas.isOn(edit, enabled: !showAll && !previewNoFrame))
             if hdr, let o2 = o2opt {
-                try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: o2.texture, place: fp)
+                try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: o2.texture, place: fp, scale: zs)
                 if hdrBase { return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB]) }
                 return CIImage(cvPixelBuffer: o2.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
             }
-            try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: nil, place: fp)
+            try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: nil, place: fp, scale: zs)
             return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB])
         }
         if hdr, let o2 = o2opt {
@@ -498,10 +513,10 @@ final class DevelopSession {
         let zs = Double(max(tin.width, tin.height)) / Double(max(width, height))
         do {
             if let kind = fxKind(edit), let pre = engine.makeImage(tin.width, tin.height) {
-                try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
-                               grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
+                try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                               grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: zs, forThumb: true))
-                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: tin, edit: edit, frame: false))
+                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: tin, edit: edit, frame: false), scale: zs)
             } else {
                 try engine.run(src: tin, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
                                grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
@@ -536,10 +551,10 @@ final class DevelopSession {
             engine.render(source, into: full)
             if let kind = fxKind(edit) {
                 guard let pre = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
-                try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
-                               grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
+                try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                               grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: 1, props: props))
-                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: full, edit: edit, frame: FrameCanvas.isOn(edit)))
+                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: full, edit: edit, frame: FrameCanvas.isOn(edit)), scale: 1)
             } else {
                 try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
@@ -560,6 +575,10 @@ final class DevelopSession {
         return d
     }
 
+    /// Calidad real del HEIC HDR: más comprimido que el JPG (Media 0,68 · Alta 0,77 · Máxima 0,82), porque con 0,85–1 una foto
+    /// de 48 MP con grano pesaba 20–50 MB; así la Máxima queda por debajo de unos 15–20 MB y la diferencia apenas se ve.
+    static func hdrQuality(_ q: Double) -> Double { min(0.82, max(0.5, 0.82 - (1 - q) * 0.93)) }
+
     /// Exportación HDR: base SDR con la curva de VSCO + versión HDR; Core Image deriva el mapa de ganancia (HEIC Display P3).
     func exportHDR(_ edit0: Edit, props: [String: Any] = [:], quality: Double = 0.95) throws -> Data {
         lock.lock(); defer { lock.unlock() }
@@ -577,10 +596,10 @@ final class DevelopSession {
             engine.render(source, into: src)
             if let kind = fxKind(edit) {
                 guard let pre = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
-                try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
-                               grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
+                try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                               grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: 1, props: props))
-                try applyFX(kind, edit: edit, pre: pre, dst: base.texture, hdr: hdr.texture, place: fxPlace(pl, src: src, edit: edit, frame: FrameCanvas.isOn(edit)))
+                try applyFX(kind, edit: edit, pre: pre, dst: base.texture, hdr: hdr.texture, place: fxPlace(pl, src: src, edit: edit, frame: FrameCanvas.isOn(edit)), scale: 1)
             } else {
                 try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
@@ -592,7 +611,7 @@ final class DevelopSession {
         do {
             let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
             if let d = try engine.context.heifRepresentation(of: baseCI, format: .RGBA8, colorSpace: engine.displayP3,
-                                                             options: [.hdrImage: hdrCI, q: quality]) { return d }
+                                                             options: [.hdrImage: hdrCI, q: DevelopSession.hdrQuality(quality)]) { return d }
             throw EngineError.msg("Core Image no devolvió datos")
         } catch {
             if error is EngineError { throw error }

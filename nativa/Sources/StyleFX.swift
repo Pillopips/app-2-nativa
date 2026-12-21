@@ -46,6 +46,15 @@ struct FXUniforms {
     var dstW: Float = 1, dstH: Float = 1
     var blurAmt: Float = 1, sharp: Float = 0
     var hueShift: Float = 0
+    var ugAmt: Float = 0, ugColor: Float = 0, ugSh: Float = 1, ugMid: Float = 1, ugHi: Float = 1
+    var ugLod: Float = 0, ugGain: Float = 1, ugScale: Float = 1, ugAmpL: Float = 1
+}
+
+/// Grano que ha puesto el usuario: se aplica encima del look (el look no lo desenfoca ni lo cambia).
+struct FXUserGrain {
+    var texture: MTLTexture
+    var amt: Float, color: Float, sh: Float, mid: Float, hi: Float
+    var lod: Float, gain: Float, scale: Float, ampL: Float
 }
 
 /// Datos de la foto para colocar la máscara de persona (los mismos del revelado).
@@ -416,7 +425,7 @@ final class StyleFX {
 
     /// Aplica el look. `pre` = revelado sin el look (tamaño de salida); escribe en `dst` (y en `hdr`, lineal, si se pasa).
     func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, hue: Float, person: MTLTexture?, place: FXPlace,
-               pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?) throws {
+               pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?, userGrain: FXUserGrain? = nil) throws {
         guard ready, let nz = noise() else { throw EngineError.msg("Este iPhone no puede aplicar este look") }
         let W = dst.width, H = dst.height
         let k = min(1, Float(StyleFX.workLong) / Float(max(W, H)))
@@ -450,6 +459,10 @@ final class StyleFX {
         u.blurAmt = min(1, max(0, blurAmt))
         u.hueShift = hue
         u.sharp = mask != nil ? min(1, max(0, sharp)) : 0
+        if let g = userGrain {
+            u.ugAmt = g.amt; u.ugColor = g.color; u.ugSh = g.sh; u.ugMid = g.mid; u.ugHi = g.hi
+            u.ugLod = g.lod; u.ugGain = g.gain; u.ugScale = g.scale; u.ugAmpL = g.ampL
+        }
         let bk = u.blurAmt                 // los desenfoques de la imagen se escalan con «Desenfoque»
         let fw = Float(ww)
         guard let cb = queue.makeCommandBuffer(), let lin = tex("lin", ww, wh), let T = tex("T", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
@@ -477,7 +490,7 @@ final class StyleFX {
             guard let S = tex("S", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
             kernel(cb, "dreamTone", tex: [base, lv2, lv3a, lv3b, l01, streak, g10, g045, g028, g016, g008, S, lin, mask], u: u, w: ww, h: wh)
             let Sb = blur(cb, S, sigma: 0.008 * fw, tag: "Sb")
-            kernel(cb, "dreamColor", tex: [S, Sb, T], u: u, w: ww, h: wh)
+            kernel(cb, "dreamColor", tex: [S, Sb, T, mask], u: u, w: ww, h: wh)
         case .impreso(let sky):
             u.lowKey = 1.7
             u.kind = 1; u.grainRef = 1543; u.grainAmt = 1
@@ -516,7 +529,7 @@ final class StyleFX {
             kernel(cb, "impCombine", tex: [sbT, mbT, lights, skyT, gradient(max(sky, 1)), T, lin, mask], u: u, w: ww, h: wh)
         }
         var isH: Float = hdr != nil ? 1 : 0
-        kernel(cb, "fxFinal", tex: [T, pre, nz, dst, hdr, work, mask], u: u, w: W, h: H) { enc in
+        kernel(cb, "fxFinal", tex: [T, pre, nz, dst, hdr, work, mask, userGrain?.texture], u: u, w: W, h: H) { enc in
             enc.setBytes(&isH, length: MemoryLayout<Float>.stride, index: 1)
         }
         cb.commit()

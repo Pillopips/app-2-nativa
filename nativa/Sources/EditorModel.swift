@@ -368,10 +368,9 @@ final class EditorModel: ObservableObject {
         e.fChar = 0; e.fWarm = 0          // y sin Carácter ni Calidez
         e.fxSil = 0; e.fxBlur = 1; e.fxHue = 0
         e.fxSharp = fid == "fx:dream-sujeto" ? 1 : 0      // «Dream · sujeto nítido» empieza con el sujeto enfocado
-        if e.fGrain <= 0 && LookLibrary.lookHasGrain(e) {
-            e.fGrain = 1
-            for id in LookLibrary.grainKeys { if let i = ParamTable.index[id] { e[i] = ParamTable.defs[i].def } }
-        }
+        // tus ajustes no cambian al elegir filtro: si ya has puesto grano, se queda el tuyo y el del look no se suma
+        // (se puede subir luego en el panel del look); si no has puesto grano, entra el del look
+        if LookLibrary.lookHasGrain(e) { e.fGrain = e[P.grain] > 0 ? 0 : 1 }
         edit = e
         commit()
     }

@@ -26,6 +26,8 @@ struct FXU {
     float blurAmt;             // Desenfoque (0 = nada, 1 = el del look)
     float sharp;               // Sujeto nítido (0…1)
     float hueShift;            // Tono: giro de las tintas en grados
+    float ugAmt, ugColor, ugSh, ugMid, ugHi;   // grano del usuario (encima del look, no lo toca el look)
+    float ugLod, ugGain, ugScale, ugAmpL;      // nivel de la textura, ganancia, px de la foto completa por px de salida, fuerza por tamaño
 };
 
 inline float3 fxS2L(float3 c) {
@@ -111,6 +113,19 @@ inline float fxPerson(texture2d<float, access::sample> maskT, float2 uv, constan
     return clamp(maskT.sample(fxLin, pu).r, 0.0f, 1.0f);
 }
 
+// la misma máscara con el borde suavizado (radio r en fracción del ancho de trabajo): transición gradual sujeto/fondo
+inline float fxPersonSoft(texture2d<float, access::sample> maskT, float2 uv, constant FXU &U, float r) {
+    if (U.hasMask < 0.5f) return 0.0f;
+    float2 d = float2(r, r * U.workW / U.workH);
+    float s = 0.0f;
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++) {
+            float w = (i == 0 && j == 0) ? 0.2f : ((i == 0 || j == 0) ? 0.125f : 0.075f);
+            s += w * fxPerson(maskT, uv + float2(i, j) * d, U);
+        }
+    return clamp(s, 0.0f, 1.0f);
+}
+
 // 1) Entrada a luz lineal: exposición anclada en las luces + clave baja; en Dream, la silueta de las personas.
 //    alfa = cuánto es persona (para que no brille).
 kernel void fxPrep(texture2d<float, access::sample> inT [[texture(0)]],
@@ -173,14 +188,16 @@ kernel void dreamTone(texture2d<float, access::sample> baseT [[texture(0)]],   /
     float t3 = clamp((yLs - 0.40f) / 0.22f, 0.0f, 1.0f);
     float3 b = mix(lv1, lv2, t2);
     b = mix(b, lv3, t3);
-    float sp = fxPerson(maskT, uv, U) * U.sharp;                     // la persona, nítida
-    b = mix(b, linT.sample(fxLin, uv).rgb, sp);
-    b += 1.3f * streakT.sample(fxLin, uv).rgb;
+    // Sujeto nítido: el sujeto queda suave (mitad nítido, mitad el primer nivel de Dream) y sin estelas ni resplandor encima
+    float sp = fxPersonSoft(maskT, uv, U, 0.012f) * U.sharp;
+    b = mix(b, mix(linT.sample(fxLin, uv).rgb, lv1, 0.5f), sp);
+    float lk = 1.0f - 0.85f * sp;
+    b += 1.3f * lk * streakT.sample(fxLin, uv).rgb;
     // resplandor espectral: halo ancho anaranjado, borde rojo-magenta, núcleo claro
     float wide = g10T.sample(fxLin, uv).a;
     float3 mid = float3(g045T.sample(fxLin, uv).a, 0.75f * g028T.sample(fxLin, uv).a, 0.45f * g016T.sample(fxLin, uv).a);
     float core = g008T.sample(fxLin, uv).a;
-    b += 0.6f * (1.6f * wide * float3(1.0f, 0.36f, 0.10f) + 0.55f * mid + 0.15f * core * float3(1.0f, 0.95f, 0.9f));
+    b += 0.6f * lk * (1.6f * wide * float3(1.0f, 0.36f, 0.10f) + 0.55f * mid + 0.15f * core * float3(1.0f, 0.95f, 0.9f));
     float cc = clamp((dot(b, FXW) - 1.0f) / 2.0f, 0.0f, 1.0f);
     b.r *= 1.0f - 0.08f * cc;
     float k = 0.55f;
@@ -199,6 +216,7 @@ constant float DZ_TB[7] = {-8, -16, -12, -8, 8, 18, 10};
 kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
                        texture2d<float, access::sample> sbT [[texture(1)]],      // la misma, σ 0,8 % (el color se decide en grande)
                        texture2d<float, access::write> outT [[texture(2)]],
+                       texture2d<float, access::sample> maskT [[texture(3)]],
                        constant FXU &U [[buffer(0)]],
                        uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
@@ -209,7 +227,17 @@ kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
     float hh = hsb.x, ss = hsb.y;
     float tgt = fxInterp(hh, DZ_HIN, DZ_HOUT, 10);
     float d = fmod(tgt - hh + 540.0f, 360.0f) - 180.0f;
-    hh = hh + 0.75f * d + U.hueShift;
+    // Tono: solo gira los colores del fondo y de las luces; el sujeto, la piel y lo casi gris quedan como en 0
+    float tw = 0.0f;
+    if (U.hueShift != 0.0f) {
+        float h0 = hsb.x, s0 = hsb.y;
+        // aquí la imagen aún está muy desaturada (mediana ≈ 0,08): los umbrales van en esa escala
+        float skin = fxSstep(4.0f, 14.0f, h0) * (1.0f - fxSstep(40.0f, 52.0f, h0))
+                   * fxSstep(0.05f, 0.10f, s0) * (1.0f - fxSstep(0.45f, 0.60f, s0));
+        skin *= U.hasMask > 0.5f ? 0.3f : 1.0f;                       // con sujeto detectado, la máscara ya protege la piel
+        tw = (1.0f - fxPersonSoft(maskT, uv, U, 0.015f)) * (1.0f - skin) * fxSstep(0.015f, 0.06f, s0);
+    }
+    hh = hh + 0.75f * d + U.hueShift * tw;
     float neu = clamp(1.0f - ss / 0.09f, 0.0f, 1.0f);
     ss = 1.0f - pow(1.0f - clamp(ss, 0.0f, 1.0f), 3.8f);
     float3 r = fxHsv2Rgb(hh, clamp(ss, 0.0f, 1.0f), vv);
@@ -375,6 +403,45 @@ constant float IG_S[7] = {10.0f, 12.0f, 16.0f, 11.0f, 7.0f, 5.0f, 4.5f};
 
 // Tamaño completo: el look (de la imagen de trabajo) + en Dream aberración y viñeta + grano medido + intensidad.
 // `orig` es el revelado sin el look; `hdrT` recibe la versión lineal cuando la salida es HDR.
+// ---- grano del usuario: copia exacta del de Develop.metal ----
+constexpr sampler fxGrainS(coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest);
+constant float FX_GN[33] = {0.0f, 0.083f, 0.156f, 0.227f, 0.304f, 0.375f, 0.451f, 0.522f, 0.588f, 0.655f, 0.716f, 0.771f, 0.833f, 0.874f, 0.908f, 0.944f,
+                            0.968f, 0.986f, 0.996f, 1.0f, 0.989f, 0.966f, 0.943f, 0.908f, 0.864f, 0.81f, 0.746f, 0.667f, 0.585f, 0.493f, 0.385f, 0.275f, 0.146f};
+inline float fxGrainCurve(float l) {
+    float x = clamp(l, 0.0f, 1.0f) * 32.0f;
+    int i = int(min(floor(x), 31.0f));
+    return mix(FX_GN[i], FX_GN[i + 1], x - float(i));
+}
+inline float4 fxGrainCell(texture2d<float> t, float2 uv, float2 cell, float lod) {
+    float2 f = uv - cell;
+    float4 h = fract(sin(float4(dot(cell, float2(127.1f, 311.7f)), dot(cell, float2(269.5f, 183.3f)),
+                                dot(cell, float2(419.2f, 371.9f)), dot(cell, float2(83.7f, 229.1f)))) * 43758.5453f);
+    f = mix(f, 1.0f - f, select(float2(0.0f), float2(1.0f), h.xy >= float2(0.5f))) + h.zw;
+    return t.sample(fxGrainS, f, level(lod));
+}
+inline float4 fxGrainFetch(texture2d<float> t, float2 uv, float lod) {
+    float2 cell = floor(uv), f = uv - cell;
+    const float B = 0.07f;
+    float2 nb = float2(0.0f), w1 = float2(0.0f);
+    if (f.x < B) { nb.x = -1.0f; w1.x = 0.5f * (1.0f - f.x / B); } else if (f.x > 1.0f - B) { nb.x = 1.0f; w1.x = 0.5f * (1.0f - (1.0f - f.x) / B); }
+    if (f.y < B) { nb.y = -1.0f; w1.y = 0.5f * (1.0f - f.y / B); } else if (f.y > 1.0f - B) { nb.y = 1.0f; w1.y = 0.5f * (1.0f - (1.0f - f.y) / B); }
+    w1 = w1 * w1 * (3.0f - 2.0f * w1);
+    if (w1.x + w1.y == 0.0f) return fxGrainCell(t, uv, cell, lod);
+    float2 w0 = 1.0f - w1;
+    float wa = w0.x * w0.y, wb = w1.x * w0.y, wc = w0.x * w1.y, wd = w1.x * w1.y;
+    float4 r = wa * fxGrainCell(t, uv, cell, lod);
+    if (wb > 0.0f) r += wb * fxGrainCell(t, uv, cell + float2(nb.x, 0.0f), lod);
+    if (wc > 0.0f) r += wc * fxGrainCell(t, uv, cell + float2(0.0f, nb.y), lod);
+    if (wd > 0.0f) r += wd * fxGrainCell(t, uv, cell + nb, lod);
+    return r * rsqrt(wa * wa + wb * wb + wc * wc + wd * wd);
+}
+inline float fxTonalW(float l, float gs, float gm, float gh) {
+    float ws = 1.0f - smoothstep(0.08f, 0.45f, l);
+    float wh = smoothstep(0.55f, 0.9f, l);
+    float wm = max(1.0f - ws - wh, 0.0f);
+    return gs * ws + gm * wm + gh * wh;
+}
+
 kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
                     texture2d<float, access::read> origT [[texture(1)]],
                     texture2d<float, access::sample> noiseT [[texture(2)]],
@@ -382,6 +449,7 @@ kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
                     texture2d<float, access::write> hdrT [[texture(4)]],
                     texture2d<float, access::sample> workT [[texture(5)]],   // la foto sin el look, a tamaño de trabajo
                     texture2d<float, access::sample> maskT [[texture(6)]],
+                    texture2d<float> ugT [[texture(7)]],                     // textura del grano del usuario
                     constant FXU &U [[buffer(0)]],
                     constant float &isHDR [[buffer(1)]],
                     uint2 gid [[thread_position_in_grid]]) {
@@ -404,7 +472,7 @@ kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
     }
     // donde no se desenfoca (Desenfoque bajo o persona nítida) vuelve el detalle fino de la foto a tamaño completo
     float3 o0 = clamp(fxClean(origT.read(gid).rgb), float3(0.0f), float3(1.0f));
-    float keep = max(1.0f - U.blurAmt, fxPerson(maskT, uv, U) * U.sharp);
+    float keep = max(1.0f - U.blurAmt, fxPersonSoft(maskT, uv, U, 0.006f) * U.sharp * 0.4f);
     if (keep > 0.001f) {
         float d = dot(o0 - clamp(fxClean(workT.sample(fxLin, uv).rgb), float3(0.0f), float3(1.0f)), FXW);
         r = clamp(r + d * keep * 0.85f, float3(0.0f), float3(1.0f));
@@ -420,6 +488,16 @@ kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
     r += n * amp * U.grainAmt / 255.0f;
     r = clamp(fxClean(r), float3(0.0f), float3(1.0f));
     r = mix(o0, r, clamp(U.strength, 0.0f, 1.0f));
+    // el grano que has puesto tú va encima del look, igual que sin él (el look no lo desenfoca ni lo cambia)
+    if (U.ugAmt > 0.0f) {
+        float lum = dot(r, FXW);
+        float4 gt = fxGrainFetch(ugT, float2(gid) * U.ugScale / 1024.0f, U.ugLod);
+        float3 g3 = float3(gt.r);
+        if (U.ugColor > 0.0f) g3 = sqrt(1.0f - U.ugColor) * float3(gt.r) + sqrt(U.ugColor) * gt.gba;
+        float3 curve = mix(float3(fxGrainCurve(lum)), float3(fxGrainCurve(r.r), fxGrainCurve(r.g), fxGrainCurve(r.b)), 0.85f);
+        r += g3 * curve * (U.ugAmt * 0.117f * U.ugAmpL * U.ugGain * fxTonalW(lum, U.ugSh, U.ugMid, U.ugHi));
+        r = clamp(fxClean(r), float3(0.0f), float3(1.0f));
+    }
     dstT.write(float4(r, 1.0f), gid);
     if (isHDR > 0.5f) hdrT.write(float4(fxS2L(r), 1.0f), gid);
 }
