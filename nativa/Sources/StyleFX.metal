@@ -192,17 +192,20 @@ kernel void dreamTone(texture2d<float, access::sample> baseT [[texture(0)]],   /
     float sp = fxPersonSoft(maskT, uv, U, 0.012f) * U.sharp;
     b = mix(b, mix(linT.sample(fxLin, uv).rgb, lv1, 0.5f), sp);
     float lk = 1.0f - 0.85f * sp;
+    float yOwn = dot(b, FXW);                                        // brillo propio, antes de estelas y resplandor
     b += 1.3f * lk * streakT.sample(fxLin, uv).rgb;
     // resplandor espectral: halo ancho anaranjado, borde rojo-magenta, núcleo claro
     float wide = g10T.sample(fxLin, uv).a;
     float3 mid = float3(g045T.sample(fxLin, uv).a, 0.75f * g028T.sample(fxLin, uv).a, 0.45f * g016T.sample(fxLin, uv).a);
     float core = g008T.sample(fxLin, uv).a;
     b += 0.6f * lk * (1.6f * wide * float3(1.0f, 0.36f, 0.10f) + 0.55f * mid + 0.15f * core * float3(1.0f, 0.95f, 0.9f));
+    // alfa = cuánto del píxel es la escena y no luz añadida (el Tono protege al sujeto, no el resplandor que le cae encima)
+    float own = clamp(yOwn / max(dot(b, FXW), 1e-4f), 0.0f, 1.0f);
     float cc = clamp((dot(b, FXW) - 1.0f) / 2.0f, 0.0f, 1.0f);
     b.r *= 1.0f - 0.08f * cc;
     float k = 0.55f;
     float3 t = b / (b + k) * (1.0f + k);
-    outT.write(float4(clamp(fxL2S(clamp(t, float3(0.0f), float3(1.0f))), float3(0.0f), float3(1.0f)), 1.0f), gid);
+    outT.write(float4(clamp(fxL2S(clamp(t, float3(0.0f), float3(1.0f))), float3(0.0f), float3(1.0f)), own), gid);
 }
 
 constant float DZ_HIN[10]  = {0, 40, 70, 100, 160, 200, 240, 280, 320, 360};
@@ -221,7 +224,9 @@ kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
                        uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
-    float3 s = sT.read(gid).rgb;
+    float4 s4 = sT.read(gid);
+    float3 s = s4.rgb;
+    float own = clamp(s4.a, 0.0f, 1.0f);
     float vv = max(s.x, max(s.y, s.z));
     float3 hsb = fxRgb2Hsv(sbT.sample(fxLin, uv).rgb);
     float hh = hsb.x, ss = hsb.y;
@@ -234,8 +239,8 @@ kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
         // aquí la imagen aún está muy desaturada (mediana ≈ 0,08): los umbrales van en esa escala
         float skin = fxSstep(4.0f, 14.0f, h0) * (1.0f - fxSstep(40.0f, 52.0f, h0))
                    * fxSstep(0.05f, 0.10f, s0) * (1.0f - fxSstep(0.45f, 0.60f, s0));
-        skin *= U.hasMask > 0.5f ? 0.3f : 1.0f;                       // con sujeto detectado, la máscara ya protege la piel
-        tw = (1.0f - fxPersonSoft(maskT, uv, U, 0.015f)) * (1.0f - skin) * fxSstep(0.015f, 0.06f, s0);
+        skin *= (U.hasMask > 0.5f ? 0.3f : 1.0f) * own;              // con sujeto detectado, la máscara ya protege la piel
+        tw = (1.0f - fxPersonSoft(maskT, uv, U, 0.015f) * own) * (1.0f - skin) * fxSstep(0.015f, 0.06f, s0);
     }
     hh = hh + 0.75f * d + U.hueShift * tw;
     float neu = clamp(1.0f - ss / 0.09f, 0.0f, 1.0f);
