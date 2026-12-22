@@ -300,6 +300,8 @@ kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
     ss = 1.0f - pow(1.0f - clamp(ss, 0.0f, 1.0f), 3.8f);
     // con fríos verdes, los morados pasan por el gris (si no, salía un ribete magenta entre el verde y el rojo)
     if (p == 1 || p == 4 || term) ss *= 1.0f - 0.9f * fxSstep(268.0f, 294.0f, h0) * (1.0f - fxSstep(306.0f, 334.0f, h0));
+    // y los amarillos verdosos también (si no, un cielo amarillo que pasa a azul dejaba un cerco verde)
+    if (p > 0) ss *= 1.0f - 0.85f * fxSstep(66.0f, 78.0f, h0) * (1.0f - fxSstep(94.0f, 108.0f, h0));
     if (term) {     // las luces cálidas cambian de color con el brillo: rojo, naranja, amarillo, lima y turquesa
         float warm = max(1.0f - fxSstep(60.0f, 85.0f, h0), fxSstep(300.0f, 325.0f, h0));
         float vg = clamp(0.6f * vv + 0.4f * max(sb.x, max(sb.y, sb.z)), 0.0f, 1.0f);

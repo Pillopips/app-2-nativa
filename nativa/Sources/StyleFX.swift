@@ -523,7 +523,26 @@ enum PersonMask {
         let k = min(1, 1024 / max(e.width, e.height))
         let small = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
         guard let cg = context.createCGImage(small, from: small.extent) else { return nil }
-        if #available(iOS 17.0, *), let t = subject(cg, device: device) { return t }
+        guard #available(iOS 17.0, macOS 14.0, *), let sub = subject(cg, device: device) else { return people(cg, device: device) }
+        // En una calle sin nadie delante, el «sujeto» de Fotos pueden ser edificios enteros. Si ocupa mucho y dentro casi no hay
+        // personas, no vale: se usan solo las personas (y si tampoco hay, la foto se queda sin sujeto).
+        let area = share(sub)
+        guard area > 0.22 else { return sub }
+        let ppl = people(cg, device: device)
+        let pa = ppl.map(share) ?? 0
+        if pa > 0.35 * area { return sub }
+        return pa > 0.002 ? ppl : nil
+    }
+
+    /// Qué parte de la foto ocupa una máscara (0…1).
+    private static func share(_ t: MTLTexture) -> Float {
+        var b = [UInt8](repeating: 0, count: t.width * t.height)
+        b.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: t.width, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0) }
+        return Float(b.reduce(0) { $0 + ($1 > 127 ? 1 : 0) }) / Float(max(1, b.count))
+    }
+
+    /// Solo las personas de la foto.
+    private static func people(_ cg: CGImage, device: MTLDevice) -> MTLTexture? {
         let req = VNGeneratePersonSegmentationRequest()
         req.qualityLevel = .balanced
         req.outputPixelFormat = kCVPixelFormatType_OneComponent8
@@ -532,7 +551,7 @@ enum PersonMask {
         return texture8(pb, device: device)
     }
 
-    @available(iOS 17.0, *)
+    @available(iOS 17.0, macOS 14.0, *)
     private static func subject(_ cg: CGImage, device: MTLDevice) -> MTLTexture? {
         let req = VNGenerateForegroundInstanceMaskRequest()
         let h = VNImageRequestHandler(cgImage: cg, options: [:])
