@@ -1,8 +1,8 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.37** (ver `nativa/project.yml`).
+Última versión publicada: **0.38** (ver `nativa/project.yml`).
 
-**En pausa desde el 22-12-2026**, por decisión del usuario (mucho trabajo en algo muy experimental). No retomar los pendientes hasta que él lo pida.
+El usuario la dejó en pausa el 22-12-2026 y la retomó ese mismo día para hacer la sección Mejoras de `PENDIENTES.md`.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -20,6 +20,12 @@
   - Cada versión sube `MARKETING_VERSION`.
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar con imágenes propias, no con fotos del usuario.
+
+## 0.38
+- **Galería 3x3** (`GalleryView`): `LazyVGrid` de 3 columnas, huecos 3:4 recortados por el centro, de lado a lado. Ajustes abajo a la izquierda y «R» abajo a la derecha. Foto elegida: oscurecida, con marco y ✓ (`selectedMark`).
+- **Miniaturas a 720 px** (antes 480). Las antiguas se rehacen solas una vez (`sharpenOldThumbnails`), casi siempre desde la vista previa guardada.
+- **«Más usados»** (`EditorPrefs.uses`): cuenta al guardar una foto con un filtro nuevo; la primera vez cuenta lo que ya hay en la galería. **Estrella** de favoritos junto a las pestañas (`favButton`), también en Dream.
+- **Colores vivos (P3)** (`Develop.metal`, `wide`): el revelado y las tablas de VSCO siguen en sRGB; la parte del color que no cabe se guarda al principio y vuelve al final según cuánto color conserve la edición. No actúa con desenfoques de Dream ni en los looks nuevos. La base del HEIC HDR sale en P3 (`baseP3`).
 
 ## Looks nuevos (StyleFX.swift / StyleFX.metal / SkyFinder.swift)
 Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplican después del revelado.
@@ -47,7 +53,9 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 - `imp2.py` y `dream3.py` son de la 0.36: lo de la 0.37 está solo en el código de la app.
 - Fotos de prueba: gratuitas de Pexels. Nunca las del usuario. Enseñar solo el resultado.
 
-## Por comprobar en el iPhone (0.37, hay que reinstalar)
+- `tools/color/`: mide los colores vivos con el motor de la app. `tools/pantallas/`: abre la app en un iPhone simulado y saca capturas. Las dos van en el workflow «Prueba de pantallas y colores», rama `dev`.
+
+## Por comprobar en el iPhone (de la 0.37)
 - Impreso 70 en atardeceres, fondos lisos y de noche; las 7 paletas del arcoíris.
 - Silueta a 50 y a 100: ¿el pelo ya no da un salto? Paletas de Dream.
 - Neón, Autopista y Brasas con el Desenfoque bajo y alto: ¿sin bolitas en la cara?
@@ -60,10 +68,8 @@ La lista completa y ordenada está en `PENDIENTES.md`, junto a este archivo. Aqu
 
 - Límites conocidos de la 0.37: Autopista a 100 deja franjas en la cara; en fotos casi negras la silueta a 100 se pierde; los postes finos casi desaparecen con mucho desenfoque; algún mechón grisáceo en el borde del pelo.
 - Ajuste de Dream (sin meter): el «ejemplo 5» (negros más claros y cálidos, más grano) está cerca pero no le convence; se le enseñaron las pruebas B y C (`dream3.py`, `ref=2` y `3`). Falta que elija. En Dream Original queda un cerco verde cuando un cielo amarillo pasa a azul (en las paletas nuevas ya no).
-- Colores vivos del iPhone (P3): el revelado recorta a sRGB al abrir la foto. Para una versión aparte.
 - Filtros: KP5, KP7 y KU1 dan un salto al mover Carácter; hace falta la carta de VSCO con KP5 en Carácter 0 y +3 para saber si VSCO también lo hace.
 - La rama `dev` de GitHub no se puede borrar desde Claude; la puede borrar el usuario en https://github.com/Pillopips/app-2-nativa/branches (no afecta).
-- Galería: cuando una foto tiene borde, no se nota bien si está seleccionada.
 - Símbolos del ejecutable: se pueden quitar (2,8 MB menos); se le preguntó y falta su respuesta.
 - Pincel para corregir el sujeto si la detección falla. Al usuario le parece complicar las cosas; de momento no.
-- Lista antigua: pincel en cielos, pestaña «Más usados», botón de favoritos visible, revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, grano, RAW, curvas HDR, Capas, Looks de cámara, vídeo, Android/PC.
+- Lista antigua: pincel en cielos, revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, grano, RAW, curvas HDR, Capas, Looks de cámara, vídeo, Android/PC.

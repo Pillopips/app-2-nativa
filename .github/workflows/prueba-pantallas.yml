@@ -25,7 +25,7 @@ jobs:
             -o banco/color $(ls nativa/Sources/*.swift | grep -v EditorApp.swift) tools/color/main.swift
           ./banco/color
   pantallas:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
