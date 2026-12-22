@@ -63,8 +63,9 @@ inline float3 dzb_prep(float3 s, float2 uv, float2 o, float lod, texture2d<float
         float k = smoothstep(0.03f, 0.22f, pk) * smoothstep(th - 0.2f, th + 0.15f, l);
         return s * k * (1.0f + p.bloom * 32.0f);
     }
-    float k = smoothstep(0.05f, 0.28f, pk) * smoothstep(0.3f, 0.7f, l);
-    return s * (1.0f + p.bloom * 36.0f * k);
+    // solo luces de verdad: los brillos de la piel, los ojos o los dientes destacan menos que una bombilla
+    float k = smoothstep(0.20f, 0.52f, pk) * smoothstep(0.45f, 0.85f, l);
+    return s * (1.0f + p.bloom * 24.0f * k);
 }
 
 // Mapa de luces aisladas (uKind == 5 del original): brillo del punto menos el MÁXIMO de su entorno en un anillo.

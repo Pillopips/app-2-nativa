@@ -217,10 +217,11 @@ enum SkyFinder {
             for i in c { sp += pm[i]; st += tex[i]; sl += L[i] }
             if sp * k < 0.2 && st * k < 2.2 && sl * k > 0.3 * Lt { for i in c { m[i] = 1 } }
         }
-        // 3b. hasta dónde baja: si se ve dónde se apoya el sujeto (no lo corta el borde de abajo), por ahí hay suelo o mesa, no cielo
+        // 3b. hasta dónde baja: si se ve dónde se apoya el sujeto (no lo corta el borde de abajo) y la foto es oscura, por ahí
+        // hay suelo o mesa, no cielo: a oscuras no se distinguen por el borde
         var limit = Lt < 14 ? Float(0.62) : Float(1.2)
         let rowsS = (0..<h).filter { y in pm[(y * w)..<((y + 1) * w)].reduce(0) { $0 + ($1 > 0.5 ? 1 : 0) } > max(1, 0.015 * W) }
-        if let a = rowsS.first, let b = rowsS.last, b < 95 * h / 100, b - a > h / 8 {
+        if Lt < 35, let a = rowsS.first, let b = rowsS.last, b < 95 * h / 100, b - a > h / 8 {
             limit = min(limit, (Float(a) + 0.55 * Float(b - a)) / Float(h))
         }
         if limit < 1 {

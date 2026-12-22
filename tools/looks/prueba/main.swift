@@ -32,7 +32,12 @@ func sheet(_ rows: [[CGImage]], _ name: String) {
 var sessions: [(String, DevelopSession)] = []
 for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) {
     guard let d = try? Data(contentsOf: f), let im = CIImage(data: d, options: [.applyOrientationProperty: true]), let s = DevelopSession(image: im) else { print("no abre", f.lastPathComponent); continue }
-    sessions.append((f.deletingPathExtension().lastPathComponent, s))
+    let n = f.deletingPathExtension().lastPathComponent
+    sessions.append((n, s))
+    if n == "mesa" || n == "gato" {        // la misma foto a oscuras (interior de noche)
+        let g = im.applyingFilter("CIExposureAdjust", parameters: ["inputEV": -3.2])
+        if let c = eng.context.createCGImage(g, from: g.extent), let d = DevelopSession(image: CIImage(cgImage: c)) { sessions.append((n + "-oscura", d)) }
+    }
 }
 func edit(_ fid: String, _ f: (inout Edit) -> Void = { _ in }) -> Edit {
     var e = Edit(); e.filterId = fid; e.fxSharp = StyleFXKind.startSharp(fid); f(&e); return e

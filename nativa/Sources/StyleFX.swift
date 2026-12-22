@@ -448,8 +448,10 @@ final class StyleFX {
                 let f1 = blur(cb, cut, sigma: 0.03 * fw, tag: "ghF1"), f2 = blur(cb, cut, sigma: 0.08 * fw, tag: "ghF2"), f3 = blur(cb, cut, sigma: 0.2 * fw, tag: "ghF3")
                 kernel(cb, "ghostFill", tex: [lin0, b, f1, f2, f3, filled], u: u, w: ww, h: wh)
                 lin = filled
-                gh1 = blur(cb, m, sigma: 0.010 * fw, tag: "ghD1", same: true)
-                gh2 = blur(cb, m, sigma: 0.030 * fw, tag: "ghA", same: true).flatMap { box(cb, $0, kw: StyleFX.odd(0.03 * fw), kh: 1, tag: "ghD2") }
+                // el borde se deshace en proporción al tamaño de la persona (si es pequeña, no se borra entera)
+                let gs = min(1, max(0.25, (u.ghostY1 - u.ghostY0) / 0.55))
+                gh1 = blur(cb, m, sigma: 0.010 * gs * fw, tag: "ghD1", same: true)
+                gh2 = blur(cb, m, sigma: 0.030 * gs * fw, tag: "ghA", same: true).flatMap { box(cb, $0, kw: StyleFX.odd(0.03 * fw), kh: 1, tag: "ghD2") }
             }
             guard let light = tex("light", ww, wh) else { throw noMem }
             kernel(cb, "dreamLight", tex: [lin, light], w: ww, h: wh)

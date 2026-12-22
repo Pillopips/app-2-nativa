@@ -480,9 +480,9 @@ kernel void impInk(texture2d<float, access::read> linT [[texture(0)]],
     float3 s = fxL2S(clamp(x / (x + 0.62f) * 1.62f, float3(0.0f), float3(1.0f)));
     float near = U.skyOn > 0.5f ? clamp(s12T.sample(fxLin, uv).r * 2.2f, 0.0f, 1.0f) : 0.35f;
     float3 lab = impInkLab(s, near);
-    float3 sub = fxS2L(fxClean(fxLab2Rgb(lab)));
+    float3 sub = fxS2L(fxClean(fxLab2Rgb(impInkLab(s, 0.0f))));                 // el sujeto, sin el azul de lo lejano
     subT.write(float4(sub, 1.0f), gid);
-    if (U.skyOn < 0.5f) { outT.write(float4(sub, 1.0f), gid); return; }
+    if (U.skyOn < 0.5f) { outT.write(float4(fxS2L(fxClean(fxLab2Rgb(lab))), 1.0f), gid); return; }
     float ws = clamp(skyT.sample(fxLin, uv).r, 0.0f, 1.0f);
     float t = clamp((U.yh - uv.y) / max(U.yh, 1e-3f), 0.0f, 1.0f);
     float3 g = fxRgb2Lab(fxSkyRgb(clamp(int(U.pal + 0.5f), 0, 7), t));
