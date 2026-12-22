@@ -29,8 +29,7 @@ Falta material del usuario:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Por decidir (el usuario)
-- Ajuste de Dream: prueba B, C o dejarlo como está.
-- Quitar datos internos que no se usan: la app ocuparía 2,8 MB menos.
+- Ajuste de Dream: prueba B, C o dejarlo como está. B y C son iguales salvo el desenfoque (B un 20 % más que ahora, C un 45 %): negros grises en vez de azulados, halos más rojos, luces menos lavadas y más grano en lo oscuro; pierden rosas y violetas. El 23-12-2026 se le volvieron a enseñar comparadas con el Dream actual.
 
 ## Funciones grandes
 - Capas y doble exposición.
@@ -60,4 +59,5 @@ Falta material del usuario:
 - «Cámara desechable» y «35 mm ISO 800» son casi iguales; «Sensor digital» dice «más en sombras» y no lo cumple.
 
 ## Aparcado
+- Quitar datos internos que no se usan (2,8 MB menos): el usuario no lo quiere si hay riesgo de que vaya peor, y la app ya ocupa poco. Se deja como está.
 - Pincel para corregir el sujeto: al usuario le parecía complicar las cosas.

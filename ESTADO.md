@@ -70,6 +70,6 @@ La lista completa y ordenada está en `PENDIENTES.md`, junto a este archivo. Aqu
 - Ajuste de Dream (sin meter): el «ejemplo 5» (negros más claros y cálidos, más grano) está cerca pero no le convence; se le enseñaron las pruebas B y C (`dream3.py`, `ref=2` y `3`). Falta que elija. En Dream Original queda un cerco verde cuando un cielo amarillo pasa a azul (en las paletas nuevas ya no).
 - Filtros: KP5, KP7 y KU1 dan un salto al mover Carácter; hace falta la carta de VSCO con KP5 en Carácter 0 y +3 para saber si VSCO también lo hace.
 - La rama `dev` de GitHub no se puede borrar desde Claude; la puede borrar el usuario en https://github.com/Pillopips/app-2-nativa/branches (no afecta).
-- Símbolos del ejecutable: se pueden quitar (2,8 MB menos); se le preguntó y falta su respuesta.
+- Símbolos del ejecutable: se quedan (decidido el 23-12-2026; quitarlos solo ahorraba 2,8 MB).
 - Pincel para corregir el sujeto si la detección falla. Al usuario le parece complicar las cosas; de momento no.
 - Lista antigua: pincel en cielos, revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, grano, RAW, curvas HDR, Capas, Looks de cámara, vídeo, Android/PC.
