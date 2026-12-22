@@ -541,7 +541,8 @@ enum PersonMask {
         var c: [String: Float] = [:]
         for o in req.results ?? [] { c[o.identifier] = o.confidence }
         func top(_ k: [String]) -> Float { k.map { c[$0] ?? 0 }.max() ?? 0 }
-        return top(["building", "skyscraper", "cityscape", "street", "storefront", "house"]) > max(0.35, top(["animal", "car", "motorcycle", "bicycle", "people", "portrait"]))
+        return top(["building", "skyscraper", "cityscape", "street", "storefront", "house", "billboards", "crowd"])
+            > max(0.35, top(["animal", "car", "motorcycle", "bicycle"]))      // las personas ya se han mirado aparte
     }
 
     /// Qué parte de la foto ocupa una máscara (0…1).

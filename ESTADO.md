@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.35** (ver `nativa/project.yml`).
+Última versión publicada: **0.36** (ver `nativa/project.yml`).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,45 +19,35 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar con imágenes propias, no con fotos del usuario.
 
-## Looks nuevos (StyleFX.swift / StyleFX.metal)
-Son Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplican después del revelado.
+## Looks nuevos (StyleFX.swift / StyleFX.metal / SkyFinder.swift)
+Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplican después del revelado.
 
-0.33:
-- **Tono:** en Dream solo gira el fondo y las luces. El sujeto (máscara de Vision), la piel y lo casi gris no cambian.
-  - 0.34: el resplandor que cae encima del sujeto sí gira, para que no quede una silueta de otro color.
-  - 0.35: el sujeto solo se protege por dentro (sin halo) y sus luces fuertes (contraluz) giran con la escena.
-  - Queda un poco de borde en el pelo a contraluz cuando Dream desenfoca al sujeto.
-- **Sujeto nítido:**
-  - El sujeto queda a medio camino entre nítido y Dream.
-  - Sin estelas ni resplandor encima.
-  - El borde es suave.
-  - El detalle fino recuperado está al 40 %.
-- **Grano del usuario:** con los looks nuevos va encima del look (en `fxFinal`), sin desenfocarse.
-- **Grano de los looks antiguos con grano:** si ya tenías grano puesto, al elegir filtro se queda el tuyo y el del look empieza en 0.
-- **HDR:** se guarda más comprimido (Media 0,68 · Alta 0,77 · Máxima 0,82). El objetivo es que Máxima pese como mucho 15–20 MB.
+0.36:
+- **Impreso 70 rehecho.** Orden: se pinta el cielo, se mueve la cámara (se barre toda la foto con el sujeto quieto), luces ámbar, halación, papel con relieve.
+  - `SkyFinder` busca el cielo o fondo liso de cualquier color (antes los cielos cálidos no contaban). Con auroras o muchos postes juntos puede quedar algún trozo sin pintar.
+  - Arcoíris con 7 paletas: Clásico, Petróleo, Violeta, Brasa, Esmeralda, Térmico, Pastel (`SKY_K` en el .metal).
+- **Paletas en Dream** en lugar del deslizador Tono: Original, Petróleo, Violeta, Brasa, Esmeralda, Térmico (`PAL_*`). La piel casi no cambia.
+- **Silueta tipo fantasma:** se borra a la persona de la escena y la sombra se pone al final; oscuridad pareja y borde que se deshace hacia los pies.
+- **HDR:** en Dream e Impreso las luces ya brillan (`hdrGain`).
+- **Sujeto:** si lo que detecta el iPhone son edificios o una calle, se usan solo las personas.
+- **Memoria:** se sueltan las texturas al cambiar de recorte o look y tras exportar.
 
 ## Cómo probar looks sin el iPhone
-- Prototipos en Python: simulan los pasos de Metal (simfx.py, dream2.py, impreso3.py). No están en el repo; se pierden entre chats y hay que rehacerlos desde StyleFX.metal si hacen falta.
-- Fotos de prueba:
-  - Fotos gratuitas de Pexels, abiertas en el navegador de Claude y guardadas como captura.
-  - La máscara del sujeto se saca con `pip install rembg` (modelo u2net_human_seg).
-  - Probar de día y de noche. Nunca con fotos del usuario.
-- Enseñar solo el resultado con el look, no la foto original.
+- `tools/looks/`: prototipos en Python y `prueba/main.swift`, que pasa fotos por el código REAL de la app en el Mac de GitHub (workflow «Prueba de los looks», rama `dev`). La lámina sale en el registro en base64, entre LAMINA-INICIO y LAMINA-FIN.
+- Fotos de prueba: gratuitas de Pexels. Nunca las del usuario. Enseñar solo el resultado.
 
-## Por comprobar en el iPhone (0.33 instalada; 0.34 y 0.35 llegan solas)
-- Tono en Dream: ¿el sujeto se queda natural?
-- Dream · sujeto nítido: ¿menos luces encima y menos definido?
-- Poner grano y luego cambiar de filtro: ¿se mantiene?
-- Peso del HDR en Media, Alta y Máxima.
-- La foto del atardecer con Impreso 70: ¿siguen las manchas negras? Se arreglaron en 0.31.
+## Por comprobar en el iPhone (0.36, hay que reinstalar)
+- Impreso 70 en atardeceres, fondos lisos y de noche; las 7 paletas del arcoíris.
+- Silueta a 50 y a 100. Paletas de Dream.
+- HDR con Dream: ¿brillan bien las luces o demasiado?
+- Peso del HDR en Media, Alta y Máxima. Poner grano y cambiar de filtro: ¿se mantiene?
 
 ## Pendientes
-- Al usuario Dream le parece «rarillo» en los ejemplos de noche. Propuesta: comparar una foto suya con Dream junto a una referencia y ver qué le chirría.
+- Ajuste de Dream (sin meter): el «ejemplo 5» (negros más claros y cálidos, más grano) está cerca pero no le convence; se le enseñaron las pruebas B y C (`dream3.py`, `ref=2` y `3`). Falta que elija. En Dream Original queda un cerco verde cuando un cielo amarillo pasa a azul (en las paletas nuevas ya no).
+- Colores vivos del iPhone (P3): el revelado recorta a sRGB al abrir la foto. Para una versión aparte.
+- Filtros: KP5, KP7 y KU1 dan un salto al mover Carácter; hace falta la carta de VSCO con KP5 en Carácter 0 y +3 para saber si VSCO también lo hace.
 - La rama `dev` de GitHub no se puede borrar desde Claude; la puede borrar el usuario en https://github.com/Pillopips/app-2-nativa/branches (no afecta).
 - Galería: cuando una foto tiene borde, no se nota bien si está seleccionada.
 - Luz expansiva (looks Dream antiguos): quema mucho a valores altos. Se ofreció suavizarla; falta el visto bueno.
-- Impreso 70:
-  - Pequeño corte del rosa junto a los cables.
-  - Las estelas de los neones salen finas.
 - Pincel para corregir el sujeto si la detección falla. Al usuario le parece complicar las cosas; de momento no.
 - Lista antigua: pincel en cielos, pestaña «Más usados», botón de favoritos visible, revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, grano, RAW, curvas HDR, Capas, Looks de cámara, vídeo, Android/PC.
