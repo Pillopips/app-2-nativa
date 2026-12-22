@@ -13,6 +13,9 @@ Hechas en la 0.38 (falta verlas en el iPhone):
 Cerrado sin cambios:
 - Grano: comparado con exportaciones de VSCO (intensidad 5 y 12) y coincide, también en lo oscuro. Los niveles «VSCO» suben intensidad y tamaño a propósito.
 
+Pedidas por el usuario (solo apuntadas, sin empezar; esperar su visto bueno):
+- Ajuste de ruido (grano) también en los filtros Dream. Ahora, en los Dream nuevos («Dream» y «Dream · sujeto nítido»), el grano del look es fijo (`grainAmt = 1` en `StyleFX.swift`): solo cambia con la intensidad del filtro, y la herramienta Grano pone otro encima.
+
 Falta material del usuario:
 - Curvas HDR: solo están medidas sin filtro, P5 y F2. Los demás filtros usan la de «sin filtro». Para cada uno hace falta la misma foto exportada de VSCO en HDR y en SDR con ese filtro.
 - RAW: lo revela el motor de Apple. Hace falta un RAW que no le guste, junto a cómo querría verlo.
