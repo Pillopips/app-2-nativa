@@ -56,6 +56,8 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 - Peso del HDR en Media, Alta y Máxima. Poner grano y cambiar de filtro: ¿se mantiene?
 
 ## Pendientes
+La lista completa y ordenada está en `PENDIENTES.md`, junto a este archivo. Aquí quedan los detalles técnicos.
+
 - Límites conocidos de la 0.37: Autopista a 100 deja franjas en la cara; en fotos casi negras la silueta a 100 se pierde; los postes finos casi desaparecen con mucho desenfoque; algún mechón grisáceo en el borde del pelo.
 - Ajuste de Dream (sin meter): el «ejemplo 5» (negros más claros y cálidos, más grano) está cerca pero no le convence; se le enseñaron las pruebas B y C (`dream3.py`, `ref=2` y `3`). Falta que elija. En Dream Original queda un cerco verde cuando un cielo amarillo pasa a azul (en las paletas nuevas ya no).
 - Colores vivos del iPhone (P3): el revelado recorta a sRGB al abrir la foto. Para una versión aparte.
