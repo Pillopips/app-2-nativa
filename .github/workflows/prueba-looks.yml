@@ -1,0 +1,38 @@
+name: Prueba de los looks (código real de la app)
+
+on:
+  push:
+    branches: [dev]
+    paths: ["nativa/Sources/StyleFX.*", "nativa/Sources/SkyFinder.swift", "tools/looks/**", ".github/workflows/prueba-looks.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prueba:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fotos de prueba (Pexels, gratuitas)
+        run: |
+          mkdir -p fotos salida
+          while read n id; do curl -sfL -o fotos/$n.jpg "https://images.pexels.com/photos/$id/pexels-photo-$id.jpeg?w=1400" || echo "sin $n"; done <<EOF
+          atardecer 14767317
+          sol 36790122
+          retrato 220453
+          farolas 14737327
+          shibuya 2506923
+          callejon 1134166
+          EOF
+          ls -la fotos
+      - name: Compilar y pasar las fotos
+        run: |
+          swiftc -O -target arm64-apple-macos14.0 -o prueba nativa/Sources/StyleFX.swift nativa/Sources/SkyFinder.swift tools/looks/prueba/main.swift
+          ./prueba nativa/Sources/StyleFX.metal fotos salida
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: looks
+          path: salida

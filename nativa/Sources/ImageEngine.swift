@@ -292,15 +292,14 @@ final class DevelopSession {
     private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace,
                          scale: Double) throws {
         let sil: Float = kind == .dream ? edit.fxSil : 0
-        // la máscara del sujeto también protege al sujeto del Tono en Dream
-        let person: MTLTexture? = (sil > 0 || edit.fxSharp > 0 || (kind == .dream && edit.fxHue != 0)) ? personMask() : nil
+        let person: MTLTexture? = (sil > 0 || edit.fxSharp > 0) ? personMask() : nil
         var ug: FXUserGrain?
         if let g = grain(for: edit, scale: scale) {
             ug = FXUserGrain(texture: g.texture, amt: edit[P.grain], color: edit[P.grainColor], sh: edit[P.grainShadow], mid: edit[P.grainMid],
                              hi: edit[P.grainHigh], lod: g.lod, gain: g.gain, scale: Float(1 / max(scale, 1e-6)),
                              ampL: min(2.5, max(0.5, pow(cropLong(edit) / 4032, -0.33))))
         }
-        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, hue: edit.fxHue, person: person,
+        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, person: person,
                           place: place, pre: pre.texture, dst: dst, hdr: hdr, userGrain: ug)
     }
 
@@ -547,14 +546,17 @@ final class DevelopSession {
         let pl = placement(edit, scale: 1, showAll: false)
         guard let out = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
         do {
-            guard let full = engine.makeImage(width, height) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
+            guard var full = engine.makeImage(width, height) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
             engine.render(source, into: full)
             if let kind = fxKind(edit) {
                 guard let pre = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
+                defer { styleFX.trim() }
                 try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
                                grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: 1, props: props))
-                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: full, edit: edit, frame: FrameCanvas.isOn(edit)), scale: 1)
+                let place = fxPlace(pl, src: full, edit: edit, frame: FrameCanvas.isOn(edit))
+                if let one = engine.makeImage(1, 1) { full = one }      // el original a tamaño completo ya no hace falta (48 MP ≈ 390 MB)
+                try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: place, scale: 1)
             } else {
                 try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
@@ -590,16 +592,19 @@ final class DevelopSession {
             throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
         }
         do {   // la copia a tamaño completo del original se libera al salir de este bloque
-            guard let src = engine.makeImage(width, height) else {
+            guard var src = engine.makeImage(width, height) else {
                 throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
             }
             engine.render(source, into: src)
             if let kind = fxKind(edit) {
                 guard let pre = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
+                defer { styleFX.trim() }
                 try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
                                grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: 1, props: props))
-                try applyFX(kind, edit: edit, pre: pre, dst: base.texture, hdr: hdr.texture, place: fxPlace(pl, src: src, edit: edit, frame: FrameCanvas.isOn(edit)), scale: 1)
+                let place = fxPlace(pl, src: src, edit: edit, frame: FrameCanvas.isOn(edit))
+                if let one = engine.makeImage(1, 1) { src = one }
+                try applyFX(kind, edit: edit, pre: pre, dst: base.texture, hdr: hdr.texture, place: place, scale: 1)
             } else {
                 try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,

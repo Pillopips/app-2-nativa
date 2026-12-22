@@ -4,7 +4,7 @@ using namespace metal;
 // Looks nuevos que se aplican DESPUÉS del revelado (Dream nuevo e Impreso 70). Trabajan a una resolución reducida
 // (≈1600 px de lado largo): todo lo que hacen es más blando que eso, así que no se pierde nada; el grano se pone al final
 // a tamaño completo. Los desenfoques los hace Metal Performance Shaders (StyleFX.swift); aquí van las cuentas por píxel.
-// Réplica de los prototipos medidos (dream2.py, impreso3.py).
+// Réplica de los prototipos medidos (tools/looks/: dream3.py, imp2.py).
 
 constexpr sampler fxLin(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none);
 constexpr sampler fxRep(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
@@ -18,14 +18,15 @@ struct FXU {
     float sil, hasMask;        // silueta (Dream) y si hay máscara de persona
     float m0, m1, m2, m3;      // salida → foto original (como en el revelado)
     float offX, offY, outW, outH, srcW, srcH;
-    float misreg;              // desregistro de planchas (fracción del alto)
-    float yh, skyOn, skyL, meanL;
+    float pal;                 // paleta de Dream (0 = original) o cielo de Impreso (0 rosa, 1… arcoíris)
+    float yh, skyOn;           // horizonte (0…1 desde arriba) y si hay cielo que pintar
+    float ghostY0, ghostY1;    // de la cabeza a los pies del sujeto (silueta)
+    float hdrGain;             // brillo extra de las luces en HDR (pasos; 0 = igual que en SDR)
     float grainRef, grainAmt, vig, ca;
     float kind;                // 0 = Dream, 1 = Impreso
     float dstW, dstH;          // tamaño de la salida final
     float blurAmt;             // Desenfoque (0 = nada, 1 = el del look)
     float sharp;               // Sujeto nítido (0…1)
-    float hueShift;            // Tono: giro de las tintas en grados
     float ugAmt, ugColor, ugSh, ugMid, ugHi;   // grano del usuario (encima del look, no lo toca el look)
     float ugLod, ugGain, ugScale, ugAmpL;      // nivel de la textura, ganancia, px de la foto completa por px de salida, fuerza por tamaño
 };
@@ -126,11 +127,9 @@ inline float fxPersonSoft(texture2d<float, access::sample> maskT, float2 uv, con
     return clamp(s, 0.0f, 1.0f);
 }
 
-// 1) Entrada a luz lineal: exposición anclada en las luces + clave baja; en Dream, la silueta de las personas.
-//    alfa = cuánto es persona (para que no brille).
+// 1) Entrada a luz lineal: exposición anclada en las luces + clave baja.
 kernel void fxPrep(texture2d<float, access::sample> inT [[texture(0)]],
-                   texture2d<float, access::sample> maskT [[texture(1)]],
-                   texture2d<float, access::write> outT [[texture(2)]],
+                   texture2d<float, access::write> outT [[texture(1)]],
                    constant FXU &U [[buffer(0)]],
                    uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
@@ -139,16 +138,62 @@ kernel void fxPrep(texture2d<float, access::sample> inT [[texture(0)]],
     float3 lin = fxS2L(c) * U.anchor;
     float y = max(dot(lin, FXW), 1e-6f);
     lin *= pow(y, U.lowKey) / y;
-    float m = 0.0f;
-    if (U.sil > 0.0f) {
-        m = fxPerson(maskT, uv, U) * U.sil;
-        lin = lin * (1.0f - m) + float3(0.004f, 0.003f, 0.008f) * m;
-    }
-    outT.write(float4(lin, m), gid);
+    outT.write(float4(lin, 1.0f), gid);
+}
+
+// La máscara del sujeto colocada en el encuadre (tamaño de la textura de salida).
+kernel void fxMask(texture2d<float, access::sample> maskT [[texture(0)]],
+                   texture2d<float, access::write> outT [[texture(1)]],
+                   constant FXU &U [[buffer(0)]],
+                   uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    outT.write(float4(fxPerson(maskT, uv, U)), gid);
+}
+
+// ======================= SILUETA (fantasma) =======================
+// La persona se borra de la escena (se rellena con lo que la rodea), la escena se revela entera y la sombra se pone al final:
+// así su oscuridad es pareja y el resplandor no la atraviesa. El borde se deshace, más hacia los pies.
+kernel void ghostMask(texture2d<float, access::read> inT [[texture(0)]],
+                      texture2d<float, access::write> outT [[texture(1)]],
+                      uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    outT.write(float4(fxSstep(0.2f, 0.6f, inT.read(gid).r)), gid);
+}
+kernel void ghostCut(texture2d<float, access::read> linT [[texture(0)]],
+                     texture2d<float, access::read> bigT [[texture(1)]],
+                     texture2d<float, access::write> outT [[texture(2)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float q = 1.0f - clamp(bigT.read(gid).r, 0.0f, 1.0f);
+    outT.write(float4(linT.read(gid).rgb * q, q), gid);
+}
+kernel void ghostFill(texture2d<float, access::read> linT [[texture(0)]],
+                      texture2d<float, access::read> bigT [[texture(1)]],
+                      texture2d<float, access::sample> f1 [[texture(2)]],
+                      texture2d<float, access::sample> f2 [[texture(3)]],
+                      texture2d<float, access::sample> f3 [[texture(4)]],
+                      texture2d<float, access::write> outT [[texture(5)]],
+                      constant FXU &U [[buffer(0)]],
+                      uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float4 a = f1.sample(fxLin, uv), b = f2.sample(fxLin, uv), c = f3.sample(fxLin, uv);
+    float3 sum = float3(0.0f);
+    float w = 0.0f, k = fxSstep(0.02f, 0.2f, a.a);
+    sum += a.rgb / max(a.a, 1e-3f) * k; w += k;
+    k = (1.0f - w) * fxSstep(0.02f, 0.2f, b.a);
+    sum += b.rgb / max(b.a, 1e-3f) * k; w += k;
+    k = (1.0f - w) * fxSstep(0.02f, 0.2f, c.a);
+    sum += c.rgb / max(c.a, 1e-3f) * k; w += k;
+    float3 lin = linT.read(gid).rgb;
+    float3 fill = w > 1e-3f ? sum / w : lin;
+    float m = clamp(bigT.read(gid).r, 0.0f, 1.0f) * fxSstep(0.0f, 0.6f, U.sil);
+    outT.write(float4(mix(lin, fill, m), 1.0f), gid);
 }
 
 // ======================= DREAM =======================
-// 2) Capa de luz (lo que brilla, para las estelas) y fuente del resplandor (alfa), sin las personas en silueta.
+// 2) Capa de luz (lo que brilla, para las estelas) y fuente del resplandor (alfa), para los halos.
 kernel void dreamLight(texture2d<float, access::read> linT [[texture(0)]],
                        texture2d<float, access::write> outT [[texture(1)]],
                        uint2 gid [[thread_position_in_grid]]) {
@@ -157,9 +202,33 @@ kernel void dreamLight(texture2d<float, access::read> linT [[texture(0)]],
     float y = dot(L.rgb, FXW);
     float lw = pow(clamp((y - 0.10f) / 0.90f, 0.0f, 1.0f), 0.8f);
     float g = pow(clamp((y - 0.30f) / 0.70f, 0.0f, 1.0f), 1.5f);
-    float srcY = dot(L.rgb * g, FXW) * (1.0f - L.a);
+    float srcY = dot(L.rgb * g, FXW);
     outT.write(float4(L.rgb * lw, srcY), gid);
 }
+
+// ---------- Paletas de Dream ----------
+// 0 original · 1 petróleo · 2 violeta · 3 brasa · 4 esmeralda · 5 térmico (petróleo + luces que van del rojo al turquesa).
+// Solo cambian los fríos, lo casi gris, las sombras y los halos: los tonos de piel (matiz 0–45°) van igual en todas.
+constant float3 PAL_HALO[6] = {float3(1.0f, 0.36f, 0.10f), float3(1.0f, 0.30f, 0.08f), float3(1.0f, 0.28f, 0.34f),
+                               float3(1.0f, 0.30f, 0.04f), float3(1.0f, 0.42f, 0.08f), float3(1.0f, 0.30f, 0.08f)};
+constant float3 PAL_HI[6] = {float3(1.0f, 0.80f, 0.58f), float3(1.0f, 0.84f, 0.60f), float3(1.0f, 0.78f, 0.72f),
+                             float3(1.0f, 0.76f, 0.42f), float3(1.0f, 0.88f, 0.56f), float3(1.0f, 0.84f, 0.60f)};
+constant float3 PAL_FL[6] = {float3(0.025f, 0.030f, 0.060f), float3(0.022f, 0.040f, 0.045f), float3(0.040f, 0.024f, 0.066f),
+                             float3(0.048f, 0.024f, 0.022f), float3(0.024f, 0.044f, 0.032f), float3(0.022f, 0.040f, 0.045f)};
+constant float PAL_HIN[10] = {0, 40, 70, 100, 160, 200, 240, 285, 315, 360};
+constant float PAL_HOUT[6][10] = {{8, 16, 24, 182, 188, 196, 210, 250, 322, 368},
+                                  {8, 16, 24, 150, 158, 168, 176, 190, 346, 368},
+                                  {8, 16, 24, 262, 262, 256, 254, 272, 322, 368},
+                                  {8, 16, 24, 30, 20, 8, -6, -14, -6, 8},
+                                  {8, 16, 30, 120, 134, 146, 152, 166, 350, 368},
+                                  {8, 16, 24, 150, 158, 168, 176, 190, 346, 368}};
+constant float PAL_TA[6][7] = {{-4, -6, 10, 14, 8, 5, 2}, {-5, -10, -8, -10, -6, 0, 0}, {2, 8, 18, 22, 18, 10, 4},
+                               {4, 8, 16, 20, 18, 12, 4}, {-8, -14, -16, -18, -12, -4, -2}, {-5, -10, -8, -10, -6, 0, 0}};
+constant float PAL_TB[6][7] = {{-8, -16, -12, -8, 8, 18, 10}, {-2, -5, -4, -1, 6, 14, 8}, {-12, -22, -22, -18, -8, 4, 4},
+                               {0, 2, 8, 14, 24, 30, 18}, {0, 2, 4, 6, 12, 18, 10}, {-2, -5, -4, -1, 6, 14, 8}};
+constant float TERM_V[7] = {0.0f, 0.42f, 0.60f, 0.74f, 0.84f, 0.93f, 1.0f};
+constant float TERM_H[7] = {2, 8, 22, 46, 78, 165, 178};
+inline int fxPal(constant FXU &U) { return clamp(int(U.pal + 0.5f), 0, 5); }
 
 // 3) Capas según el brillo (oscuro casi nítido, medios blandos, luz abierta), estelas, resplandor espectral y curva.
 kernel void dreamTone(texture2d<float, access::sample> baseT [[texture(0)]],   // σ 0,68 %
@@ -192,185 +261,301 @@ kernel void dreamTone(texture2d<float, access::sample> baseT [[texture(0)]],   /
     float sp = fxPersonSoft(maskT, uv, U, 0.012f) * U.sharp;
     b = mix(b, mix(linT.sample(fxLin, uv).rgb, lv1, 0.5f), sp);
     float lk = 1.0f - 0.85f * sp;
-    float yOwn = dot(b, FXW);                                        // brillo propio, antes de estelas y resplandor
     b += 1.3f * lk * streakT.sample(fxLin, uv).rgb;
     // resplandor espectral: halo ancho anaranjado, borde rojo-magenta, núcleo claro
     float wide = g10T.sample(fxLin, uv).a;
     float3 mid = float3(g045T.sample(fxLin, uv).a, 0.75f * g028T.sample(fxLin, uv).a, 0.45f * g016T.sample(fxLin, uv).a);
     float core = g008T.sample(fxLin, uv).a;
-    b += 0.6f * lk * (1.6f * wide * float3(1.0f, 0.36f, 0.10f) + 0.55f * mid + 0.15f * core * float3(1.0f, 0.95f, 0.9f));
-    // alfa = cuánto del píxel es la escena y no luz añadida (el Tono protege al sujeto, no el resplandor que le cae encima)
-    float own = clamp(yOwn / max(dot(b, FXW), 1e-4f), 0.0f, 1.0f);
+    b += 0.6f * lk * (1.6f * wide * PAL_HALO[fxPal(U)] + 0.55f * mid + 0.15f * core * float3(1.0f, 0.95f, 0.9f));
     float cc = clamp((dot(b, FXW) - 1.0f) / 2.0f, 0.0f, 1.0f);
     b.r *= 1.0f - 0.08f * cc;
     float k = 0.55f;
     float3 t = b / (b + k) * (1.0f + k);
-    outT.write(float4(clamp(fxL2S(clamp(t, float3(0.0f), float3(1.0f))), float3(0.0f), float3(1.0f)), own), gid);
+    outT.write(float4(clamp(fxL2S(clamp(t, float3(0.0f), float3(1.0f))), float3(0.0f), float3(1.0f)), 1.0f), gid);
 }
 
 constant float DZ_HIN[10]  = {0, 40, 70, 100, 160, 200, 240, 280, 320, 360};
-constant float DZ_HOUT[10] = {8, 16, 24, 182, 188, 196, 210, 250, 322, 368};
 constant float DZ_TL[7] = {0, 18, 32, 50, 62, 80, 100};
-constant float DZ_TA[7] = {-4, -6, 10, 14, 8, 5, 2};
-constant float DZ_TB[7] = {-8, -16, -12, -8, 8, 18, 10};
 
-// 4) Color medido en las referencias: rojo, magenta, cian y azul (sin amarillo ni verde); lo casi gris se tiñe según el
-//    brillo (oscuro frío, medio malva, luz crema), luces color crema, más croma en los medios y negro teñido.
+// 4) Color medido en las referencias: rojo, magenta, cian y azul (sin amarillo ni verde) o el de la paleta; lo casi gris se
+//    tiñe según el brillo, luces color crema, más croma en los medios y negro teñido.
 kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
                        texture2d<float, access::sample> sbT [[texture(1)]],      // la misma, σ 0,8 % (el color se decide en grande)
                        texture2d<float, access::write> outT [[texture(2)]],
-                       texture2d<float, access::sample> maskT [[texture(3)]],
                        constant FXU &U [[buffer(0)]],
                        uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    int p = fxPal(U);
+    bool term = p == 5;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
-    float4 s4 = sT.read(gid);
-    float3 s = s4.rgb;
-    float own = clamp(s4.a, 0.0f, 1.0f);
+    float3 s = sT.read(gid).rgb;
+    float3 sb = sbT.sample(fxLin, uv).rgb;
     float vv = max(s.x, max(s.y, s.z));
-    float3 hsb = fxRgb2Hsv(sbT.sample(fxLin, uv).rgb);
-    float hh = hsb.x, ss = hsb.y;
-    float tgt = fxInterp(hh, DZ_HIN, DZ_HOUT, 10);
+    float3 hsb = fxRgb2Hsv(sb);
+    float h0 = hsb.x, hh = h0, ss = hsb.y;
+    float tgt = fxInterp(hh, p == 0 ? DZ_HIN : PAL_HIN, PAL_HOUT[p], 10);
     float d = fmod(tgt - hh + 540.0f, 360.0f) - 180.0f;
-    // Tono: solo gira los colores del fondo y de las luces; el sujeto, la piel y lo casi gris quedan como en 0
-    float tw = 0.0f;
-    if (U.hueShift != 0.0f) {
-        float h0 = hsb.x, s0 = hsb.y;
-        // aquí la imagen aún está muy desaturada (mediana ≈ 0,08): los umbrales van en esa escala
-        float skin = fxSstep(4.0f, 14.0f, h0) * (1.0f - fxSstep(40.0f, 52.0f, h0))
-                   * fxSstep(0.05f, 0.10f, s0) * (1.0f - fxSstep(0.45f, 0.60f, s0));
-        skin *= (U.hasMask > 0.5f ? 0.3f : 1.0f) * own;              // con sujeto detectado, la máscara ya protege la piel
-        // el sujeto se protege solo por dentro (sin halo alrededor), en lo que es suyo (no el resplandor que le cae)
-        // y menos en sus luces fuertes (un contraluz es luz de la escena)
-        float prot = fxSstep(0.8f, 1.0f, fxPersonSoft(maskT, uv, U, 0.02f)) * own
-                   * (1.0f - 0.85f * fxSstep(0.55f, 0.85f, dot(s, FXW)));
-        tw = (1.0f - prot) * (1.0f - skin) * fxSstep(0.015f, 0.06f, s0);
-    }
-    hh = hh + 0.75f * d + U.hueShift * tw;
+    hh = hh + (p == 0 ? 0.75f : 0.92f) * d;
     float neu = clamp(1.0f - ss / 0.09f, 0.0f, 1.0f);
     ss = 1.0f - pow(1.0f - clamp(ss, 0.0f, 1.0f), 3.8f);
+    // con fríos verdes, los morados pasan por el gris (si no, salía un ribete magenta entre el verde y el rojo)
+    if (p == 1 || p == 4 || term) ss *= 1.0f - 0.9f * fxSstep(268.0f, 294.0f, h0) * (1.0f - fxSstep(306.0f, 334.0f, h0));
+    if (term) {     // las luces cálidas cambian de color con el brillo: rojo, naranja, amarillo, lima y turquesa
+        float warm = max(1.0f - fxSstep(60.0f, 85.0f, h0), fxSstep(300.0f, 325.0f, h0));
+        float vg = clamp(0.6f * vv + 0.4f * max(sb.x, max(sb.y, sb.z)), 0.0f, 1.0f);
+        if (warm > 0.5f) hh = fxInterp(vg, TERM_V, TERM_H, 7);
+        ss *= 1.0f - 0.55f * warm * fxSstep(0.72f, 1.0f, vg);
+    }
     float3 r = fxHsv2Rgb(hh, clamp(ss, 0.0f, 1.0f), vv);
-    float hiw = clamp((vv - 0.52f) / 0.48f, 0.0f, 1.0f) * 0.8f;
-    r = r * (1.0f - hiw) + float3(1.0f, 0.80f, 0.58f) * vv * hiw;
+    float hiw = clamp((vv - 0.52f) / 0.48f, 0.0f, 1.0f) * (term ? 0.15f : 0.8f);
+    r = r * (1.0f - hiw) + PAL_HI[p] * vv * hiw;
     float3 lab = fxRgb2Lab(r);
     float mw = clamp(lab.x / 12.0f, 0.0f, 1.0f) * clamp((80.0f - lab.x) / 25.0f, 0.0f, 1.0f);
     lab.yz *= 1.0f + 0.55f * mw;
-    lab.y += fxInterp(lab.x, DZ_TL, DZ_TA, 7) * neu;
-    lab.z += fxInterp(lab.x, DZ_TL, DZ_TB, 7) * neu;
+    lab.y += fxInterp(lab.x, DZ_TL, PAL_TA[p], 7) * neu;
+    lab.z += fxInterp(lab.x, DZ_TL, PAL_TB[p], 7) * neu;
     r = fxLab2Rgb(lab);
-    float3 fl = float3(0.025f, 0.030f, 0.060f);
-    r = fl + (1.0f - fl) * r;
+    r = PAL_FL[p] + (1.0f - PAL_FL[p]) * r;
     outT.write(float4(r, 1.0f), gid);
 }
 
+// 5) La sombra del sujeto encima de la escena ya revelada. Nunca es más clara que lo que tiene detrás.
+kernel void ghostPut(texture2d<float, access::read> colT [[texture(0)]],
+                     texture2d<float, access::sample> wrapT [[texture(1)]],    // la escena muy desenfocada (luz que rodea)
+                     texture2d<float, access::sample> d1T [[texture(2)]],
+                     texture2d<float, access::sample> d2T [[texture(3)]],
+                     texture2d<float, access::write> outT [[texture(4)]],
+                     constant FXU &U [[buffer(0)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float3 r = clamp(colT.read(gid).rgb, float3(0.0f), float3(1.0f));
+    float v = clamp((uv.y - U.ghostY0) / max(U.ghostY1 - U.ghostY0, 1e-3f), 0.0f, 1.0f);
+    float k = 0.35f + 0.45f * v * v;
+    float D = clamp(1.08f * mix(d1T.sample(fxLin, uv).r, d2T.sample(fxLin, uv).r, k), 0.0f, 1.0f);
+    float3 sh = min(PAL_FL[fxPal(U)] * 1.25f + 0.012f + 0.06f * wrapT.sample(fxLin, uv).rgb, r);
+    float o = D * pow(clamp(U.sil, 0.0f, 1.0f), 0.65f) * 0.97f;
+    outT.write(float4(fxL2S(mix(fxS2L(r), fxS2L(sh), o)), 1.0f), gid);
+}
+
 // ======================= IMPRESO 70 =======================
+// Como en las referencias: primero se pinta el cielo, después se mueve la cámara (se barre toda la escena, con el sujeto
+// quieto) y al final van la halación, el papel y su grano.
+
+// Cielos: (altura 0 = horizonte … 1 = arriba, color sRGB 0–255). 0 rosa · 1 clásico · 2 petróleo · 3 violeta · 4 brasa ·
+// 5 esmeralda · 6 térmico · 7 pastel.
+constant float4 SKY_K[8][8] = {
+    {float4(0, 226, 100, 118), float4(0.35f, 221, 105, 122), float4(0.6f, 196, 116, 128), float4(1, 150, 124, 140), float4(2, 150, 124, 140), float4(3, 150, 124, 140), float4(4, 150, 124, 140), float4(5, 150, 124, 140)},
+    {float4(0, 253, 130, 130), float4(0.15f, 250, 138, 108), float4(0.3f, 230, 150, 66), float4(0.42f, 192, 154, 66), float4(0.55f, 128, 156, 82), float4(0.68f, 94, 152, 98), float4(0.82f, 82, 142, 134), float4(1, 74, 134, 162)},
+    {float4(0, 250, 206, 150), float4(0.16f, 244, 150, 112), float4(0.32f, 218, 98, 92), float4(0.48f, 150, 104, 110), float4(0.64f, 84, 128, 130), float4(0.8f, 40, 112, 120), float4(1, 24, 82, 100), float4(2, 24, 82, 100)},
+    {float4(0, 255, 184, 132), float4(0.16f, 250, 132, 132), float4(0.32f, 222, 92, 146), float4(0.48f, 166, 84, 166), float4(0.64f, 112, 84, 170), float4(0.8f, 70, 78, 156), float4(1, 44, 62, 122), float4(2, 44, 62, 122)},
+    {float4(0, 255, 216, 116), float4(0.18f, 252, 166, 66), float4(0.36f, 236, 104, 54), float4(0.54f, 200, 60, 64), float4(0.72f, 142, 44, 72), float4(0.86f, 104, 42, 74), float4(1, 72, 38, 66), float4(2, 72, 38, 66)},
+    {float4(0, 252, 226, 138), float4(0.18f, 206, 210, 104), float4(0.36f, 130, 188, 98), float4(0.54f, 66, 160, 108), float4(0.72f, 34, 130, 116), float4(0.86f, 28, 104, 116), float4(1, 30, 78, 102), float4(2, 30, 78, 102)},
+    {float4(0, 128, 226, 214), float4(0.14f, 170, 222, 140), float4(0.28f, 222, 218, 84), float4(0.42f, 252, 182, 62), float4(0.56f, 242, 116, 50), float4(0.7f, 206, 66, 62), float4(0.85f, 142, 54, 98), float4(1, 84, 54, 116)},
+    {float4(0, 255, 176, 180), float4(0.2f, 255, 202, 160), float4(0.4f, 244, 230, 176), float4(0.6f, 184, 220, 186), float4(0.8f, 156, 204, 220), float4(1, 172, 170, 216), float4(2, 172, 170, 216), float4(3, 172, 170, 216)}};
+inline float3 fxSkyRgb(int p, float t) {
+    for (int i = 1; i < 8; i++) {
+        float4 a = SKY_K[p][i - 1], b = SKY_K[p][i];
+        if (t <= b.x || i == 7) return mix(a.yzw, b.yzw, clamp((t - a.x) / max(b.x - a.x, 1e-4f), 0.0f, 1.0f)) / 255.0f;
+    }
+    return float3(0.5f);
+}
+
 // 2) Brillo de la imagen apenas suavizada (para buscar luces pequeñas).
 kernel void impPeakY(texture2d<float, access::read> pkT [[texture(0)]],
                      texture2d<float, access::write> outT [[texture(1)]],
                      uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
-    float y = dot(pkT.read(gid).rgb, FXW);
-    outT.write(float4(y, y, y, 1.0f), gid);
+    outT.write(float4(dot(fxClean(pkT.read(gid).rgb), FXW)), gid);
 }
 
-// 3) Solo los puntos de luz pequeños y mucho más brillantes que su alrededor (farolas, focos, neones).
-kernel void impSmall(texture2d<float, access::read> pkT [[texture(0)]],
-                     texture2d<float, access::read> ypT [[texture(1)]],
-                     texture2d<float, access::read> openT [[texture(2)]],
-                     texture2d<float, access::write> outT [[texture(3)]],
-                     uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
-    float3 pk = fxClean(pkT.read(gid).rgb);
-    float yp = ypT.read(gid).r, op = openT.read(gid).r;
-    float th = max(yp - op, 0.0f);
-    float ratio = yp / (op + 0.03f);
-    float pkv = max(th - 0.3f, 0.0f) * (yp > 0.7f ? 1.0f : 0.0f) * fxSstep(3.0f, 4.8f, ratio);
-    outT.write(float4(pk * (pkv / max(yp, 1e-4f)), 1.0f), gid);
-}
-
-// 4) Luces = estelas (dos cajas horizontales encadenadas ≈ triángulo) + los propios puntos.
-kernel void impLights(texture2d<float, access::read> aT [[texture(0)]],
-                      texture2d<float, access::read> bT [[texture(1)]],
-                      texture2d<float, access::read> smallT [[texture(2)]],
-                      texture2d<float, access::write> outT [[texture(3)]],
-                      uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
-    float3 st = aT.read(gid).rgb + 0.5f * bT.read(gid).rgb;
-    outT.write(float4(5.0f * st + 1.2f * smallT.read(gid).rgb, 1.0f), gid);
-}
-
-constant float IMP_HIN[12]  = {0, 30, 60, 90, 120, 160, 200, 240, 270, 300, 325, 360};
-constant float IMP_HOUT[12] = {12, 30, 58, 85, 116, 150, 212, 228, 234, 240, 372, 372};
-constant float IMP_CL[11] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
-constant float IMP_CM[11] = {4, 6, 10, 24, 34, 52, 68, 76, 72, 55, 20};
-constant float IMP_PL[5] = {0, 30, 60, 80, 100};
-constant float IMP_PA[5] = {1.5f, 2.0f, 3.0f, 3.0f, 1.0f};
-constant float IMP_PB[5] = {3.0f, 5.0f, 14.0f, 28.0f, 16.0f};
-
-// tintas de imprenta en LCh: el matiz se empuja hacia rosa, salmón, naranja, amarillo, oliva, verde y turquesa; el croma
-// tiene un techo que sube con el brillo; lo casi gris toma el papel (crema en las luces).
-inline float3 impGrade(float3 s, float shift) {
-    float3 lab = fxRgb2Lab(s);
-    float C = length(lab.yz);
-    // en blanco o gris puro no hay matiz: con las matemáticas rápidas de Metal atan2(0, 0) da NaN y el píxel salía negro
-    float H = C > 1e-3f ? fmod(atan2(lab.z, lab.y) * 57.29578f + 360.0f, 360.0f) : 0.0f;
-    float t = fxInterp(H, IMP_HIN, IMP_HOUT, 12);
-    float d = fmod(t - H + 540.0f, 360.0f) - 180.0f;
-    float Hn = (H + 0.85f * d + shift) * 0.01745329f;
-    float cm = fxInterp(lab.x, IMP_CL, IMP_CM, 11);
-    float Cn = cm * tanh(min(C * 2.1f / max(cm, 1e-3f), 9.0f));   // con matemáticas rápidas tanh de valores grandes da NaN
-    float neu = clamp(1.0f - C / 12.0f, 0.0f, 1.0f);
-    float a = Cn * cos(Hn) + fxInterp(lab.x, IMP_PL, IMP_PA, 5) * neu;
-    float b = Cn * sin(Hn) + fxInterp(lab.x, IMP_PL, IMP_PB, 5) * neu;
-    return float3(lab.x, a, b);
-}
-
-// 5) Foco blando con algo de barrido, luces desregistradas (verde arriba, rojo abajo), tintas, cielo y papel.
-kernel void impCombine(texture2d<float, access::sample> sbT [[texture(0)]],     // σ 0,28 %
-                       texture2d<float, access::sample> mbT [[texture(1)]],     // la misma con barrido horizontal
-                       texture2d<float, access::sample> lightT [[texture(2)]],
-                       texture2d<float, access::sample> skyT [[texture(3)]],    // peso del cielo (de la CPU)
-                       texture2d<float, access::sample> gradT [[texture(4)]],   // degradado del cielo en Lab (256 × 1)
-                       texture2d<float, access::write> outT [[texture(5)]],
-                       texture2d<float, access::sample> linT [[texture(6)]],   // sin desenfocar
-                       texture2d<float, access::sample> maskT [[texture(7)]],
-                       constant FXU &U [[buffer(0)]],
-                       uint2 gid [[thread_position_in_grid]]) {
+// 3) Recorte fino del cielo: la CPU dice qué zonas son cielo y de qué color; aquí se decide píxel a píxel por parecido
+//    (postes, ramas y tejados salen nítidos). Salida: cielo, brillo del cielo · cielo, brillo.
+kernel void impSky(texture2d<float, access::sample> workT [[texture(0)]],
+                   texture2d<float, access::sample> locT [[texture(1)]],      // color del cielo en cada zona (Lab) y cielo seguro
+                   texture2d<float, access::sample> reachT [[texture(2)]],    // hasta dónde puede llegar
+                   texture2d<float, access::write> outT [[texture(3)]],
+                   constant FXU &U [[buffer(0)]],
+                   uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
-    float3 lin = mix(sbT.sample(fxLin, uv).rgb, mbT.sample(fxLin, uv).rgb, 0.45f);
-    lin = mix(lin, linT.sample(fxLin, uv).rgb, fxPerson(maskT, uv, U) * U.sharp);
-    float dy = U.misreg;
-    float3 L;
-    L.r = lightT.sample(fxLin, uv - float2(0.0f, 0.5f * dy)).r;
-    L.g = lightT.sample(fxLin, uv + float2(0.0f, dy)).g;
-    L.b = lightT.sample(fxLin, uv).b;
-    float k = 0.7f;
-    float3 x = max(lin + L, float3(0.0f));
-    float3 s = fxL2S(clamp(x / (x + k) * (1.0f + k), float3(0.0f), float3(1.0f)));
-    float3 lab = impGrade(s, U.hueShift);
-    if (U.skyOn > 0.5f) {
-        float ws = clamp(skyT.sample(fxLin, uv).r, 0.0f, 1.0f);
-        if (ws > 0.001f) {
-            float tt = clamp((U.yh - uv.y) / max(U.yh, 1e-3f), 0.0f, 1.0f);
-            float3 g = gradT.sample(fxLin, float2((tt * 255.0f + 0.5f) / 256.0f, 0.5f)).rgb;
-            float hc = cos(U.hueShift * 0.01745329f), hs = sin(U.hueShift * 0.01745329f);
-            g.yz = float2(g.y * hc - g.z * hs, g.y * hs + g.z * hc);      // el cielo gira con las tintas
-            float Lsky = lab.x + (g.x - U.meanL) * U.skyL;
-            lab.x = mix(lab.x, Lsky, ws);
-            lab.yz = mix(lab.yz, g.yz, ws);
-        }
-    }
-    float3 r = fxClean(fxLab2Rgb(lab));
-    float3 blk = float3(0.095f, 0.075f, 0.07f), wht = float3(0.98f, 0.94f, 0.85f);
-    r = blk + (wht - blk) * r;
-    outT.write(float4(r, 1.0f), gid);
+    float3 f = fxRgb2Lab(fxClean(workT.sample(fxLin, uv).rgb));
+    if (U.skyOn < 0.5f) { outT.write(float4(0.0f, 0.0f, f.x, 1.0f), gid); return; }
+    float4 loc = locT.sample(fxLin, uv);
+    float rt = f.x / max(loc.x, 4.0f);
+    float3 df = f - loc.xyz;
+    float dist = sqrt(df.x * df.x + 0.5f * (df.y * df.y + df.z * df.z));
+    float a = max(loc.w * fxSstep(0.45f, 0.68f, rt),
+                  (1.0f - fxSstep(13.0f, 24.0f, dist)) * fxSstep(0.6f, 0.8f, rt) * reachT.sample(fxLin, uv).r);
+    a = clamp(a, 0.0f, 1.0f);
+    outT.write(float4(a, f.x * a, f.x, 1.0f), gid);
+}
+
+constant float IMP_HIN[12]  = {0, 30, 60, 90, 120, 160, 200, 240, 270, 300, 330, 360};
+constant float IMP_HOUT[12] = {16, 34, 58, 84, 122, 150, 205, 226, 240, 330, 366, 376};
+constant float IMP_CL[11] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+constant float IMP_CM[11] = {4, 6, 10, 24, 36, 54, 68, 76, 72, 55, 22};
+constant float IMP_PL[5] = {0, 30, 60, 80, 100};
+constant float IMP_PA[5] = {1.5f, 4.0f, 4.0f, 3.0f, 1.0f};
+constant float IMP_PB[5] = {3.0f, 10.0f, 16.0f, 24.0f, 16.0f};
+
+// tintas de imprenta en LCh; lo casi gris se vuelve azul petróleo cerca del cielo (montes, edificios lejanos) y oliva o tierra lejos
+inline float3 impInkLab(float3 s, float near) {
+    float3 lab = fxRgb2Lab(s);
+    float C = length(lab.yz), L = lab.x;
+    // en blanco o gris puro no hay matiz: con las matemáticas rápidas de Metal atan2(0, 0) da NaN y el píxel salía negro
+    float H = C > 1e-3f ? fmod(atan2(lab.z, lab.y) * 57.29578f + 360.0f, 360.0f) : 0.0f;
+    float d = fmod(fxInterp(H, IMP_HIN, IMP_HOUT, 12) - H + 540.0f, 360.0f) - 180.0f;
+    float Hn = (H + 0.85f * d) * 0.01745329f;
+    float cm = fxInterp(L, IMP_CL, IMP_CM, 11);
+    float Cn = cm * tanh(min(C * 2.2f / max(cm, 1e-3f), 9.0f));   // con matemáticas rápidas tanh de valores grandes da NaN
+    Cn *= 1.0f - 0.5f * fxSstep(255.0f, 280.0f, H) * (1.0f - fxSstep(290.0f, 318.0f, H));
+    float neu = clamp(1.0f - C / 14.0f, 0.0f, 1.0f);
+    float cool = near * fxSstep(12.0f, 30.0f, L) * (1.0f - fxSstep(58.0f, 82.0f, L));
+    float a = Cn * cos(Hn) + neu * (fxInterp(L, IMP_PL, IMP_PA, 5) * (1.0f - cool) - 11.0f * cool);
+    float b = Cn * sin(Hn) + neu * (fxInterp(L, IMP_PL, IMP_PB, 5) * (1.0f - cool) - 12.0f * cool);
+    return float3(L, a, b);
+}
+
+// 4) La escena con sus tintas (para el sujeto) y la misma con el cielo pintado (para el fondo), las dos en luz lineal.
+kernel void impInk(texture2d<float, access::read> linT [[texture(0)]],
+                   texture2d<float, access::sample> skyT [[texture(1)]],
+                   texture2d<float, access::sample> s004T [[texture(2)]],     // el cielo desenfocado: σ 0,4 %, 9 % y 12 %
+                   texture2d<float, access::sample> s09T [[texture(3)]],
+                   texture2d<float, access::sample> s12T [[texture(4)]],
+                   texture2d<float, access::write> subT [[texture(5)]],
+                   texture2d<float, access::write> outT [[texture(6)]],
+                   constant FXU &U [[buffer(0)]],
+                   uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float3 x = max(fxClean(linT.read(gid).rgb), float3(0.0f));
+    float3 s = fxL2S(clamp(x / (x + 0.62f) * 1.62f, float3(0.0f), float3(1.0f)));
+    float near = U.skyOn > 0.5f ? clamp(s12T.sample(fxLin, uv).r * 2.2f, 0.0f, 1.0f) : 0.35f;
+    float3 lab = impInkLab(s, near);
+    float3 sub = fxS2L(fxClean(fxLab2Rgb(lab)));
+    subT.write(float4(sub, 1.0f), gid);
+    if (U.skyOn < 0.5f) { outT.write(float4(sub, 1.0f), gid); return; }
+    float ws = clamp(skyT.sample(fxLin, uv).r, 0.0f, 1.0f);
+    float t = clamp((U.yh - uv.y) / max(U.yh, 1e-3f), 0.0f, 1.0f);
+    float3 g = fxRgb2Lab(fxSkyRgb(clamp(int(U.pal + 0.5f), 0, 7), t));
+    float4 q = s09T.sample(fxLin, uv);
+    g.x += 0.45f * clamp(s004T.sample(fxLin, uv).b - q.g / max(q.r, 1e-3f), -14.0f, 14.0f);     // de las nubes, solo el relieve
+    outT.write(float4(fxS2L(fxClean(fxLab2Rgb(mix(lab, g, ws)))), 1.0f), gid);
+}
+
+// 5) Luces pequeñas y mucho más brillantes que su alrededor: tinta ámbar; los rojos y verdes vivos se quedan en su color.
+kernel void impLights(texture2d<float, access::read> pkT [[texture(0)]],
+                      texture2d<float, access::read> ypT [[texture(1)]],
+                      texture2d<float, access::read> openT [[texture(2)]],
+                      texture2d<float, access::sample> workB [[texture(3)]],    // la foto, σ 0,4 %
+                      texture2d<float, access::sample> skyT [[texture(4)]],
+                      texture2d<float, access::sample> sky2T [[texture(5)]],    // el cielo, σ 1,2 %
+                      texture2d<float, access::write> outT [[texture(6)]],
+                      uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float3 pk = max(fxClean(pkT.read(gid).rgb), float3(0.0f));
+    float yp = ypT.read(gid).r, op = openT.read(gid).r;
+    float k = max(max(yp - op, 0.0f) - 0.18f, 0.0f) * fxSstep(0.3f, 0.6f, yp) * fxSstep(2.2f, 4.2f, yp / (op + 0.04f));
+    k *= (1.0f - clamp(skyT.sample(fxLin, uv).r, 0.0f, 1.0f)) * (1.0f - fxSstep(0.02f, 0.3f, sky2T.sample(fxLin, uv).r));
+    float3 hs = fxRgb2Hsv(clamp(fxClean(workB.sample(fxLin, uv).rgb), float3(0.0f), float3(1.0f)));
+    float red = 1.0f - fxSstep(18.0f, 32.0f, min(hs.x, 360.0f - hs.x));
+    float green = fxSstep(85.0f, 110.0f, hs.x) * (1.0f - fxSstep(165.0f, 185.0f, hs.x));
+    float own = fxSstep(0.35f, 0.65f, hs.y) * max(red, green);
+    float3 c = mix(float3(1.0f, 0.60f, 0.17f), pk / max(max(pk.x, max(pk.y, pk.z)), 1e-3f), own);
+    outT.write(float4(c * k, k), gid);
+}
+
+// media de una textura pequeña (cuánta luz hay en total: con muchos letreros cada uno brilla menos)
+kernel void fxMean(texture2d<float, access::read> inT [[texture(0)]],
+                   texture2d<float, access::write> outT [[texture(1)]],
+                   uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x > 0u || gid.y > 0u) return;
+    float4 s = float4(0.0f);
+    uint W = inT.get_width(), H = inT.get_height();
+    for (uint y = 0; y < H; y++) for (uint x = 0; x < W; x++) s += inT.read(uint2(x, y));
+    outT.write(s / float(W * H), gid);
+}
+
+// 6) La escena sin el sujeto (para barrerla sin arrastrarlo): color · peso y peso.
+kernel void impCut(texture2d<float, access::read> gT [[texture(0)]],
+                   texture2d<float, access::sample> maskT [[texture(1)]],
+                   texture2d<float, access::write> outT [[texture(2)]],
+                   constant FXU &U [[buffer(0)]],
+                   uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float k = 1.0f - fxPersonSoft(maskT, uv, U, 0.0012f) * U.sharp;
+    outT.write(float4(gT.read(gid).rgb * k, k), gid);
+}
+
+// 7) Escena barrida + luces barridas; alfa = lo que da halación.
+kernel void impMove(texture2d<float, access::read> gT [[texture(0)]],
+                    texture2d<float, access::sample> moveT [[texture(1)]],
+                    texture2d<float, access::sample> wideT [[texture(2)]],     // la escena sin sujeto muy desenfocada (relleno detrás de él)
+                    texture2d<float, access::read> litT [[texture(3)]],
+                    texture2d<float, access::read> litMoveT [[texture(4)]],
+                    texture2d<float, access::read> meanT [[texture(5)]],
+                    texture2d<float, access::sample> skyT [[texture(6)]],
+                    texture2d<float, access::sample> maskT [[texture(7)]],
+                    texture2d<float, access::write> outT [[texture(8)]],
+                    constant FXU &U [[buffer(0)]],
+                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float sp = fxPersonSoft(maskT, uv, U, 0.0012f) * U.sharp;
+    float4 n = moveT.sample(fxLin, uv), wd = wideT.sample(fxLin, uv);
+    float3 wide = wd.rgb / max(wd.a, 1e-3f);
+    float3 M = n.a > 0.02f ? n.rgb / n.a : wide;
+    M = mix(wide, M, fxSstep(0.0f, 0.25f, n.a));
+    M = 0.86f * M + 0.14f * gT.read(gid).rgb;                 // un poco de la foto quieta: se reconoce la escena
+    float gain = min(7.0f, 0.03f / max(meanT.read(uint2(0, 0)).a, 1e-4f));
+    float3 lit = (litMoveT.read(gid).rgb * gain + 0.6f * litT.read(gid).rgb) * (1.0f - 0.9f * sp);
+    M = max(M + lit, float3(0.0f));
+    float ex = max(max(M.x, max(M.y, M.z)) - 0.55f, 0.0f) + 1.2f * max(lit.x, max(lit.y, lit.z));
+    ex = min(ex, 1.5f) * (1.0f - clamp(skyT.sample(fxLin, uv).r, 0.0f, 1.0f));
+    outT.write(float4(M, ex), gid);
+}
+
+// 8) El sujeto quieto encima, halación rojiza alrededor de lo muy claro y hombro de película.
+kernel void impJoin(texture2d<float, access::read> moveT [[texture(0)]],
+                    texture2d<float, access::read> subT [[texture(1)]],
+                    texture2d<float, access::sample> h1T [[texture(2)]],
+                    texture2d<float, access::sample> h2T [[texture(3)]],
+                    texture2d<float, access::sample> maskT [[texture(4)]],
+                    texture2d<float, access::write> outT [[texture(5)]],
+                    constant FXU &U [[buffer(0)]],
+                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float sp = fxPersonSoft(maskT, uv, U, 0.0012f) * U.sharp;
+    float3 o = mix(moveT.read(gid).rgb, subT.read(gid).rgb, sp);
+    o += (h1T.sample(fxLin, uv).a * float3(0.55f, 0.13f, 0.02f) + h2T.sample(fxLin, uv).a * float3(0.22f, 0.05f, 0.012f)) * (1.0f - 0.7f * sp);
+    o = max(fxClean(o), float3(0.0f));
+    float m = max(o.x, max(o.y, o.z)), kn = 0.72f;
+    if (m > kn) o *= (kn + (1.0f - kn) * tanh(min((m - kn) / (1.0f - kn) / 1.6f, 9.0f))) / m;
+    o = mix(o, float3(1.0f, 0.9f, 0.6f), 0.32f * clamp(m - 1.1f, 0.0f, 1.4f));
+    outT.write(float4(o, 1.0f), gid);
+}
+
+// 9) Planchas un pelo separadas en vertical y papel (negro pardo, blanco crema).
+kernel void impPaper(texture2d<float, access::sample> inT [[texture(0)]],
+                     texture2d<float, access::write> outT [[texture(1)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float2 d = float2(0.0f, 0.0011f);
+    float3 o = float3(inT.sample(fxLin, uv - d).r, inT.sample(fxLin, uv).g, inT.sample(fxLin, uv + d).b);
+    float3 blk = float3(0.105f, 0.09f, 0.085f), wht = float3(0.99f, 0.945f, 0.84f);
+    outT.write(float4(blk + (wht - blk) * fxL2S(clamp(o, float3(0.0f), float3(1.0f))), 1.0f), gid);
 }
 
 
 // ======================= CAJAS (estelas) =======================
 // Media móvil por filas / columnas con suma en 32 bits (las cajas grandes de MPS en 16 bits se desbordan).
 // Un hilo por fila (o columna); los bordes repiten el último píxel.
+inline float4 fxRead4(texture2d<float, access::read> t, uint2 p) { float4 c = t.read(p); return float4(fxClean(c.rgb), fxClean1(c.a)); }
 kernel void fxBoxRow(texture2d<float, access::read> src [[texture(0)]],
                      texture2d<float, access::write> dst [[texture(1)]],
                      constant int &r [[buffer(0)]],
@@ -379,12 +564,12 @@ kernel void fxBoxRow(texture2d<float, access::read> src [[texture(0)]],
     if (int(gid) >= H) return;
     uint y = gid;
     float4 acc = float4(0.0f);
-    for (int i = -r; i <= r; i++) acc += float4(fxClean(src.read(uint2(clamp(i, 0, W - 1), y)).rgb), 0.0f);
+    for (int i = -r; i <= r; i++) acc += fxRead4(src, uint2(clamp(i, 0, W - 1), y));
     float inv = 1.0f / float(2 * r + 1);
     for (int x = 0; x < W; x++) {
-        dst.write(float4(acc.rgb * inv, 1.0f), uint2(x, y));
-        acc += float4(fxClean(src.read(uint2(min(x + r + 1, W - 1), y)).rgb), 0.0f);
-        acc -= float4(fxClean(src.read(uint2(max(x - r, 0), y)).rgb), 0.0f);
+        dst.write(acc * inv, uint2(x, y));
+        acc += fxRead4(src, uint2(min(x + r + 1, W - 1), y));
+        acc -= fxRead4(src, uint2(max(x - r, 0), y));
     }
 }
 kernel void fxBoxCol(texture2d<float, access::read> src [[texture(0)]],
@@ -395,20 +580,20 @@ kernel void fxBoxCol(texture2d<float, access::read> src [[texture(0)]],
     if (int(gid) >= W) return;
     uint x = gid;
     float4 acc = float4(0.0f);
-    for (int i = -r; i <= r; i++) acc += float4(fxClean(src.read(uint2(x, clamp(i, 0, H - 1))).rgb), 0.0f);
+    for (int i = -r; i <= r; i++) acc += fxRead4(src, uint2(x, clamp(i, 0, H - 1)));
     float inv = 1.0f / float(2 * r + 1);
     for (int y = 0; y < H; y++) {
-        dst.write(float4(acc.rgb * inv, 1.0f), uint2(x, y));
-        acc += float4(fxClean(src.read(uint2(x, min(y + r + 1, H - 1))).rgb), 0.0f);
-        acc -= float4(fxClean(src.read(uint2(x, max(y - r, 0))).rgb), 0.0f);
+        dst.write(acc * inv, uint2(x, y));
+        acc += fxRead4(src, uint2(x, min(y + r + 1, H - 1)));
+        acc -= fxRead4(src, uint2(x, max(y - r, 0)));
     }
 }
 
 // ======================= SALIDA =======================
 constant float DG_V[10] = {0, 8, 22, 40, 65, 100, 145, 195, 240, 255};
 constant float DG_S[10] = {4, 7, 13, 18, 19, 18.8f, 17, 15, 13, 10};
-constant float IG_V[7] = {0.0f, 0.1f, 0.3f, 0.55f, 0.75f, 0.95f, 1.0f};
-constant float IG_S[7] = {10.0f, 12.0f, 16.0f, 11.0f, 7.0f, 5.0f, 4.5f};
+constant float IG_V[8] = {0.0f, 0.1f, 0.2f, 0.4f, 0.55f, 0.75f, 0.95f, 1.0f};
+constant float IG_S[8] = {9.0f, 12.0f, 13.5f, 13.0f, 10.0f, 7.5f, 5.0f, 3.0f};
 
 // Tamaño completo: el look (de la imagen de trabajo) + en Dream aberración y viñeta + grano medido + intensidad.
 // `orig` es el revelado sin el look; `hdrT` recibe la versión lineal cuando la salida es HDR.
@@ -481,7 +666,8 @@ kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
     }
     // donde no se desenfoca (Desenfoque bajo o persona nítida) vuelve el detalle fino de la foto a tamaño completo
     float3 o0 = clamp(fxClean(origT.read(gid).rgb), float3(0.0f), float3(1.0f));
-    float keep = max(1.0f - U.blurAmt, fxPersonSoft(maskT, uv, U, 0.006f) * U.sharp * 0.4f);
+    float pf = fxPersonSoft(maskT, uv, U, 0.006f);
+    float keep = max(1.0f - U.blurAmt, pf * U.sharp * 0.4f) * (1.0f - pf * clamp(U.sil * 1.5f, 0.0f, 1.0f));   // la silueta no enseña lo de dentro
     if (keep > 0.001f) {
         float d = dot(o0 - clamp(fxClean(workT.sample(fxLin, uv).rgb), float3(0.0f), float3(1.0f)), FXW);
         r = clamp(r + d * keep * 0.85f, float3(0.0f), float3(1.0f));
@@ -493,8 +679,17 @@ kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
     float n = noiseT.sample(fxRep, q, level(lod)).r;
     float amp;
     if (U.kind < 0.5f) amp = fxInterp(clamp(dot(r, FXW), 0.0f, 1.0f) * 255.0f, DG_V, DG_S, 10);
-    else amp = fxInterp(clamp(max(r.x, max(r.y, r.z)), 0.0f, 1.0f), IG_V, IG_S, 7);
+    else amp = fxInterp(clamp(max(r.x, max(r.y, r.z)), 0.0f, 1.0f), IG_V, IG_S, 8);
     r += n * amp * U.grainAmt / 255.0f;
+    if (U.kind > 0.5f) {                                    // motas blancas de la imprenta (unas pocas por foto)
+        float2 pp = (float2(gid) + 0.5f) * (refW / sz.x) / 128.0f, cell = floor(pp);
+        float4 h = fract(sin(float4(dot(cell, float2(127.1f, 311.7f)), dot(cell, float2(269.5f, 183.3f)),
+                                    dot(cell, float2(419.2f, 371.9f)), dot(cell, float2(83.7f, 229.1f)))) * 43758.5453f);
+        if (h.x < 0.13f) {
+            float rad = h.w < 0.8f ? 0.8f : 1.5f, dd = length((pp - cell - (0.1f + 0.8f * h.yz)) * 128.0f);
+            r = mix(r, float3(0.93f, 0.90f, 0.84f), 0.85f * clamp(rad + 0.5f - dd, 0.0f, 1.0f) * U.grainAmt);
+        }
+    }
     r = clamp(fxClean(r), float3(0.0f), float3(1.0f));
     r = mix(o0, r, clamp(U.strength, 0.0f, 1.0f));
     // el grano que has puesto tú va encima del look, igual que sin él (el look no lo desenfoca ni lo cambia)
@@ -508,5 +703,8 @@ kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
         r = clamp(fxClean(r), float3(0.0f), float3(1.0f));
     }
     dstT.write(float4(r, 1.0f), gid);
-    if (isHDR > 0.5f) hdrT.write(float4(fxS2L(r), 1.0f), gid);
+    if (isHDR > 0.5f) {                                      // las luces brillan por encima del blanco (con la intensidad del look)
+        float3 h = fxS2L(r);
+        hdrT.write(float4(h * exp2(U.hdrGain * fxSstep(0.30f, 0.95f, dot(h, FXW))), 1.0f), gid);
+    }
 }

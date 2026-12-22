@@ -29,9 +29,37 @@ enum StyleFXKind: Equatable {
         ("fx:impreso-arcoiris", "Impreso 70 · arcoíris", ["#4f8c9c", "#c7a04a", "#f08a86"])
     ]
     static func name(_ fid: String) -> String? { entries.first { $0.0 == fid }?.1 }
+
+    /// Paletas que se pueden elegir (nombre y colores de la ficha). El orden es el del sombreador.
+    static let dreamPalettes: [(String, [String])] = [
+        ("Original", ["#1b4a7a", "#b01c14", "#ffcc94"]), ("Petróleo", ["#125c58", "#b01c14", "#ffd699"]), ("Violeta", ["#3a1c8a", "#c22a50", "#ffc7b8"]),
+        ("Brasa", ["#5a0f22", "#d0480e", "#ffc26b"]), ("Esmeralda", ["#0f5a34", "#b8300e", "#ffe08f"]), ("Térmico", ["#c8200e", "#f0c020", "#86e6d0"])
+    ]
+    static let rainbowPalettes: [(String, [String])] = [
+        ("Clásico", ["#4a86a2", "#809c52", "#e69642", "#fd8282"]), ("Petróleo", ["#185264", "#548082", "#da625c", "#face96"]),
+        ("Violeta", ["#2c3e7a", "#a654a6", "#fa8484", "#ffb884"]), ("Brasa", ["#48264a", "#c83c40", "#fca642", "#ffd874"]),
+        ("Esmeralda", ["#1e4e66", "#42a06c", "#ced268", "#fce28a"]), ("Térmico", ["#543674", "#f27432", "#deda54", "#80e2d6"]),
+        ("Pastel", ["#acaad8", "#b8dcba", "#f4e6b0", "#ffb0b4"])
+    ]
+    static func palettes(_ filterId: String?) -> [(String, [String])] {
+        switch from(filterId) {
+        case .dream: return dreamPalettes
+        case .impreso(let sky): return sky == 2 ? rainbowPalettes : []
+        case nil: return []
+        }
+    }
+
+    /// Con qué «Sujeto nítido» empieza cada look: en Impreso 70 el sujeto queda quieto mientras la escena se mueve.
+    static func startSharp(_ filterId: String?) -> Float {
+        switch from(filterId) {
+        case .dream: return filterId == "fx:dream-sujeto" ? 1 : 0
+        case .impreso: return 1
+        case nil: return 0
+        }
+    }
 }
 
-/// Mismo orden y tamaño que `FXU` en StyleFX.metal (32 Float).
+/// Mismo orden y tamaño que `FXU` en StyleFX.metal (todo Float).
 struct FXUniforms {
     var workW: Float = 1, workH: Float = 1
     var anchor: Float = 1, lowKey: Float = 1
@@ -39,13 +67,14 @@ struct FXUniforms {
     var sil: Float = 0, hasMask: Float = 0
     var m0: Float = 1, m1: Float = 0, m2: Float = 0, m3: Float = 1
     var offX: Float = 0, offY: Float = 0, outW: Float = 1, outH: Float = 1, srcW: Float = 1, srcH: Float = 1
-    var misreg: Float = 0
-    var yh: Float = 0.5, skyOn: Float = 0, skyL: Float = 0.35, meanL: Float = 50
+    var pal: Float = 0
+    var yh: Float = 0.5, skyOn: Float = 0
+    var ghostY0: Float = 0, ghostY1: Float = 1
+    var hdrGain: Float = 0
     var grainRef: Float = 1543, grainAmt: Float = 1, vig: Float = 0, ca: Float = 0
     var kind: Float = 0
     var dstW: Float = 1, dstH: Float = 1
     var blurAmt: Float = 1, sharp: Float = 0
-    var hueShift: Float = 0
     var ugAmt: Float = 0, ugColor: Float = 0, ugSh: Float = 1, ugMid: Float = 1, ugHi: Float = 1
     var ugLod: Float = 0, ugGain: Float = 1, ugScale: Float = 1, ugAmpL: Float = 1
 }
@@ -69,19 +98,23 @@ final class StyleFX {
     private let queue: MTLCommandQueue
     private var pipes: [String: MTLComputePipelineState] = [:]
     private var pool: [String: MTLTexture] = [:]
-    private static var noiseTex: MTLTexture?
+    private var poolKey: [String: String] = [:]        // tamaño y look de la vista grande («g») y de las miniaturas («m»)
+    private var poolClass = "g"
+    private var skyCache: (px: [Float], sub: [Float], sky: SkyFinder.Sky?)?
+    private static var noiseTex: [Bool: MTLTexture] = [:]
     private static let noiseLock = NSLock()
-    private var gradTex: [Int: MTLTexture] = [:]
     private var dummy: MTLTexture?
     static let workLong = 1440
     static let anaLong = 256
+    private static let kernels = ["fxPrep", "fxMask", "ghostMask", "ghostCut", "ghostFill", "dreamLight", "dreamTone", "dreamColor", "ghostPut",
+                                  "impPeakY", "impSky", "impInk", "impLights", "fxMean", "impCut", "impMove", "impJoin", "impPaper", "fxFinal",
+                                  "fxBoxRow", "fxBoxCol"]
 
     init(device: MTLDevice, queue: MTLCommandQueue) {
         self.device = device
         self.queue = queue
         if let lib = AppContent.library("stylefx", device: device) {
-            for n in ["fxPrep", "dreamLight", "dreamTone", "dreamColor", "impPeakY", "impSmall", "impLights", "impCombine", "fxFinal",
-                      "fxBoxRow", "fxBoxCol"] {
+            for n in Self.kernels {
                 if let f = lib.makeFunction(name: n), let p = try? device.makeComputePipelineState(function: f) { pipes[n] = p }
             }
         }
@@ -90,13 +123,13 @@ final class StyleFX {
         dummy = device.makeTexture(descriptor: d)
     }
 
-    var ready: Bool { pipes.count == 11 && MPSSupportsMTLDevice(device) }
+    var ready: Bool { pipes.count == Self.kernels.count && MPSSupportsMTLDevice(device) }
 
     // MARK: texturas
 
     private func tex(_ tag: String, _ w: Int, _ h: Int, _ fmt: MTLPixelFormat = .rgba16Float, shared: Bool = false) -> MTLTexture? {
         let w = max(1, w), h = max(1, h)
-        let key = "\(tag)|\(w)x\(h)|\(fmt.rawValue)"
+        let key = "\(poolClass)|\(tag)|\(w)x\(h)|\(fmt.rawValue)"
         if let t = pool[key] { return t }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: fmt, width: w, height: h, mipmapped: false)
         d.usage = [.shaderRead, .shaderWrite]
@@ -106,55 +139,92 @@ final class StyleFX {
         return t
     }
 
-    /// Suelta las texturas de trabajo (al cerrar la foto o tras exportar).
-    func trim() { pool.removeAll() }
+    /// Suelta las texturas de trabajo (tras exportar). Al cerrar la foto se van con ella.
+    func trim() { pool.removeAll(); poolKey = [:] }
 
-    /// Grano: ruido gaussiano en mosaico de 2048 px, suavizado σ 0,65 px (como el medido) y con niveles mip
-    /// (al reducir, se promedia: el grano se ve como en una foto de ese tamaño).
-    private func noise() -> MTLTexture? {
+    /// Al cambiar de tamaño (otro recorte) o de look se sueltan las texturas del anterior: si no, cada recorte dejaba las suyas.
+    private func freshen(_ w: Int, _ h: Int, _ look: String) {
+        let key = "\(w)x\(h)|\(look)"
+        poolClass = max(w, h) < 400 ? "m" : "g"
+        if poolKey[poolClass] != key {
+            pool = pool.filter { !$0.key.hasPrefix(poolClass + "|") }
+            poolKey[poolClass] = key
+        }
+    }
+
+    /// Grano en mosaico de 2048 px con niveles mip (al reducir se promedia: se ve como en una foto de ese tamaño).
+    /// Dream: ruido gaussiano σ 0,65 px. Impreso (`print`): papel con relieve, algo alargado en horizontal y con realce de
+    /// arriba abajo (medido en las referencias: parecido con el vecino de al lado 0,45, con el de abajo 0,2 y a dos píxeles −0,25).
+    private func noise(print: Bool) -> MTLTexture? {
         StyleFX.noiseLock.lock(); defer { StyleFX.noiseLock.unlock() }
-        if let t = StyleFX.noiseTex { return t }
+        if let t = StyleFX.noiseTex[print] { return t }
         let n = 2048
-        var a = [Float](repeating: 0, count: n * n)
-        var s: UInt64 = 0x9E3779B97F4A7C15
+        var s: UInt64 = print ? 0xD1B54A32D192ED03 : 0x9E3779B97F4A7C15
         func rnd() -> Float {
             s ^= s << 13; s ^= s >> 7; s ^= s << 17
             return Float(s >> 40) / Float(1 << 24) + 1e-7
         }
-        var i = 0
-        while i < n * n {
-            let u1 = rnd(), u2 = rnd()
-            let r = (-2 * log(u1)).squareRoot()
-            a[i] = r * cos(2 * .pi * u2)
-            if i + 1 < n * n { a[i + 1] = r * sin(2 * .pi * u2) }
-            i += 2
+        func white(_ m: Int) -> [Float] {
+            var a = [Float](repeating: 0, count: m * m)
+            var i = 0
+            while i < m * m {
+                let u1 = rnd(), u2 = rnd()
+                let r = (-2 * log(u1)).squareRoot()
+                a[i] = r * cos(2 * .pi * u2)
+                if i + 1 < m * m { a[i + 1] = r * sin(2 * .pi * u2) }
+                i += 2
+            }
+            return a
         }
         // suavizado separable con vuelta (el mosaico no se nota al repetirse)
-        let sg: Float = 0.65
-        var k = [Float](repeating: 0, count: 5)
-        for j in 0..<5 { let x = Float(j - 2); k[j] = exp(-x * x / (2 * sg * sg)) }
-        let ks = k.reduce(0, +); for j in 0..<5 { k[j] /= ks }
-        var b = [Float](repeating: 0, count: n * n)
-        for y in 0..<n {
-            let row = y * n
-            for x in 0..<n {
-                var v: Float = 0
-                for j in 0..<5 { v += k[j] * a[row + ((x + j - 2 + n) & (n - 1))] }
-                b[row + x] = v
+        func smooth(_ a: [Float], _ m: Int, _ sx: Float, _ sy: Float) -> [Float] {
+            func ker(_ sg: Float) -> [Float] {
+                let r = max(2, Int((sg * 3).rounded(.up)))
+                let k = (-r...r).map { exp(-Float($0 * $0) / (2 * sg * sg)) }
+                let t = k.reduce(0, +)
+                return k.map { $0 / t }
             }
+            let kx = ker(sx), ky = ker(sy), rx = kx.count / 2, ry = ky.count / 2
+            var b = a, c = a
+            a.withUnsafeBufferPointer { p in b.withUnsafeMutableBufferPointer { q in
+                for y in 0..<m { for x in 0..<m {
+                    var v: Float = 0
+                    for j in 0..<kx.count { v += kx[j] * p[y * m + ((x + j - rx + m) & (m - 1))] }
+                    q[y * m + x] = v
+                } }
+            } }
+            b.withUnsafeBufferPointer { p in c.withUnsafeMutableBufferPointer { q in
+                for y in 0..<m { for x in 0..<m {
+                    var v: Float = 0
+                    for j in 0..<ky.count { v += ky[j] * p[((y + j - ry + m) & (m - 1)) * m + x] }
+                    q[y * m + x] = v
+                } }
+            } }
+            return c
         }
-        var sum: Float = 0, sq: Float = 0
-        for y in 0..<n {
-            for x in 0..<n {
-                var v: Float = 0
-                for j in 0..<5 { v += k[j] * b[((y + j - 2 + n) & (n - 1)) * n + x] }
-                a[y * n + x] = v
-                sum += v; sq += v * v
-            }
+        func unit(_ a: [Float]) -> [Float] {
+            var sum: Double = 0, sq: Double = 0
+            for v in a { sum += Double(v); sq += Double(v) * Double(v) }
+            let mean = sum / Double(a.count), sd = max(1e-6, (sq / Double(a.count) - mean * mean).squareRoot())
+            return a.map { ($0 - Float(mean)) / Float(sd) }
         }
-        let mean = sum / Float(n * n), sd = max(1e-6, (sq / Float(n * n) - mean * mean).squareRoot())
-        var h = [UInt16](repeating: 0, count: n * n)
-        for j in 0..<(n * n) { h[j] = Float16((a[j] - mean) / sd).bitPattern }
+        var a = white(n)
+        if print {
+            let f = smooth(a, n, 0.85, 0.62), g = smooth(a, n, 1.5, 1.25)
+            for i in 0..<(n * n) { a[i] = f[i] - 0.95 * g[i] }
+            a = unit(a)
+            let m = 512, lo = unit(smooth(white(m), m, 1.25, 1.25))      // manchas suaves del papel (a un cuarto de tamaño)
+            for y in 0..<n { for x in 0..<n {
+                let fx = Float(x) / 4, fy = Float(y) / 4, x0 = Int(fx), y0 = Int(fy), tx = fx - Float(x0), ty = fy - Float(y0)
+                let x1 = (x0 + 1) & (m - 1), y1 = (y0 + 1) & (m - 1)
+                let p = lo[y0 * m + x0] * (1 - tx) + lo[y0 * m + x1] * tx, q = lo[y1 * m + x0] * (1 - tx) + lo[y1 * m + x1] * tx
+                a[y * n + x] += 0.18 * (p * (1 - ty) + q * ty)
+            } }
+        } else {
+            a = smooth(a, n, 0.65, 0.65)
+        }
+        a = unit(a)
+        let h = a.map { Float16($0).bitPattern }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: n, height: n, mipmapped: true)
         d.usage = [.shaderRead]
         d.storageMode = .shared
@@ -166,36 +236,7 @@ final class StyleFX {
             cb.commit()
             cb.waitUntilCompleted()
         }
-        StyleFX.noiseTex = t
-        return t
-    }
-
-    /// Degradado del cielo en Lab (256 × 1): rosa en el horizonte → arriba (malva en «rosa»; salmón, naranja, ocre, oliva,
-    /// verde y turquesa en «arcoíris»). Medido columna a columna en r01 y r02.
-    private func gradient(_ sky: Int) -> MTLTexture? {
-        if let t = gradTex[sky] { return t }
-        let knots: [(Float, (Float, Float, Float))] = sky == 2
-            ? [(0, (251, 132, 131)), (0.15, (246, 139, 109)), (0.3, (227, 148, 68)), (0.42, (191, 152, 68)),
-               (0.55, (133, 154, 86)), (0.68, (101, 150, 101)), (0.82, (89, 141, 132)), (1, (79, 134, 157))]
-            : [(0, (223, 100, 120)), (0.35, (217, 105, 122)), (0.6, (193, 116, 126)), (1, (160, 124, 130))]
-        var px = [UInt16](repeating: 0, count: 256 * 4)
-        for i in 0..<256 {
-            let t = Float(i) / 255
-            var j = 0
-            while j < knots.count - 2 && t > knots[j + 1].0 { j += 1 }
-            let a = knots[j], b = knots[j + 1]
-            let f = min(1, max(0, (t - a.0) / max(b.0 - a.0, 1e-6)))
-            let r = (a.1.0 + (b.1.0 - a.1.0) * f) / 255, g = (a.1.1 + (b.1.1 - a.1.1) * f) / 255, bl = (a.1.2 + (b.1.2 - a.1.2) * f) / 255
-            let lab = StyleFX.lab(r, g, bl)
-            px[i * 4] = Float16(lab.0).bitPattern; px[i * 4 + 1] = Float16(lab.1).bitPattern
-            px[i * 4 + 2] = Float16(lab.2).bitPattern; px[i * 4 + 3] = Float16(1).bitPattern
-        }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 256, height: 1, mipmapped: false)
-        d.usage = [.shaderRead]
-        d.storageMode = .shared
-        guard let t = device.makeTexture(descriptor: d) else { return nil }
-        px.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, 256, 1), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: 256 * 8) }
-        gradTex[sky] = t
+        StyleFX.noiseTex[print] = t
         return t
     }
 
@@ -212,150 +253,16 @@ final class StyleFX {
         let L: Float = Y > 0.008856 ? 116 * f(Y) - 16 : 903.3 * Y
         return (L, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z)))
     }
-    private static func sstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
-        let t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
-    }
-
-    /// Desenfoque gaussiano separable en la CPU (imagen pequeña, borde repetido).
-    private static func blur(_ a: [Float], _ w: Int, _ h: Int, _ sigma: Float) -> [Float] {
-        guard sigma > 0.3 else { return a }
-        let r = max(1, Int((sigma * 3).rounded(.up)))
-        var k = [Float](repeating: 0, count: 2 * r + 1)
-        for j in -r...r { k[j + r] = exp(-Float(j * j) / (2 * sigma * sigma)) }
-        let ks = k.reduce(0, +); for j in 0..<k.count { k[j] /= ks }
-        var t = [Float](repeating: 0, count: w * h), o = [Float](repeating: 0, count: w * h)
-        for y in 0..<h {
-            for x in 0..<w {
-                var v: Float = 0
-                for j in -r...r { v += k[j + r] * a[y * w + min(w - 1, max(0, x + j))] }
-                t[y * w + x] = v
-            }
-        }
-        for y in 0..<h {
-            for x in 0..<w {
-                var v: Float = 0
-                for j in -r...r { v += k[j + r] * t[min(h - 1, max(0, y + j)) * w + x] }
-                o[y * w + x] = v
-            }
-        }
-        return o
-    }
-    private static func morph(_ a: [Float], _ w: Int, _ h: Int, _ r: Int, max useMax: Bool) -> [Float] {
-        var t = a, o = a
-        for y in 0..<h {
-            for x in 0..<w {
-                var v = a[y * w + x]
-                for j in max(0, x - r)...min(w - 1, x + r) { v = useMax ? Swift.max(v, a[y * w + j]) : Swift.min(v, a[y * w + j]) }
-                t[y * w + x] = v
-            }
-        }
-        for y in 0..<h {
-            for x in 0..<w {
-                var v = t[y * w + x]
-                for j in max(0, y - r)...min(h - 1, y + r) { v = useMax ? Swift.max(v, t[j * w + x]) : Swift.min(v, t[j * w + x]) }
-                o[y * w + x] = v
-            }
-        }
-        return o
-    }
-
-    struct Analysis {
-        var anchor: Float = 1
-        var sky: [Float]? = nil       // peso del cielo (w × h de la imagen pequeña)
-        var yh: Float = 0.5
-        var meanL: Float = 50
-    }
-
-    /// Análisis de la imagen pequeña (sRGB 0…1, RGBA): exposición anclada en las luces y, en Impreso con cielo, dónde está
-    /// el cielo (zona clara o azul, lisa, sin tonos cálidos y unida al borde de arriba) y su horizonte.
-    static func analyze(_ px: [Float], _ w: Int, _ h: Int, kind: StyleFXKind) -> Analysis {
-        var out = Analysis()
-        let n = w * h
+    /// Exposición anclada en las luces de la foto pequeña (sRGB 0…1, RGBA): el percentil `q` del brillo queda en `v`.
+    static func anchor(_ px: [Float], q: Float, v: Float) -> Float {
+        let n = px.count / 4
+        guard n > 0 else { return 1 }
         var ys = [Float](repeating: 0, count: n)
         for i in 0..<n {
             ys[i] = 0.2126 * s2l(min(1, max(0, px[i * 4]))) + 0.7152 * s2l(min(1, max(0, px[i * 4 + 1]))) + 0.0722 * s2l(min(1, max(0, px[i * 4 + 2])))
         }
-        let sorted = ys.sorted()
-        func pct(_ q: Float) -> Float { sorted[min(n - 1, max(0, Int(q * Float(n - 1))))] }
-        switch kind {
-        case .dream:
-            out.anchor = 0.62 / max(pct(0.99), 1e-3)
-            return out
-        case .impreso(let sky):
-            out.anchor = 0.92 / max(pct(0.995), 1e-3)
-            guard sky > 0 else { return out }
-            let W = Float(w)
-            var L = [Float](repeating: 0, count: n), A = [Float](repeating: 0, count: n), B = [Float](repeating: 0, count: n)
-            // la foto (suavizada) en Lab
-            var ch = [[Float]](repeating: [Float](repeating: 0, count: n), count: 3)
-            for c in 0..<3 { for i in 0..<n { ch[c][i] = px[i * 4 + c] } }
-            for c in 0..<3 { ch[c] = blur(ch[c], w, h, 0.004 * W) }
-            for i in 0..<n { let l = lab(ch[0][i], ch[1][i], ch[2][i]); L[i] = l.0; A[i] = l.1; B[i] = l.2 }
-            let big = blur(L, w, h, 0.01 * W)
-            let fine = blur(L, w, h, 0.003 * W)
-            var dif = [Float](repeating: 0, count: n)
-            for i in 0..<n { dif[i] = abs(L[i] - fine[i]) }
-            let tex = blur(dif, w, h, 0.012 * W)
-            let bB = blur(B, w, h, 0.01 * W)
-            var wa = [Float](repeating: 0, count: n)
-            for i in 0..<n { wa[i] = B[i] + 0.5 * A[i] }
-            let warm = blur(wa, w, h, 0.006 * W)
-            var m = [Float](repeating: 0, count: n)
-            for i in 0..<n {
-                let blue = sstep(-4, -14, bB[i])
-                var v = Swift.max(sstep(40, 55, big[i]), blue * sstep(25, 40, big[i])) * sstep(2.0, 0.8, tex[i])
-                v *= 1 - sstep(7, 14, warm[i])
-                m[i] = v
-            }
-            // cierre (tapa cables y ramas finas)
-            let r = Swift.max(1, Int(0.0125 * W))
-            m = morph(morph(m, w, h, r, max: true), w, h, r, max: false)
-            // solo lo unido al borde de arriba
-            var conn = [Float](repeating: 0, count: n)
-            var stack: [Int] = []
-            for x in 0..<w where m[x] > 0.5 { stack.append(x); conn[x] = 1 }
-            while let p = stack.popLast() {
-                let x = p % w, y = p / w
-                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let nx = x + dx, ny = y + dy
-                    guard nx >= 0, nx < w, ny >= 0, ny < h else { continue }
-                    let q = ny * w + nx
-                    if conn[q] == 0 && m[q] > 0.5 { conn[q] = 1; stack.append(q) }
-                }
-            }
-            conn = blur(conn, w, h, 0.008 * W)
-            for i in 0..<n { m[i] *= conn[i] }
-            var topMean: Float = 0
-            for i in 0..<(w * Swift.max(1, h / 3)) { topMean += m[i] }
-            topMean /= Float(w * Swift.max(1, h / 3))
-            guard topMean > 0.12 else { return out }
-            var f = [Float](repeating: 0, count: h)
-            for y in 0..<h { var s: Float = 0; for x in 0..<w { s += m[y * w + x] }; f[y] = s / W }
-            let top = f.prefix(Swift.max(2, h / 10)).reduce(0, +) / Float(Swift.max(2, h / 10))
-            var yh = 0
-            for y in 0..<h where f[y] > 0.5 * top { yh = y }
-            guard Float(yh) < 0.75 * Float(h) else { return out }
-            yh = Swift.max(yh, Int(0.2 * Float(h)))
-            out.yh = (Float(yh) + 0.5) / Float(h)
-            // brillo medio del cielo ya revelado (para conservar las nubes)
-            var sL: Float = 0, sm: Float = 0
-            for i in 0..<n {
-                let a = out.anchor
-                var r0 = s2l(min(1, max(0, px[i * 4]))) * a, g0 = s2l(min(1, max(0, px[i * 4 + 1]))) * a, b0 = s2l(min(1, max(0, px[i * 4 + 2]))) * a
-                let yy = Swift.max(1e-6, 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0)
-                let g = pow(yy, 1.7) / yy
-                let k: Float = 0.7
-                r0 *= g; g0 *= g; b0 *= g
-                r0 = l2s(min(1, r0 / (r0 + k) * (1 + k))); g0 = l2s(min(1, g0 / (g0 + k) * (1 + k))); b0 = l2s(min(1, b0 / (b0 + k) * (1 + k)))
-                sL += lab(r0, g0, b0).0 * m[i]; sm += m[i]
-            }
-            out.meanL = sm > 0 ? sL / sm : 50
-            let mb = blur(m, w, h, 0.006 * W)
-            var ws = [Float](repeating: 0, count: n)
-            for i in 0..<n { ws[i] = mb[i] * 0.8 * sstep(25, 55, big[i]) }
-            out.sky = ws
-            return out
-        }
+        ys.sort()
+        return v / max(ys[min(n - 1, max(0, Int(q * Float(n - 1))))], 1e-3)
     }
 
     // MARK: pasadas
@@ -421,35 +328,46 @@ final class StyleFX {
         return d
     }
 
-    private static func odd(_ x: Float) -> Int { max(1, Int(x.rounded())) | 1 }
+    /// Media de una textura (en una de 1 × 1).
+    private func mean(_ cb: MTLCommandBuffer, _ src: MTLTexture) -> MTLTexture? {
+        guard let s = tex("mean32", 32, 32), let o = tex("mean1", 1, 1) else { return nil }
+        MPSImageLanczosScale(device: device).encode(commandBuffer: cb, sourceTexture: src, destinationTexture: s)
+        kernel(cb, "fxMean", tex: [s, o], w: 1, h: 1)
+        return o
+    }
 
-    /// Aplica el look. `pre` = revelado sin el look (tamaño de salida); escribe en `dst` (y en `hdr`, lineal, si se pasa).
-    func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, hue: Float, person: MTLTexture?, place: FXPlace,
-               pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?, userGrain: FXUserGrain? = nil) throws {
-        guard ready, let nz = noise() else { throw EngineError.msg("Este iPhone no puede aplicar este look") }
-        let W = dst.width, H = dst.height
-        let k = min(1, Float(StyleFX.workLong) / Float(max(W, H)))
-        let ww = max(8, Int((Float(W) * k).rounded())), wh = max(8, Int((Float(H) * k).rounded()))
-        let ak = min(1, Float(StyleFX.anaLong) / Float(max(W, H)))
-        let aw = max(8, Int((Float(W) * ak).rounded())), ah = max(8, Int((Float(H) * ak).rounded()))
-        guard let work = tex("work", ww, wh), let ana = tex("ana", aw, ah, shared: true),
-              let cb1 = queue.makeCommandBuffer() else { throw EngineError.msg("Sin memoria para el look") }
-        let lz = MPSImageLanczosScale(device: device)
-        lz.encode(commandBuffer: cb1, sourceTexture: pre, destinationTexture: work)
-        lz.encode(commandBuffer: cb1, sourceTexture: pre, destinationTexture: ana)
-        cb1.commit()
-        cb1.waitUntilCompleted()
-        var raw = [UInt16](repeating: 0, count: aw * ah * 4)
-        raw.withUnsafeMutableBytes { ana.getBytes($0.baseAddress!, bytesPerRow: aw * 8, from: MTLRegionMake2D(0, 0, aw, ah), mipmapLevel: 0) }
-        let px = raw.map { v -> Float in
+    /// Lee en la CPU una textura pequeña compartida de coma flotante de 16 bits.
+    private func read(_ t: MTLTexture, channels c: Int) -> [Float] {
+        var raw = [UInt16](repeating: 0, count: t.width * t.height * c)
+        raw.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: t.width * 2 * c, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0) }
+        return raw.map { v -> Float in
             let f = Float(Float16(bitPattern: v))
             return f.isFinite ? f : (f == .infinity ? 1 : 0)     // píxeles rotos del revelado
         }
-        let an = StyleFX.analyze(px, aw, ah, kind: kind)
+    }
+    private func write(_ a: [Float], _ t: MTLTexture, channels c: Int) {
+        let h = a.map { Float16(max(-1000, min(1000, $0))).bitPattern }
+        h.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: t.width * 2 * c) }
+    }
+
+    private static func odd(_ x: Float) -> Int { max(1, Int(x.rounded())) | 1 }
+
+    /// Aplica el look. `pre` = revelado sin el look (tamaño de salida); escribe en `dst` (y en `hdr`, lineal, si se pasa).
+    func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, pal: Int, person: MTLTexture?, place: FXPlace,
+               pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?, userGrain: FXUserGrain? = nil) throws {
+        let noMem = EngineError.msg("Sin memoria para el look")
+        var isPrint = false
+        if case .impreso = kind { isPrint = true }
+        guard ready, let nz = noise(print: isPrint) else { throw EngineError.msg("Este iPhone no puede aplicar este look") }
+        let W = dst.width, H = dst.height
+        let k = min(1, Float(StyleFX.workLong) / Float(max(W, H)))
+        let ww = max(8, Int((Float(W) * k).rounded())), wh = max(8, Int((Float(H) * k).rounded()))
+        let ak = min(1, Float(StyleFX.anaLong) / Float(isPrint ? W : max(W, H)))        // el cielo se busca con 256 px de ancho
+        let aw = max(8, Int((Float(W) * ak).rounded())), ah = max(8, Int((Float(H) * ak).rounded()))
+        freshen(ww, wh, "\(kind)|\(sil > 0)")
 
         var u = FXUniforms()
         u.workW = Float(ww); u.workH = Float(wh)
-        u.anchor = an.anchor
         u.strength = strength
         u.m0 = place.m.0; u.m1 = place.m.1; u.m2 = place.m.2; u.m3 = place.m.3
         u.offX = place.offX; u.offY = place.offY; u.outW = place.outW; u.outH = place.outH; u.srcW = place.srcW; u.srcH = place.srcH
@@ -457,23 +375,62 @@ final class StyleFX {
         let mask: MTLTexture? = place.frame ? nil : person
         u.hasMask = mask != nil ? 1 : 0
         u.blurAmt = min(1, max(0, blurAmt))
-        u.hueShift = hue
         u.sharp = mask != nil ? min(1, max(0, sharp)) : 0
+        u.pal = Float(pal)
         if let g = userGrain {
             u.ugAmt = g.amt; u.ugColor = g.color; u.ugSh = g.sh; u.ugMid = g.mid; u.ugHi = g.hi
             u.ugLod = g.lod; u.ugGain = g.gain; u.ugScale = g.scale; u.ugAmpL = g.ampL
         }
+
+        guard let work = tex("work", ww, wh), let ana = tex("ana", aw, ah, shared: true), let anaM = tex("anaM", aw, ah, .r16Float, shared: true),
+              let cb1 = queue.makeCommandBuffer() else { throw noMem }
+        let lz = MPSImageLanczosScale(device: device)
+        lz.encode(commandBuffer: cb1, sourceTexture: pre, destinationTexture: work)
+        lz.encode(commandBuffer: cb1, sourceTexture: pre, destinationTexture: ana)
+        if mask != nil { kernel(cb1, "fxMask", tex: [mask, anaM], u: u, w: aw, h: ah) }
+        cb1.commit()
+        cb1.waitUntilCompleted()
+        let px = read(ana, channels: 4)
+        let sub = mask != nil ? read(anaM, channels: 1) : []
+
         let bk = u.blurAmt                 // los desenfoques de la imagen se escalan con «Desenfoque»
         let fw = Float(ww)
-        guard let cb = queue.makeCommandBuffer(), let lin = tex("lin", ww, wh), let T = tex("T", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
+        guard let cb = queue.makeCommandBuffer(), let lin0 = tex("lin", ww, wh), let T = tex("T", ww, wh) else { throw noMem }
+        var result = T
 
         switch kind {
         case .dream:
+            u.anchor = StyleFX.anchor(px, q: 0.99, v: 0.62)
             u.lowKey = 1.75
-            u.sil = mask != nil ? sil : 0
+            u.sil = mask != nil ? min(1, max(0, sil)) : 0
             u.kind = 0; u.grainRef = 1100; u.grainAmt = 1; u.vig = 0.5; u.ca = 0.003
-            kernel(cb, "fxPrep", tex: [work, mask, lin], u: u, w: ww, h: wh)
-            guard let light = tex("light", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
+            u.hdrGain = place.frame ? 0 : 1.1
+            kernel(cb, "fxPrep", tex: [work, lin0], u: u, w: ww, h: wh)
+            var lin = lin0
+            var gh1: MTLTexture?, gh2: MTLTexture?
+            if u.sil > 0 {
+                // de la cabeza a los pies
+                var y0 = 0, y1 = ah - 1
+                let on = (0..<ah).filter { y in sub[(y * aw)..<((y + 1) * aw)].contains { $0 > 0.5 } }
+                if let a = on.first, let b = on.last { y0 = a; y1 = b }
+                u.ghostY0 = Float(y0) / Float(ah); u.ghostY1 = Float(y1 + 1) / Float(ah)
+                guard let a = tex("ghA", ww, wh, .r16Float), let b = tex("ghB", ww, wh, .r16Float), let m = tex("ghM", ww, wh, .r16Float),
+                      let cut = tex("ghCut", ww, wh), let filled = tex("lin2", ww, wh) else { throw noMem }
+                let r = StyleFX.odd(0.012 * fw)
+                let grow = MPSImageAreaMax(device: device, kernelWidth: r, kernelHeight: r)
+                kernel(cb, "fxMask", tex: [mask, a], u: u, w: ww, h: wh)
+                grow.encode(commandBuffer: cb, sourceTexture: a, destinationTexture: b)
+                MPSImageAreaMin(device: device, kernelWidth: r, kernelHeight: r).encode(commandBuffer: cb, sourceTexture: b, destinationTexture: a)
+                kernel(cb, "ghostMask", tex: [a, m], w: ww, h: wh)
+                grow.encode(commandBuffer: cb, sourceTexture: m, destinationTexture: b)       // b = el sujeto con margen
+                kernel(cb, "ghostCut", tex: [lin0, b, cut], w: ww, h: wh)
+                let f1 = blur(cb, cut, sigma: 0.03 * fw, tag: "ghF1"), f2 = blur(cb, cut, sigma: 0.08 * fw, tag: "ghF2"), f3 = blur(cb, cut, sigma: 0.2 * fw, tag: "ghF3")
+                kernel(cb, "ghostFill", tex: [lin0, b, f1, f2, f3, filled], u: u, w: ww, h: wh)
+                lin = filled
+                gh1 = blur(cb, m, sigma: 0.007 * fw, tag: "ghD1", same: true)
+                gh2 = blur(cb, m, sigma: 0.018 * fw, tag: "ghA", same: true).flatMap { box(cb, $0, kw: StyleFX.odd(0.03 * fw), kh: 1, tag: "ghD2") }
+            }
+            guard let light = tex("light", ww, wh) else { throw noMem }
             kernel(cb, "dreamLight", tex: [lin, light], w: ww, h: wh)
             let sb = box(cb, light, kw: StyleFX.odd(0.14 * fw), kh: 1, tag: "sbox")
             let streak = sb.flatMap { blur(cb, $0, sigma: 0.010 * fw, tag: "streak") }
@@ -487,49 +444,68 @@ final class StyleFX {
             let lv3a = blur(cb, lin, sigma: 0.015 * fw * bk, tag: "lv3a")
             let lv3b = blur(cb, lin, sigma: 0.03 * fw * bk, tag: "lv3b")
             let l01 = blur(cb, lin, sigma: 0.01 * fw, tag: "l01")
-            guard let S = tex("S", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
+            guard let S = tex("S", ww, wh) else { throw noMem }
             kernel(cb, "dreamTone", tex: [base, lv2, lv3a, lv3b, l01, streak, g10, g045, g028, g016, g008, S, lin, mask], u: u, w: ww, h: wh)
             let Sb = blur(cb, S, sigma: 0.008 * fw, tag: "Sb")
-            kernel(cb, "dreamColor", tex: [S, Sb, T, mask], u: u, w: ww, h: wh)
+            kernel(cb, "dreamColor", tex: [S, Sb, T], u: u, w: ww, h: wh)
+            if u.sil > 0, let d1 = gh1, let d2 = gh2 {
+                let wrap = blur(cb, T, sigma: 0.05 * fw, tag: "wrap")
+                kernel(cb, "ghostPut", tex: [T, wrap, d1, d2, S], u: u, w: ww, h: wh)
+                result = S
+            }
         case .impreso(let sky):
-            u.lowKey = 1.7
+            u.anchor = StyleFX.anchor(px, q: 0.99, v: 0.80)
+            u.lowKey = 1.65
             u.kind = 1; u.grainRef = 1543; u.grainAmt = 1
-            u.misreg = 0.004
-            kernel(cb, "fxPrep", tex: [work, mask, lin], u: u, w: ww, h: wh)
-            guard let pk = blur(cb, lin, sigma: 0.0012 * fw, tag: "pk", same: true) else { throw EngineError.msg("Sin memoria para el look") }
-            guard let yp = tex("yp", ww, wh, .r16Float), let er = tex("er", ww, wh, .r16Float), let op = tex("open", ww, wh, .r16Float),
-                  let small = tex("small", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
+            u.hdrGain = place.frame ? 0 : 0.8
+            u.pal = sky == 2 ? Float(pal + 1) : 0
+            // cielo (se guarda: al mover un deslizador del look la foto de debajo es la misma)
+            var skyLoc: MTLTexture?, skyReach: MTLTexture?
+            if sky > 0 {
+                let found: SkyFinder.Sky?
+                if let c = skyCache, c.px == px, c.sub == sub { found = c.sky } else {
+                    found = SkyFinder.find(px, aw, ah, subject: sub)
+                    skyCache = (px, sub, found)
+                }
+                if let f = found, let a = tex("skyLoc", aw, ah, shared: true), let b = tex("skyReach", aw, ah, .r16Float, shared: true) {
+                    write(f.loc, a, channels: 4); write(f.reach, b, channels: 1)
+                    skyLoc = a; skyReach = b
+                    u.skyOn = 1; u.yh = f.horizon
+                }
+            }
+            kernel(cb, "fxPrep", tex: [work, lin0], u: u, w: ww, h: wh)
+            guard let sky0 = tex("sky0", ww, wh), let G = tex("G", ww, wh), let S = tex("S", ww, wh), let E = tex("E", ww, wh), let cut = tex("cut", ww, wh),
+                  let yp = tex("yp", ww, wh, .r16Float), let er = tex("er", ww, wh, .r16Float), let op = tex("open", ww, wh, .r16Float),
+                  let M = tex("M", ww, wh) else { throw noMem }
+            kernel(cb, "impSky", tex: [work, skyLoc, skyReach, sky0], u: u, w: ww, h: wh)
+            guard let skyS = blur(cb, sky0, sigma: 0.0009 * fw, tag: "sky", same: true) else { throw noMem }
+            let s004 = blur(cb, sky0, sigma: 0.004 * fw, tag: "s004"), s012 = blur(cb, sky0, sigma: 0.012 * fw, tag: "s012")
+            let s09 = blur(cb, sky0, sigma: 0.09 * fw, tag: "s09"), s12 = blur(cb, sky0, sigma: 0.12 * fw, tag: "s12")
+            kernel(cb, "impInk", tex: [lin0, skyS, s004, s09, s12, S, G], u: u, w: ww, h: wh)
+            // luces pequeñas
+            guard let pk = blur(cb, lin0, sigma: 0.0012 * fw, tag: "pk", same: true) else { throw noMem }
             kernel(cb, "impPeakY", tex: [pk, yp], w: ww, h: wh)
-            let r = StyleFX.odd(0.02 * fw)
+            let r = StyleFX.odd(0.03 * fw)
             MPSImageAreaMin(device: device, kernelWidth: r, kernelHeight: r).encode(commandBuffer: cb, sourceTexture: yp, destinationTexture: er)
             MPSImageAreaMax(device: device, kernelWidth: r, kernelHeight: r).encode(commandBuffer: cb, sourceTexture: er, destinationTexture: op)
-            kernel(cb, "impSmall", tex: [pk, yp, op, small], w: ww, h: wh)
-            // las texturas se reutilizan en cuanto dejan de hacer falta (la GPU hace las pasadas en orden)
-            let kx = StyleFX.odd(0.11 * fw)
-            let a1 = box(cb, small, kw: kx, kh: 1, tag: "tmpA")
-            let a2 = a1.flatMap { box(cb, $0, kw: (kx / 2) | 1, kh: 1, tag: "tmpB") }
-            let b1 = box(cb, small, kw: (2 * kx) | 1, kh: 1, tag: "tmpA")
-            let b2 = b1.flatMap { box(cb, $0, kw: kx, kh: 1, tag: "tmpC") }
-            guard let lt = tex("tmpA", ww, wh) else { throw EngineError.msg("Sin memoria para el look") }
-            kernel(cb, "impLights", tex: [a2, b2, small, lt], w: ww, h: wh)
-            let lt2 = blur(cb, lt, sigma: 0.002 * fw + 0.5, tag: "pk", same: true)
-            let sv = u.misreg * Float(wh) * 1.4
-            let nv = StyleFX.odd((6 * sv * sv + 1).squareRoot())
-            let lt3 = lt2.flatMap { box(cb, $0, kw: 1, kh: nv, tag: "tmpB") }
-            let lights = lt3.flatMap { box(cb, $0, kw: 1, kh: nv, tag: "tmpC") }
-            let sbT = blur(cb, lin, sigma: 0.0028 * fw * bk, tag: "small", same: true)
-            let mbT = sbT.flatMap { box(cb, $0, kw: StyleFX.odd(0.012 * fw * bk), kh: 1, tag: "tmpA") }
-            var skyT: MTLTexture? = nil
-            if sky > 0, let ws = an.sky, let st = tex("sky", aw, ah, .r16Float, shared: true) {
-                let hb = ws.map { Float16(min(1, max(0, $0))).bitPattern }
-                hb.withUnsafeBytes { st.replace(region: MTLRegionMake2D(0, 0, aw, ah), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: aw * 2) }
-                skyT = st
-                u.skyOn = 1; u.yh = an.yh; u.meanL = an.meanL; u.skyL = 0.35
-            }
-            kernel(cb, "impCombine", tex: [sbT, mbT, lights, skyT, gradient(max(sky, 1)), T, lin, mask], u: u, w: ww, h: wh)
+            let workB = blur(cb, work, sigma: 0.004 * fw, tag: "workB")
+            kernel(cb, "impLights", tex: [pk, yp, op, workB, skyS, s012, E], w: ww, h: wh)
+            let avg = mean(cb, E)
+            // movimiento de cámara
+            let motion: Float = sky == 1 ? 0.02 : (sky == 2 ? 0.065 : 0.04)
+            let mv = StyleFX.odd(motion * fw * bk)
+            guard let Gs = blur(cb, G, sigma: 0.0016 * fw, tag: "Gs", same: true) else { throw noMem }
+            kernel(cb, "impCut", tex: [Gs, mask, cut], u: u, w: ww, h: wh)
+            let moved = box(cb, cut, kw: max(3, mv), kh: 1, tag: "moved")
+            let wide = blur(cb, cut, sigma: 0.05 * fw, tag: "wide")
+            let litM = box(cb, E, kw: max(3, mv), kh: 1, tag: "litM")
+            kernel(cb, "impMove", tex: [Gs, moved, wide, E, litM, avg, skyS, mask, M], u: u, w: ww, h: wh)
+            let h1 = blur(cb, M, sigma: 0.006 * fw, tag: "h1"), h2 = blur(cb, M, sigma: 0.022 * fw, tag: "h2")
+            kernel(cb, "impJoin", tex: [M, S, h1, h2, mask, G], u: u, w: ww, h: wh)
+            kernel(cb, "impPaper", tex: [G, T], w: ww, h: wh)
         }
         var isH: Float = hdr != nil ? 1 : 0
-        kernel(cb, "fxFinal", tex: [T, pre, nz, dst, hdr, work, mask, userGrain?.texture], u: u, w: W, h: H) { enc in
+        kernel(cb, "fxFinal", tex: [result, pre, nz, dst, hdr, work, mask, userGrain?.texture], u: u, w: W, h: H) { enc in
             enc.setBytes(&isH, length: MemoryLayout<Float>.stride, index: 1)
         }
         cb.commit()

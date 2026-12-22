@@ -561,9 +561,8 @@ struct FocusPanel: View {
                           label: "Desenfoque", valueText: "\(Int((model.edit.fxBlur * 100).rounded()))", onEnd: { model.commit() })
             }
             if let fk = StyleFXKind.from(model.edit.filterId) {
-                // giro de las tintas (rosa, amarillo, verde… pasan a otros colores)
-                WebSlider(value: Binding(get: { model.edit.fxHue }, set: { model.edit.fxHue = $0.rounded() }), range: -180...180, origin: 0,
-                          label: "Tono", valueText: "\(Int(model.edit.fxHue))°", onEnd: { model.commit() })
+                let pals = StyleFXKind.palettes(model.edit.filterId)
+                if !pals.isEmpty { palettesRow(pals) }
                 // el sujeto nítido (máscara del sujeto del iPhone)
                 WebSlider(value: Binding(get: { model.edit.fxSharp * 100 }, set: { model.edit.fxSharp = $0.rounded() / 100 }), range: 0...100, origin: 0,
                           label: "Sujeto nítido", valueText: "\(Int((model.edit.fxSharp * 100).rounded()))", onEnd: { model.commit() })
@@ -599,6 +598,30 @@ struct FocusPanel: View {
             HistoryPanel(model: model).frame(height: 250).padding(.horizontal, -26)
         case .none:
             plainContent
+        }
+    }
+
+    /// Paletas del look (Dream y el arcoíris de Impreso 70): fichas de color con su nombre.
+    private func palettesRow(_ pals: [(String, [String])]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(pals.indices, id: \.self) { k in
+                    let on = min(max(model.edit.fxPal, 0), pals.count - 1) == k
+                    Button { model.edit.fxPal = k; model.commit() } label: {
+                        VStack(spacing: 7) {
+                            Circle().fill(LinearGradient(colors: pals[k].1.map { Color(hex: $0) }, startPoint: .top, endPoint: .bottom))
+                                .frame(width: 30, height: 30)
+                                .overlay(Circle().stroke(Color.white, lineWidth: on ? 2 : 0).padding(-4))
+                            Text(pals[k].0).font(.system(size: 11, weight: on ? .semibold : .regular)).foregroundStyle(on ? Color.white : Color.mut)
+                                .lineLimit(1).fixedSize()
+                        }
+                        .frame(minWidth: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 6).padding(.horizontal, 4)
         }
     }
 
@@ -967,7 +990,7 @@ struct FocusPanel: View {
     /// ¿Está tocado lo que enseña el foco? (el punto del nombre)
     private var modified: Bool {
         switch focus.special {
-        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0 || model.edit.fxSil != 0 || model.edit.fxBlur != 1 || model.edit.fxSharp != (model.edit.filterId == "fx:dream-sujeto" ? 1 : 0) || model.edit.fxHue != 0
+        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0 || model.edit.fxSil != 0 || model.edit.fxBlur != 1 || model.edit.fxSharp != StyleFXKind.startSharp(model.edit.filterId) || model.edit.fxPal != 0
         case .curves: return !model.edit.curves.isIdentity
         case .crop: return !model.edit.geo.isIdentity
         case .hsl: return ids(EdTools.hslIds)
@@ -993,8 +1016,8 @@ struct FocusPanel: View {
             model.edit.fWarm = 0
             model.edit.fxSil = 0
             model.edit.fxBlur = 1
-            model.edit.fxSharp = model.edit.filterId == "fx:dream-sujeto" ? 1 : 0
-            model.edit.fxHue = 0
+            model.edit.fxSharp = StyleFXKind.startSharp(model.edit.filterId)
+            model.edit.fxPal = 0
         case .hsl:
             for c in ["H", "S", "L"] { if let i = ParamTable.index["hsl\(c)\(idx)"] { model.edit[i] = 0 } }
         case .curves:
@@ -1296,7 +1319,7 @@ struct HistoryPanel: View {
         let e = model.edit
         if let f = e.filterId {
             out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.1f", e.strength * 12)) {
-                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.edit.fxSil = 0; model.edit.fxBlur = 1; model.edit.fxSharp = 0; model.edit.fxHue = 0; model.commit()
+                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.edit.fxSil = 0; model.edit.fxBlur = 1; model.edit.fxSharp = 0; model.edit.fxPal = 0; model.commit()
             })
         }
         for (i, d) in ParamTable.defs.enumerated() where abs(e.v[i] - d.def) > 1e-4 {

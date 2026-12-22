@@ -366,8 +366,8 @@ final class EditorModel: ObservableObject {
         e.filterId = fid
         e.strength = 1                    // un filtro nuevo empieza al 100 %
         e.fChar = 0; e.fWarm = 0          // y sin Carácter ni Calidez
-        e.fxSil = 0; e.fxBlur = 1; e.fxHue = 0
-        e.fxSharp = fid == "fx:dream-sujeto" ? 1 : 0      // «Dream · sujeto nítido» empieza con el sujeto enfocado
+        e.fxSil = 0; e.fxBlur = 1; e.fxPal = 0
+        e.fxSharp = StyleFXKind.startSharp(fid)           // «Dream · sujeto nítido» e Impreso 70 empiezan con el sujeto enfocado
         // tus ajustes no cambian al elegir filtro: si ya has puesto grano, se queda el tuyo y el del look no se suma
         // (se puede subir luego en el panel del look); si no has puesto grano, entra el del look
         if LookLibrary.lookHasGrain(e) { e.fGrain = e[P.grain] > 0 ? 0 : 1 }
@@ -664,7 +664,7 @@ final class EditorModel: ObservableObject {
             e.strength = l.edit.strength
             e.fChar = l.edit.fChar
             e.fWarm = l.edit.fWarm
-            e.fxSil = l.edit.fxSil; e.fxBlur = l.edit.fxBlur; e.fxSharp = l.edit.fxSharp; e.fxHue = l.edit.fxHue
+            e.fxSil = l.edit.fxSil; e.fxBlur = l.edit.fxBlur; e.fxSharp = l.edit.fxSharp; e.fxPal = l.edit.fxPal
             e.fGrain = l.edit.fGrain
             if !l.edit.curves.isIdentity { e.curves = l.edit.curves }
             e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
