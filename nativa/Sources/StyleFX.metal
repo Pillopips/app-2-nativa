@@ -114,7 +114,8 @@ inline float fxPerson(texture2d<float, access::sample> maskT, float2 uv, constan
     return clamp(maskT.sample(fxLin, pu).r, 0.0f, 1.0f);
 }
 
-// la misma máscara con el borde suavizado (radio r en fracción del ancho de trabajo): transición gradual sujeto/fondo
+// El sujeto con el borde suavizado (radio r en fracción del ancho de trabajo). `maskT` ya está colocada en el encuadre y con el
+// borde afinado sobre la foto (maskFit… maskFine).
 inline float fxPersonSoft(texture2d<float, access::sample> maskT, float2 uv, constant FXU &U, float r) {
     if (U.hasMask < 0.5f) return 0.0f;
     float2 d = float2(r, r * U.workW / U.workH);
@@ -122,9 +123,53 @@ inline float fxPersonSoft(texture2d<float, access::sample> maskT, float2 uv, con
     for (int j = -1; j <= 1; j++)
         for (int i = -1; i <= 1; i++) {
             float w = (i == 0 && j == 0) ? 0.2f : ((i == 0 || j == 0) ? 0.125f : 0.075f);
-            s += w * fxPerson(maskT, uv + float2(i, j) * d, U);
+            s += w * maskT.sample(fxLin, uv + float2(i, j) * d).r;
         }
     return clamp(s, 0.0f, 1.0f);
+}
+
+// La foto original (sin ajustes ni desenfoques) colocada en el encuadre: con ella se busca el cielo y se afina el sujeto.
+kernel void fxPhoto(texture2d<float, access::sample> photoT [[texture(0)]],
+                    texture2d<float, access::write> outT [[texture(1)]],
+                    constant FXU &U [[buffer(0)]],
+                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float3 c = clamp(fxClean(photoT.sample(fxLin, clamp(fxPhotoUV(uv, U), 0.0f, 1.0f)).rgb), float3(0.0f), float3(1.0f));
+    outT.write(float4(c, 1.0f), gid);
+}
+
+// Borde del sujeto según la foto (filtro guiado): la máscara del iPhone llega a baldosas de pocos píxeles; con esto sigue los
+// mechones y el contorno de verdad.
+kernel void maskFit(texture2d<float, access::read> maskT [[texture(0)]],
+                    texture2d<float, access::read> photoT [[texture(1)]],
+                    texture2d<float, access::write> outT [[texture(2)]],
+                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float I = dot(photoT.read(gid).rgb, float3(0.30f, 0.50f, 0.20f)), p = maskT.read(gid).r;
+    outT.write(float4(I, p, I * p, I * I), gid);
+}
+kernel void maskCoef(texture2d<float, access::read> mT [[texture(0)]],
+                     texture2d<float, access::write> outT [[texture(1)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float4 m = mT.read(gid);
+    float a = clamp((m.z - m.x * m.y) / (max(m.w - m.x * m.x, 0.0f) + 0.0012f), -6.0f, 6.0f);
+    outT.write(float4(a, m.y - a * m.x, 0.0f, 1.0f), gid);
+}
+kernel void maskFine(texture2d<float, access::read> cT [[texture(0)]],
+                     texture2d<float, access::read> photoT [[texture(1)]],
+                     texture2d<float, access::read> maskT [[texture(2)]],
+                     texture2d<float, access::sample> nearT [[texture(3)]],     // la máscara muy suavizada
+                     texture2d<float, access::write> outT [[texture(4)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float4 c = cT.read(gid);
+    float q = clamp(c.x * dot(photoT.read(gid).rgb, float3(0.30f, 0.50f, 0.20f)) + c.y, 0.0f, 1.0f);
+    q = fxSstep(0.06f, 0.94f, q);
+    float n = nearT.sample(fxLin, uv).r, band = fxSstep(0.02f, 0.2f, n) * (1.0f - fxSstep(0.8f, 0.98f, n));   // solo cerca del borde
+    outT.write(float4(mix(maskT.read(gid).r, q, band)), gid);
 }
 
 // 1) Entrada a luz lineal: exposición anclada en las luces + clave baja.
@@ -158,7 +203,7 @@ kernel void ghostMask(texture2d<float, access::read> inT [[texture(0)]],
                       texture2d<float, access::write> outT [[texture(1)]],
                       uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
-    outT.write(float4(fxSstep(0.2f, 0.6f, inT.read(gid).r)), gid);
+    outT.write(float4(fxSstep(0.12f, 0.88f, inT.read(gid).r)), gid);
 }
 kernel void ghostCut(texture2d<float, access::read> linT [[texture(0)]],
                      texture2d<float, access::read> bigT [[texture(1)]],
@@ -333,7 +378,7 @@ kernel void ghostPut(texture2d<float, access::read> colT [[texture(0)]],
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
     float3 r = clamp(colT.read(gid).rgb, float3(0.0f), float3(1.0f));
     float v = clamp((uv.y - U.ghostY0) / max(U.ghostY1 - U.ghostY0, 1e-3f), 0.0f, 1.0f);
-    float k = 0.35f + 0.45f * v * v;
+    float k = 0.45f + 0.45f * v * v;
     float D = clamp(1.08f * mix(d1T.sample(fxLin, uv).r, d2T.sample(fxLin, uv).r, k), 0.0f, 1.0f);
     float3 sh = min(PAL_FL[fxPal(U)] * 1.25f + 0.012f + 0.06f * wrapT.sample(fxLin, uv).rgb, r);
     float o = D * pow(clamp(U.sil, 0.0f, 1.0f), 0.65f) * 0.97f;
@@ -492,6 +537,17 @@ kernel void impCut(texture2d<float, access::read> gT [[texture(0)]],
     outT.write(float4(gT.read(gid).rgb * k, k), gid);
 }
 
+// El color del sujeto, solo de lo que es suyo seguro (para que en los bordes y el pelo no asome el fondo de la foto).
+kernel void impOwn(texture2d<float, access::read> subT [[texture(0)]],
+                   texture2d<float, access::sample> maskT [[texture(1)]],
+                   texture2d<float, access::write> outT [[texture(2)]],
+                   uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float k = fxSstep(0.85f, 1.0f, maskT.sample(fxLin, uv).r);
+    outT.write(float4(subT.read(gid).rgb * k, k), gid);
+}
+
 // 7) Escena barrida + luces barridas; alfa = lo que da halación.
 kernel void impMove(texture2d<float, access::read> gT [[texture(0)]],
                     texture2d<float, access::sample> moveT [[texture(1)]],
@@ -527,12 +583,16 @@ kernel void impJoin(texture2d<float, access::read> moveT [[texture(0)]],
                     texture2d<float, access::sample> h2T [[texture(3)]],
                     texture2d<float, access::sample> maskT [[texture(4)]],
                     texture2d<float, access::write> outT [[texture(5)]],
+                    texture2d<float, access::sample> ownT [[texture(6)]],
                     constant FXU &U [[buffer(0)]],
                     uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
-    float sp = fxPersonSoft(maskT, uv, U, 0.0012f) * U.sharp;
-    float3 o = mix(moveT.read(gid).rgb, subT.read(gid).rgb, sp);
+    float m0 = fxPersonSoft(maskT, uv, U, 0.0012f), sp = m0 * U.sharp;
+    float4 ow = ownT.sample(fxLin, uv);
+    float3 sub = subT.read(gid).rgb;
+    sub = mix(sub, ow.rgb / max(ow.a, 1e-3f), (1.0f - fxSstep(0.6f, 0.98f, m0)) * fxSstep(0.01f, 0.08f, ow.a));
+    float3 o = mix(moveT.read(gid).rgb, sub, sp);
     o += (h1T.sample(fxLin, uv).a * float3(0.55f, 0.13f, 0.02f) + h2T.sample(fxLin, uv).a * float3(0.22f, 0.05f, 0.012f)) * (1.0f - 0.7f * sp);
     o = max(fxClean(o), float3(0.0f));
     float m = max(o.x, max(o.y, o.z)), kn = 0.72f;

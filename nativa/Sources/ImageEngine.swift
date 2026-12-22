@@ -292,15 +292,23 @@ final class DevelopSession {
     private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace,
                          scale: Double) throws {
         let sil: Float = kind == .dream ? edit.fxSil : 0
-        let person: MTLTexture? = (sil > 0 || edit.fxSharp > 0) ? personMask() : nil
+        let person: MTLTexture? = (kind != .dream || sil > 0 || edit.fxSharp > 0) ? personMask() : nil       // Impreso lo usa para no pintar cielo encima de nadie
         var ug: FXUserGrain?
         if let g = grain(for: edit, scale: scale) {
             ug = FXUserGrain(texture: g.texture, amt: edit[P.grain], color: edit[P.grainColor], sh: edit[P.grainShadow], mid: edit[P.grainMid],
                              hi: edit[P.grainHigh], lod: g.lod, gain: g.gain, scale: Float(1 / max(scale, 1e-6)),
                              ampL: min(2.5, max(0.5, pow(cropLong(edit) / 4032, -0.33))))
         }
-        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, person: person,
+        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, person: person, photo: proxyIn.texture, softened: softened(edit),
                           place: place, pre: pre.texture, dst: dst, hdr: hdr, userGrain: ug)
+    }
+
+    /// Cuánto desenfoca ya el «Desenfoque» de Dream antes del look (σ en fracción del ancho): el cielo y el borde del sujeto se
+    /// desenfocan lo mismo, para que nada quede recortado.
+    private func softened(_ e: Edit) -> Float {
+        guard e[P.dzBlur] > 0 else { return 0 }
+        let r = e.geo.resolved(Float(width), Float(height), showAll: false)
+        return min(0.08, 0.045 * e[P.dzBlur] * fullLong / max(1, r.w))
     }
 
     /// Con los looks nuevos el grano del usuario no entra en el revelado previo: se pone después, encima del look.
@@ -459,7 +467,7 @@ final class DevelopSession {
     /// Vista previa rápida (sobre la copia reducida). `showAll` = encuadre completo (Recortar); `hdr` = imagen HDR (lineal extendida).
     func preview(_ edit0: Edit, showAll: Bool = false, hdr: Bool = false, props: [String: Any] = [:], hdrBase: Bool = false) throws -> CIImage {
         lock.lock(); defer { lock.unlock() }
-        let ef = LookLibrary.effective(edit0)
+        let ef = LookLibrary.render(edit0)
         let edit = ef.edit
         let sc = Float(proxyIn.width) / Float(width)
         let pl = placement(edit, scale: sc, showAll: showAll, noFrame: previewNoFrame)
@@ -505,7 +513,8 @@ final class DevelopSession {
         guard let tin = thumbIn, let out = engine.makeImage(tin.width, tin.height) else { return nil }
         var e0 = Edit()
         e0.filterId = filterId
-        let ef = LookLibrary.effective(e0)
+        e0.fxSharp = StyleFXKind.startSharp(filterId)
+        let ef = LookLibrary.render(e0)
         var edit = ef.edit
         edit[P.grain] = 0; edit[P.dzGrain] = 0; edit[P.frStyle] = 0     // a 66 px el grano no se ve y el marco sobra
         let pl = Placement(w: tin.width, h: tin.height, cw: tin.width, ch: tin.height, m: (1, 0, 0, 1), ox: 0, oy: 0)
@@ -541,7 +550,7 @@ final class DevelopSession {
     /// Exportación SDR a resolución completa (JPEG Display P3).
     func exportSDR(_ edit0: Edit, props: [String: Any] = [:], png: Bool = false, quality: Double = 0.95) throws -> Data {
         lock.lock(); defer { lock.unlock() }
-        let ef = LookLibrary.effective(edit0)
+        let ef = LookLibrary.render(edit0)
         let edit = ef.edit
         let pl = placement(edit, scale: 1, showAll: false)
         guard let out = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
@@ -584,7 +593,7 @@ final class DevelopSession {
     /// Exportación HDR: base SDR con la curva de VSCO + versión HDR; Core Image deriva el mapa de ganancia (HEIC Display P3).
     func exportHDR(_ edit0: Edit, props: [String: Any] = [:], quality: Double = 0.95) throws -> Data {
         lock.lock(); defer { lock.unlock() }
-        let ef = LookLibrary.effective(edit0)
+        let ef = LookLibrary.render(edit0)
         let edit = ef.edit
         guard #available(iOS 18.0, *) else { throw EngineError.msg("El HDR en HEIC necesita iOS 18 o superior") }
         let pl = placement(edit, scale: 1, showAll: false)

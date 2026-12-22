@@ -124,21 +124,36 @@ enum SkyFinder {
 
         let top = max(2, Int(0.05 * Float(h)))
         let topS = L[0..<(top * w)].sorted(), allS = L.sorted()
-        let Lt = topS[Int(0.75 * Float(topS.count - 1))], med = allS[n / 2]
+        var Lt = topS[Int(0.75 * Float(topS.count - 1))]
+        let med = allS[n / 2]
+        var seeds = (0..<(top * w)).filter { tex[$0] < 2.2 && L[$0] > 0.62 * Lt && pm[$0] < 0.5 }
+        // ramas, un tejado o una farola tapando el borde de arriba: se empieza por la zona lisa y clara más grande de la mitad de arriba
+        var below = false
+        if Lt < 0.35 * med || Float(seeds.count) < 0.35 * Float(top * w) {
+            let hi = 45 * h / 100, up = L[0..<(hi * w)].sorted(), p80 = up[Int(0.8 * Float(up.count - 1))]
+            let on = (0..<n).map { $0 < hi * w && tex[$0] < 3 && E[$0] < 5 && pm[$0] < 0.5 && L[$0] > max(0.72 * p80, 1.05 * med, 18) }
+            if let c = components(on, w, h).max(by: { $0.count < $1.count }), Float(c.count) > 0.03 * Float(n), c.count > seeds.count {
+                below = true
+                seeds = c
+                Lt = c.map { L[$0] }.reduce(0, +) / Float(c.count)
+            }
+        }
         guard Lt >= 0.35 * med else { return nil }
         let floorL = 0.5 * Lt
+        // en lo oscuro los bordes también son más débiles: de noche hace falta menos para cortar (la pared negra y la mesa negra)
+        let eT = min(6, max(1.3, 0.16 * Lt)), tT = min(3.2, max(0.8, 0.09 * Lt))
 
         // 1. desde el borde de arriba, por lo liso y sin caer a zonas mucho más oscuras
         var m = [Float](repeating: 0, count: n), ref = m
         var q: [Int] = []
-        for i in 0..<(top * w) where tex[i] < 2.2 && L[i] > 0.62 * Lt && pm[i] < 0.5 { m[i] = 1; ref[i] = L[i]; q.append(i) }
-        guard Float(q.count) >= 0.12 * Float(top * w) else { return nil }
+        for i in seeds { m[i] = 1; ref[i] = L[i]; q.append(i) }
+        guard below || Float(q.count) >= 0.12 * Float(top * w) else { return nil }
         var k = 0
         while k < q.count {
             let p = q[k]; k += 1
             let x = p % w, y = p / w, r = ref[p]
             func go(_ j: Int) {
-                guard m[j] == 0, E[j] < 6, tex[j] < 3.2, L[j] > max(floorL, 0.72 * r), pm[j] < 0.5 else { return }
+                guard m[j] == 0, E[j] < eT, tex[j] < tT, L[j] > max(floorL, 0.72 * r), pm[j] < 0.5 else { return }
                 m[j] = 1
                 ref[j] = max(0.985 * r, min(L[j], 1.03 * r + 0.4))
                 q.append(j)
@@ -152,13 +167,15 @@ enum SkyFinder {
         var cum = [Float](repeating: 0, count: n)
         for x in 0..<w {
             var s: Float = 0
-            for y in 0..<h { let i = y * w + x; s += max(m[i], pm[i] > 0.5 ? 1 : 0); cum[i] = s / Float(y + 1) }
+            var y0 = 0                                    // si se empezó por debajo de las ramas, se cuenta desde el primer cielo de la columna
+            if below { while y0 < h - 1 && m[y0 * w + x] == 0 { y0 += 1 } }
+            for y in y0..<h { let i = y * w + x; s += max(m[i], pm[i] > 0.5 ? 1 : 0); cum[i] = s / Float(y - y0 + 1) }
         }
         cum = blur(cum, w, h, 0.01 * W)
         for i in 0..<n { m[i] *= sstep(0.15, 0.35, cum[i]) }
 
         // 2. cielo partido por postes o ramas: zonas lisas del mismo color a un salto corto
-        let cand = (0..<n).map { E[$0] < 6 && tex[$0] < 4 && pm[$0] < 0.5 && L[$0] > floorL }
+        let cand = (0..<n).map { E[$0] < eT && tex[$0] < tT * 1.25 && pm[$0] < 0.5 && L[$0] > floorL }
         let jump = max(2, Int(0.055 * W))
         for _ in 0..<4 {
             let c2 = blur(m, w, h, 0.12 * W)
@@ -188,7 +205,7 @@ enum SkyFinder {
         // 3. nubes y claros: zonas lisas por encima del horizonte, rodeadas de cielo o pegadas arriba
         func rows() -> [Float] { (0..<h).map { y in m[(y * w)..<((y + 1) * w)].reduce(0, +) / W } }
         func horizon(_ f: [Float]) -> (Float, Int) {
-            let t = f.prefix(max(2, h / 8)).reduce(0, +) / Float(max(2, h / 8))
+            let t = below ? (f.max() ?? 0) : f.prefix(max(2, h / 8)).reduce(0, +) / Float(max(2, h / 8))
             return (t, f.lastIndex { $0 > 0.3 * max(t, 0.05) } ?? 0)
         }
         let y0 = horizon(rows()).1
@@ -200,9 +217,21 @@ enum SkyFinder {
             for i in c { sp += pm[i]; st += tex[i]; sl += L[i] }
             if sp * k < 0.2 && st * k < 2.2 && sl * k > 0.3 * Lt { for i in c { m[i] = 1 } }
         }
+        // 3b. hasta dónde baja: si se ve dónde se apoya el sujeto (no lo corta el borde de abajo), por ahí hay suelo o mesa, no cielo
+        var limit = Lt < 14 ? Float(0.62) : Float(1.2)
+        let rowsS = (0..<h).filter { y in pm[(y * w)..<((y + 1) * w)].reduce(0) { $0 + ($1 > 0.5 ? 1 : 0) } > max(1, 0.015 * W) }
+        if let a = rowsS.first, let b = rowsS.last, b < 95 * h / 100, b - a > h / 8 {
+            limit = min(limit, (Float(a) + 0.55 * Float(b - a)) / Float(h))
+        }
+        if limit < 1 {
+            for y in 0..<h {
+                let k = 1 - sstep(limit - 0.10, limit + 0.06, Float(y) / Float(h))
+                if k < 1 { for x in 0..<w { m[y * w + x] *= k } }
+            }
+        }
         let (t, yhI) = horizon(rows())
         let area = m.reduce(0, +) / Float(n)
-        guard t >= 0.1, !(area < 0.1 && Lt < 0.6 * med) else { return nil }
+        guard t >= 0.1, area > 0.03, !(area < 0.1 && Lt < 0.6 * med) else { return nil }
         let yh = max(yhI, Int(0.18 * Float(h)))
 
         // 4. color del cielo en cada zona (cerca, y más lejos donde no hay cielo) y hasta dónde puede llegar
@@ -220,7 +249,13 @@ enum SkyFinder {
             for yy in max(0, y - 1)...min(h - 1, y + 1) { for xx in max(0, x - 1)...min(w - 1, x + 1) { v = min(v, m[yy * w + xx]) } }
             loc[(y * w + x) * 4 + 3] = v
         } }
-        let reach = blur(dilate(m, w, h, max(1, Int(0.035 * W))), w, h, 0.01 * W)
+        var reach = blur(dilate(m, w, h, max(1, Int(0.035 * W))), w, h, 0.01 * W)
+        if limit < 1 {
+            for y in 0..<h {
+                let k = 1 - sstep(limit - 0.10, limit + 0.06, Float(y) / Float(h))
+                if k < 1 { for x in 0..<w { reach[y * w + x] *= k } }
+            }
+        }
         return Sky(loc: loc, reach: reach, horizon: (Float(yh) + 0.5) / Float(h))
     }
 }

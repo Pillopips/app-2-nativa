@@ -1,116 +1,79 @@
-// Pasa fotos por los looks de la app (el mismo StyleFX.swift y StyleFX.metal) en un Mac, sin iPhone.
-// uso: prueba <StyleFX.metal> <carpeta de fotos> <carpeta de salida>
+// Pasa fotos por el motor COMPLETO de la app (DevelopSession, con todos los deslizadores) en un Mac, sin iPhone.
+// uso: prueba <carpeta de fotos> <carpeta de salida>   (los recursos y default.metallib van junto al ejecutable)
 import CoreImage
 import Foundation
 import ImageIO
 import Metal
 import UniformTypeIdentifiers
-import Vision
-
-enum EngineError: LocalizedError {
-    case msg(String)
-    var errorDescription: String? { if case .msg(let m) = self { return m }; return nil }
-}
-enum AppContent {
-    static var path = ""
-    static func library(_ name: String, device: MTLDevice) -> MTLLibrary? {
-        do { return try device.makeLibrary(source: String(contentsOfFile: path, encoding: .utf8), options: MTLCompileOptions()) }
-        catch { print("sombreador:", error); return nil }
-    }
-}
 
 let args = CommandLine.arguments
-AppContent.path = args[1]
-let inDir = URL(fileURLWithPath: args[2]), outDir = URL(fileURLWithPath: args[3])
-guard let dev = MTLCreateSystemDefaultDevice(), let q = dev.makeCommandQueue() else { print("sin Metal"); exit(2) }
-print("GPU:", dev.name)
-let fx = StyleFX(device: dev, queue: q)
-print("listo:", fx.ready)
-guard fx.ready else { exit(3) }
+let inDir = URL(fileURLWithPath: args[1]), outDir = URL(fileURLWithPath: args[2])
+let eng = ImageEngine.shared
+print("GPU:", eng.device.name, "· error:", eng.initError ?? "ninguno", "· filtros:", FilterLibrary.shared.filters.count, "· Dream:", UIData.dreamLooks.count)
 let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-let ctx = CIContext(mtlCommandQueue: q)
 
-func tex(_ w: Int, _ h: Int) -> MTLTexture {
-    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: false)
-    d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .shared
-    return dev.makeTexture(descriptor: d)!
+func cg(_ c: CIImage) -> CGImage? {
+    let k = 330 / c.extent.height
+    return eng.context.createCGImage(c.transformed(by: CGAffineTransform(scaleX: k, y: k)), from: CGRect(x: 0, y: 0, width: (c.extent.width * k).rounded(.down), height: 330),
+                                     format: .RGBA8, colorSpace: srgb)
 }
-// lámina: una fila por foto con los looks de `onSheet`
-let onSheet = ["dream", "silueta100", "silueta50", "petroleo", "esmeralda", "termico", "impreso", "rosa", "arco0", "arco5"]
-let cell = 330
-var sheet: [[CGImage]] = []
-func save(_ t: MTLTexture, _ name: String) -> (Float, Int) {
-    let w = t.width, h = t.height
-    var raw = [Float16](repeating: 0, count: w * h * 4)
-    raw.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: w * 8, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0) }
-    var bad = 0, peak: Float = 0
-    var b = [UInt8](repeating: 255, count: w * h * 4)
-    for i in 0..<(w * h) { for c in 0..<3 {
-        let v = Float(raw[i * 4 + c])
-        if !v.isFinite { bad += 1 } else { peak = max(peak, v); b[i * 4 + c] = UInt8(max(0, min(255, (v * 255).rounded()))) }
-    } }
-    let cg = CGContext(data: &b, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb,
-                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!.makeImage()!
-    let dst = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(name + ".jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(dst, cg, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-    CGImageDestinationFinalize(dst)
-    if onSheet.contains(where: { name.hasSuffix("-" + $0) }) { sheet[sheet.count - 1].append(cg) }
-    return (peak, bad)
+func sheet(_ rows: [[CGImage]], _ name: String) {
+    let W = rows.map { $0.reduce(0) { $0 + $1.width + 4 } }.max() ?? 1, H = rows.count * 334
+    let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    for (j, r) in rows.enumerated() {
+        var x = 0
+        for im in r { c.draw(im, in: CGRect(x: x, y: H - (j + 1) * 334, width: im.width, height: im.height)); x += im.width + 4 }
+    }
+    let d = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(name + ".jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(d, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+    CGImageDestinationFinalize(d)
 }
 
-let looks: [(String, StyleFXKind, Int, Float, Float)] = [      // nombre, look, paleta, silueta, sujeto nítido
-    ("dream", .dream, 0, 0, 0), ("silueta100", .dream, 0, 1, 0), ("silueta50", .dream, 0, 0.5, 0),
-    ("petroleo", .dream, 1, 0, 0), ("violeta", .dream, 2, 0, 0), ("brasa", .dream, 3, 0, 0), ("esmeralda", .dream, 4, 0, 0), ("termico", .dream, 5, 0, 0),
-    ("impreso", .impreso(sky: 0), 0, 0, 1), ("rosa", .impreso(sky: 1), 0, 0, 1)
-] + (0..<7).map { ("arco\($0)", .impreso(sky: 2), $0, 0, 1) }
-var fails = 0
+var sessions: [(String, DevelopSession)] = []
 for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) {
-    guard let src = CGImageSourceCreateWithURL(f as CFURL, nil), let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { continue }
-    let name = f.deletingPathExtension().lastPathComponent, k = min(1, 1400 / Double(max(cg.width, cg.height)))
-    let w = Int(Double(cg.width) * k), h = Int(Double(cg.height) * k)
-    var b = [UInt8](repeating: 0, count: w * h * 4)
-    let c = CGContext(data: &b, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-    c.interpolationQuality = .high
-    c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-    let pre = tex(w, h), dst = tex(w, h), hdr = tex(w, h)
-    var half = [Float16](repeating: 1, count: w * h * 4)
-    for i in 0..<(w * h) { for j in 0..<3 { half[i * 4 + j] = Float16(Float(b[i * 4 + j]) / 255) } }
-    half.withUnsafeBytes { pre.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 8) }
-    sheet.append([])
-    let person = PersonMask.make(from: CIImage(cgImage: c.makeImage()!), context: ctx, device: dev)
-    print(name, w, h, "sujeto:", person.map { "\($0.width)x\($0.height)" } ?? "no")
-    if let ci = c.makeImage() {
-        let r = VNClassifyImageRequest()
-        try? VNImageRequestHandler(cgImage: ci, options: [:]).perform([r])
-        print("  Vision:", (r.results ?? []).filter { $0.confidence > 0.2 }.map { "\($0.identifier) \(($0.confidence * 100).rounded() / 100)" }.joined(separator: ", "), "· ciudad:", PersonMask.isCity(ci))
-    }
-    let pl = FXPlace(outW: Float(w), outH: Float(h), offX: 0, offY: 0, srcW: Float(w), srcH: Float(h), m: (1, 0, 0, 1), frame: false)
-    for l in looks {
-        let t0 = Date()
-        do {
-            try fx.apply(kind: l.1, strength: 1, sil: l.3, blurAmt: 1, sharp: l.4, pal: l.2, person: person, place: pl, pre: pre, dst: dst, hdr: hdr)
-            let ms = Int(Date().timeIntervalSince(t0) * 1000)
-            let r = save(dst, "\(name)-\(l.0)")
-            let hp = l.0 == "dream" || l.0 == "rosa" ? save(hdr, "\(name)-\(l.0)-hdr").0 : 0
-            print("  \(l.0): \(ms) ms, máximo \(r.0), rotos \(r.1), HDR \(hp)")
-            if r.1 > 0 { fails += 1 }
-        } catch { print("  \(l.0): ERROR", error.localizedDescription); fails += 1 }
-    }
+    guard let d = try? Data(contentsOf: f), let im = CIImage(data: d, options: [.applyOrientationProperty: true]), let s = DevelopSession(image: im) else { print("no abre", f.lastPathComponent); continue }
+    sessions.append((f.deletingPathExtension().lastPathComponent, s))
 }
-let widths = sheet.map { r in r.reduce(0) { $0 + $1.width * cell / $1.height + 4 } }
-let sw = widths.max() ?? 1, sh = sheet.count * (cell + 4)
-let sc = CGContext(data: nil, width: sw, height: sh, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-sc.interpolationQuality = .high
-for (j, r) in sheet.enumerated() {
+func edit(_ fid: String, _ f: (inout Edit) -> Void = { _ in }) -> Edit {
+    var e = Edit(); e.filterId = fid; e.fxSharp = StyleFXKind.startSharp(fid); f(&e); return e
+}
+var fails = 0
+func run(_ s: DevelopSession, _ e: Edit) -> CGImage? {
+    do { return cg(try s.preview(e)) } catch { print("ERROR", error.localizedDescription); fails += 1; return nil }
+}
+let levels: [Float] = [0, 0.25, 0.5, 0.75, 1]
+let only = { (n: [String]) in sessions.filter { n.contains($0.0) } }
+
+// 1. Desenfoque de Dream (antes del look) a 0, 25, 50, 75 y 100 con Impreso arcoíris y rosa
+sheet(sessions.map { _, s in (levels.map { l in run(s, edit("fx:impreso-arcoiris") { $0[P.dzBlur] = l }) } + [0.5, 1].map { l in run(s, edit("fx:impreso-rosa") { $0[P.dzBlur] = l }) }).compactMap { $0 } }, "A-previo")
+// 2. Desenfoque del propio look, silueta y miniaturas
+sheet(sessions.map { _, s in ([0, 0.5].map { l in run(s, edit("fx:impreso-arcoiris") { $0.fxBlur = l }) } + [0, 0.5].map { l in run(s, edit("fx:dream") { $0.fxBlur = l }) }
+    + [0.5, 1].map { l in run(s, edit("fx:dream") { $0.fxSil = l }) } + [run(s, edit("fx:dream-sujeto")), s.filterThumb("fx:impreso-rosa")]).compactMap { $0 } }, "B-look")
+// 3. Los Dream antiguos con luz expansiva, a varios desenfoques
+let neon = ["Neón"] + UIData.dreamLooks.filter { ($0.d["dzBloom"] ?? 0) > 0.6 && $0.name != "Neón" }.prefix(2).map { $0.name }
+print("Dream con luz:", neon)
+sheet(only(["callejon", "noche", "retrato", "mesa"]).map { _, s in neon.flatMap { n in [0.14, 0.5, 1].map { l in run(s, edit(LookLibrary.id("dream", n)) { $0.fxBlur = l }) } }.compactMap { $0 } }, "C-neon")
+// 4. Detalle del pelo a tamaño completo
+var hair: [CGImage] = []
+for (n, s) in only(["noche", "retrato", "mesa"]) {
+    for e in [edit("fx:impreso-arcoiris"), edit("fx:impreso-rosa"), edit("fx:dream") { $0.fxSil = 1 }] {
+        if let c = try? s.preview(e) {
+            let r = CGRect(x: c.extent.width * 0.2, y: c.extent.height * 0.5, width: c.extent.width * 0.6, height: c.extent.height * 0.42)
+            let cr = c.cropped(to: r).transformed(by: CGAffineTransform(translationX: -r.minX.rounded(), y: -r.minY.rounded()))
+            if let g = eng.context.createCGImage(cr.transformed(by: CGAffineTransform(scaleX: 660 / r.height, y: 660 / r.height)), from: CGRect(x: 2, y: 2, width: (r.width * 660 / r.height).rounded(.down) - 4, height: 656), format: .RGBA8, colorSpace: srgb) { hair.append(g) }
+        }
+    }
+    _ = n
+}
+do {
+    let W = max(1, hair.prefix(3).reduce(0) { $0 + $1.width + 4 }) + 200, H = (hair.count + 2) / 3 * 660
+    let c = CGContext(data: nil, width: W, height: max(1, H), bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     var x = 0
-    for im in r {
-        let w = im.width * cell / im.height
-        sc.draw(im, in: CGRect(x: x, y: sh - (j + 1) * (cell + 4), width: w, height: cell))
-        x += w + 4
-    }
+    for (i, im) in hair.enumerated() { if i % 3 == 0 { x = 0 }; c.draw(im, in: CGRect(x: x, y: H - (i / 3 + 1) * 660, width: im.width, height: im.height)); x += im.width + 4 }
+    let d = CGImageDestinationCreateWithURL(outDir.appendingPathComponent("D-pelo.jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(d, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
+    CGImageDestinationFinalize(d)
 }
-let sd = CGImageDestinationCreateWithURL(outDir.appendingPathComponent("lamina.jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-CGImageDestinationAddImage(sd, sc.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.72] as CFDictionary)
-CGImageDestinationFinalize(sd)
+print("orden:", sessions.map { $0.0 }.joined(separator: ", "))
 print("fallos:", fails)
 exit(fails == 0 ? 0 : 4)

@@ -48,7 +48,7 @@ inline float3 dzb_tap(texture2d<float> t, float2 uv, float2 o, float lod, float2
 inline float dzb_wt(float3 s, constant DzBakeP &p) {
     if (p.peak > 0.5f) return 1.0f;
     float l = dot(s, DZB_LUMA);
-    return 1.0f + p.bloom * 14.0f * l * l * l;
+    return 1.0f + p.bloom * 9.0f * l * l * l;
 }
 
 // «Luz expansiva»: una luz pequeña y muy brillante respecto a lo que la rodea conserva su brillo al desenfocarse y se hincha.
@@ -64,7 +64,7 @@ inline float3 dzb_prep(float3 s, float2 uv, float2 o, float lod, texture2d<float
         return s * k * (1.0f + p.bloom * 32.0f);
     }
     float k = smoothstep(0.05f, 0.28f, pk) * smoothstep(0.3f, 0.7f, l);
-    return s * (1.0f + p.bloom * 70.0f * k);
+    return s * (1.0f + p.bloom * 36.0f * k);
 }
 
 // Mapa de luces aisladas (uKind == 5 del original): brillo del punto menos el MÁXIMO de su entorno en un anillo.

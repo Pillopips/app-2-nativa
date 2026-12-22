@@ -3,7 +3,7 @@ name: Prueba de los looks (código real de la app)
 on:
   push:
     branches: [dev]
-    paths: ["nativa/Sources/StyleFX.*", "nativa/Sources/SkyFinder.swift", "tools/looks/**", ".github/workflows/prueba-looks.yml"]
+    paths: ["nativa/Sources/**", "tools/looks/**", ".github/workflows/prueba-looks.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,18 +26,25 @@ jobs:
           shibuya 2506923
           callejon 1134166
           gato 1170986
-          coche 170811
+          arbol 28192915
+          corredor 34730429
+          noche 19273036
+          mesa 17195397
           EOF
           ls -la fotos
-      - name: Compilar y pasar las fotos
+      - name: Compilar el motor de la app para Mac (Catalyst)
         run: |
-          swiftc -O -target arm64-apple-macos14.0 -o prueba nativa/Sources/StyleFX.swift nativa/Sources/SkyFinder.swift tools/looks/prueba/main.swift
-          ./prueba nativa/Sources/StyleFX.metal fotos salida
-      - name: Lámina reducida en el registro (base64)
+          SDK=$(xcrun --sdk macosx --show-sdk-path); S=$SDK/System/iOSSupport
+          mkdir -p banco; cp nativa/Resources/* banco/
+          for m in Develop DreamBake StyleFX; do xcrun -sdk macosx metal -target air64-apple-ios17.0-macabi -c nativa/Sources/$m.metal -o /tmp/$m.air; done
+          xcrun -sdk macosx metallib /tmp/Develop.air /tmp/DreamBake.air /tmp/StyleFX.air -o banco/default.metallib
+          swiftc -O -target arm64-apple-ios17.0-macabi -sdk $SDK -Fsystem $S/System/Library/Frameworks -I $S/usr/lib/swift -L $S/usr/lib/swift \
+            -o banco/prueba $(ls nativa/Sources/*.swift | grep -v EditorApp.swift) tools/looks/prueba/main.swift
+      - name: Pasar las fotos
+        run: ./banco/prueba fotos salida
+      - name: Láminas en el registro (base64)
         run: |
-          echo LAMINA-INICIO
-          base64 -b 180 -i salida/lamina.jpg
-          echo LAMINA-FIN
+          for f in salida/*.jpg; do echo "LAMINA $(basename $f)"; base64 -b 180 -i $f; echo LAMINA-FIN; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

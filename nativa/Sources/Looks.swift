@@ -73,6 +73,16 @@ enum LookLibrary {
         return lk.d.keys.contains { grainKeys.contains($0) }
     }
 
+    /// Lo que se revela: los valores efectivos, con la «Luz expansiva» ligada al Desenfoque. Con poco desenfoque, hinchar cada punto
+    /// brillante dejaba bolitas de borde duro (ojos, dientes, bombillas).
+    static func render(_ e: Edit) -> (edit: Edit, cap: (Float, Float, Float)) {
+        var r = effective(e)
+        guard e.v.count == P.count, r.edit[P.dzBloom] > 0 else { return r }
+        let t = min(1, max(0, (r.edit[P.dzBlur] - 0.12) / 0.6))
+        r.edit[P.dzBloom] *= t * t * (3 - 2 * t)
+        return r
+    }
+
     /// Valores efectivos (los que van al sombreador) = tus ajustes + capa del look × intensidad, siempre dentro de su rango;
     /// y el límite de teñido del look. Igual que eff() en la web.
     static func effective(_ e: Edit) -> (edit: Edit, cap: (Float, Float, Float)) {

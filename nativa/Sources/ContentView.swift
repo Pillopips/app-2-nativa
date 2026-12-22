@@ -564,7 +564,7 @@ struct FocusPanel: View {
                 let pals = StyleFXKind.palettes(model.edit.filterId)
                 if !pals.isEmpty { palettesRow(pals) }
                 // el sujeto nítido (máscara del sujeto del iPhone)
-                WebSlider(value: Binding(get: { model.edit.fxSharp * 100 }, set: { model.edit.fxSharp = $0.rounded() / 100 }), range: 0...100, origin: 0,
+                WebSlider(value: Binding(get: { model.edit.fxSharp * 100 }, set: { model.edit.fxSharp = $0.rounded() / 100 }), range: 0...100, origin: StyleFXKind.startSharp(model.edit.filterId) * 100,
                           label: "Sujeto nítido", valueText: "\(Int((model.edit.fxSharp * 100).rounded()))", onEnd: { model.commit() })
                 if fk == .dream {
                     // las personas como sombras oscuras
