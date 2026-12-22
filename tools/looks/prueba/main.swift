@@ -5,6 +5,7 @@ import Foundation
 import ImageIO
 import Metal
 import UniformTypeIdentifiers
+import Vision
 
 enum EngineError: LocalizedError {
     case msg(String)
@@ -78,6 +79,11 @@ for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropert
     sheet.append([])
     let person = PersonMask.make(from: CIImage(cgImage: c.makeImage()!), context: ctx, device: dev)
     print(name, w, h, "sujeto:", person.map { "\($0.width)x\($0.height)" } ?? "no")
+    if let ci = c.makeImage() {
+        let r = VNClassifyImageRequest()
+        try? VNImageRequestHandler(cgImage: ci, options: [:]).perform([r])
+        print("  Vision:", (r.results ?? []).filter { $0.confidence > 0.2 }.map { "\($0.identifier) \(($0.confidence * 100).rounded() / 100)" }.joined(separator: ", "), "· ciudad:", PersonMask.isCity(ci))
+    }
     let pl = FXPlace(outW: Float(w), outH: Float(h), offX: 0, offY: 0, srcW: Float(w), srcH: Float(h), m: (1, 0, 0, 1), frame: false)
     for l in looks {
         let t0 = Date()

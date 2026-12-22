@@ -25,6 +25,8 @@ jobs:
           farolas 14737327
           shibuya 2506923
           callejon 1134166
+          gato 1170986
+          coche 170811
           EOF
           ls -la fotos
       - name: Compilar y pasar las fotos

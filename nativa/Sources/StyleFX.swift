@@ -524,14 +524,24 @@ enum PersonMask {
         let small = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
         guard let cg = context.createCGImage(small, from: small.extent) else { return nil }
         guard #available(iOS 17.0, macOS 14.0, *), let sub = subject(cg, device: device) else { return people(cg, device: device) }
-        // En una calle sin nadie delante, el «sujeto» de Fotos pueden ser edificios enteros. Si ocupa mucho y dentro casi no hay
-        // personas, no vale: se usan solo las personas (y si tampoco hay, la foto se queda sin sujeto).
+        // En una calle sin nadie delante, el «sujeto» de Fotos pueden ser edificios enteros: entonces se usan solo las personas (y si
+        // tampoco hay, la foto se queda sin sujeto). Un animal, un coche o un objeto de cerca sí valen.
         let area = share(sub)
         guard area > 0.22 else { return sub }
         let ppl = people(cg, device: device)
         let pa = ppl.map(share) ?? 0
-        if pa > 0.35 * area { return sub }
+        if pa > 0.35 * area || !isCity(cg) { return sub }
         return pa > 0.002 ? ppl : nil
+    }
+
+    /// ¿Es una foto de edificios o de una calle (y no de un animal o un coche)?
+    static func isCity(_ cg: CGImage) -> Bool {
+        let req = VNClassifyImageRequest()
+        guard (try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])) != nil else { return false }
+        var c: [String: Float] = [:]
+        for o in req.results ?? [] { c[o.identifier] = o.confidence }
+        func top(_ k: [String]) -> Float { k.map { c[$0] ?? 0 }.max() ?? 0 }
+        return top(["building", "skyscraper", "cityscape", "street", "storefront", "house"]) > max(0.35, top(["animal", "car", "motorcycle", "bicycle", "people", "portrait"]))
     }
 
     /// Qué parte de la foto ocupa una máscara (0…1).
