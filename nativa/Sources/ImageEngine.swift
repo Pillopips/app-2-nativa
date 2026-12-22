@@ -266,13 +266,15 @@ final class DevelopSession {
     private var fxPre: GPUImage?                  // revelado sin el look nuevo (vista previa)
     private var personTex: MTLTexture?
     private var personDone = false
+    private var indoor = false                    // interior: lo de debajo del sujeto no es cielo
 
     /// Máscara de persona de la foto (Vision), una vez por foto.
     func personMask() -> MTLTexture? {
         if !personDone {
             personDone = true
-            personTex = PersonMask.make(from: CIImage(cvPixelBuffer: proxyIn.pixelBuffer, options: [.colorSpace: engine.extSRGB]),
-                                        context: engine.context, device: engine.device)
+            let img = CIImage(cvPixelBuffer: proxyIn.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+            personTex = PersonMask.make(from: img, context: engine.context, device: engine.device)
+            indoor = PersonMask.isIndoor(img, context: engine.context)
         }
         return personTex
     }
@@ -299,7 +301,7 @@ final class DevelopSession {
                              hi: edit[P.grainHigh], lod: g.lod, gain: g.gain, scale: Float(1 / max(scale, 1e-6)),
                              ampL: min(2.5, max(0.5, pow(cropLong(edit) / 4032, -0.33))))
         }
-        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, person: person, photo: proxyIn.texture, softened: softened(edit),
+        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, person: person, photo: proxyIn.texture, softened: softened(edit), indoor: indoor,
                           place: place, pre: pre.texture, dst: dst, hdr: hdr, userGrain: ug)
     }
 

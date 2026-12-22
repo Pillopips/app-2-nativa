@@ -354,7 +354,7 @@ final class StyleFX {
 
     /// `photo` = la foto original sin ajustes; `softened` = cuánto la ha desenfocado ya el revelado (σ en fracción del ancho).
     /// Aplica el look. `pre` = revelado sin el look (tamaño de salida); escribe en `dst` (y en `hdr`, lineal, si se pasa).
-    func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, pal: Int, person: MTLTexture?, photo: MTLTexture, softened: Float, place: FXPlace,
+    func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, pal: Int, person: MTLTexture?, photo: MTLTexture, softened: Float, indoor: Bool, place: FXPlace,
                pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?, userGrain: FXUserGrain? = nil) throws {
         let noMem = EngineError.msg("Sin memoria para el look")
         var isPrint = false
@@ -488,7 +488,7 @@ final class StyleFX {
                 let found: SkyFinder.Sky?
                 let pp = read(anaP, channels: 4)
                 if let c = skyCache, c.px == pp, c.sub == sub { found = c.sky } else {
-                    found = SkyFinder.find(pp, aw, ah, subject: sub)
+                    found = SkyFinder.find(pp, aw, ah, subject: sub, indoor: indoor)
                     skyCache = (pp, sub, found)
                 }
                 if let f = found, let a = tex("skyLoc", aw, ah, shared: true), let b = tex("skyReach", aw, ah, .r16Float, shared: true) {
@@ -561,6 +561,17 @@ enum PersonMask {
         let pa = ppl.map(share) ?? 0
         if pa > 0.35 * area || !isCity(cg) { return sub }
         return pa > 0.002 ? ppl : nil
+    }
+
+    /// ¿Es un interior? (en un interior, lo que hay bajo la persona es mesa o suelo, no cielo)
+    static func isIndoor(_ image: CIImage, context: CIContext) -> Bool {
+        let k = min(1, 512 / max(image.extent.width, image.extent.height))
+        let small = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        let req = VNClassifyImageRequest()
+        guard let cg = context.createCGImage(small, from: small.extent),
+              (try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])) != nil else { return false }
+        func c(_ n: String) -> Float { req.results?.first { $0.identifier == n }?.confidence ?? 0 }
+        return max(c("outdoor"), c("sky")) < 0.3
     }
 
     /// ¿Es una foto de edificios o de una calle (y no de un animal o un coche)?
