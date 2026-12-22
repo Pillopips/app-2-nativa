@@ -34,6 +34,10 @@ func tex(_ w: Int, _ h: Int) -> MTLTexture {
     d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .shared
     return dev.makeTexture(descriptor: d)!
 }
+// lámina: una fila por foto con los looks de `onSheet`
+let onSheet = ["dream", "silueta100", "silueta50", "petroleo", "esmeralda", "termico", "impreso", "rosa", "arco0", "arco5"]
+let cell = 330
+var sheet: [[CGImage]] = []
 func save(_ t: MTLTexture, _ name: String) -> (Float, Int) {
     let w = t.width, h = t.height
     var raw = [Float16](repeating: 0, count: w * h * 4)
@@ -49,6 +53,7 @@ func save(_ t: MTLTexture, _ name: String) -> (Float, Int) {
     let dst = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(name + ".jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
     CGImageDestinationAddImage(dst, cg, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
     CGImageDestinationFinalize(dst)
+    if onSheet.contains(where: { name.hasSuffix("-" + $0) }) { sheet[sheet.count - 1].append(cg) }
     return (peak, bad)
 }
 
@@ -70,6 +75,7 @@ for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropert
     var half = [Float16](repeating: 1, count: w * h * 4)
     for i in 0..<(w * h) { for j in 0..<3 { half[i * 4 + j] = Float16(Float(b[i * 4 + j]) / 255) } }
     half.withUnsafeBytes { pre.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 8) }
+    sheet.append([])
     let person = PersonMask.make(from: CIImage(cgImage: c.makeImage()!), context: ctx, device: dev)
     print(name, w, h, "sujeto:", person.map { "\($0.width)x\($0.height)" } ?? "no")
     let pl = FXPlace(outW: Float(w), outH: Float(h), offX: 0, offY: 0, srcW: Float(w), srcH: Float(h), m: (1, 0, 0, 1), frame: false)
@@ -85,5 +91,20 @@ for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropert
         } catch { print("  \(l.0): ERROR", error.localizedDescription); fails += 1 }
     }
 }
+let widths = sheet.map { r in r.reduce(0) { $0 + $1.width * cell / $1.height + 4 } }
+let sw = widths.max() ?? 1, sh = sheet.count * (cell + 4)
+let sc = CGContext(data: nil, width: sw, height: sh, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+sc.interpolationQuality = .high
+for (j, r) in sheet.enumerated() {
+    var x = 0
+    for im in r {
+        let w = im.width * cell / im.height
+        sc.draw(im, in: CGRect(x: x, y: sh - (j + 1) * (cell + 4), width: w, height: cell))
+        x += w + 4
+    }
+}
+let sd = CGImageDestinationCreateWithURL(outDir.appendingPathComponent("lamina.jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+CGImageDestinationAddImage(sd, sc.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.72] as CFDictionary)
+CGImageDestinationFinalize(sd)
 print("fallos:", fails)
 exit(fails == 0 ? 0 : 4)
