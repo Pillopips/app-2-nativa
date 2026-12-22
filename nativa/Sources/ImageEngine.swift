@@ -82,6 +82,8 @@ struct RunExtras {
     var maskOn: Float = 0             // 1 = aplica la máscara; 2 = enseña las zonas pintadas (solo en pantalla)
     var skinReg: Float = 0            // 1 = la piel está marcada a mano: el tono de piel solo actúa ahí
     var person: MTLTexture? = nil     // máscara de persona de la foto (doble exposición «Relleno»)
+    var wide = false                  // colores vivos (P3): devuelve al final la parte del color que no cabe en sRGB
+    var baseP3 = false                // la base del HEIC HDR sale ya en P3 (8 bits)
 }
 
 /// Dónde cae la salida dentro de la foto: tamaño del recorte y matriz de giro/volteo (en píxeles de la textura de entrada).
@@ -211,6 +213,7 @@ final class ImageEngine {
         }
         x.r0 = extras.dream != nil ? 1 : 0
         x.r1 = extras.maskOn; x.r2 = extras.skinReg
+        x.r4 = extras.wide ? 1 : 0; x.r5 = extras.baseP3 ? 1 : 0
         enc.setTexture(extras.mask ?? d2, index: 15)
         enc.setTexture(extras.person ?? d2, index: 16)
         x.r3 = extras.person != nil ? 1 : 0
@@ -400,8 +403,9 @@ final class DevelopSession {
     /// Tamaño y colocación de la salida para una textura de entrada `scale` veces la foto completa.
     /// Texturas extra para esta edición (grano de Dream, piel…). `scale` = tamaño de la vista / tamaño de la foto.
     private func extras(for edit: Edit, scale: Double, props: [String: Any] = [:], showAll: Bool = false, preview: Bool = false,
-                        forThumb: Bool = false) -> RunExtras {
+                        forThumb: Bool = false, wide: Bool = false, baseP3: Bool = false) -> RunExtras {
         var r = RunExtras()
+        r.wide = wide; r.baseP3 = baseP3
         r.frameOn = FrameCanvas.isOn(edit, enabled: !showAll && !(preview && previewNoFrame))
         if Features.brush, !forThumb, let m = mask, m.any || (preview && maskView) {      // las miniaturas de filtros no llevan el pincel
             r.mask = m.texture(device: engine.device)
@@ -491,13 +495,13 @@ final class DevelopSession {
         if hdr, let o2 = o2opt {
             try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: o1, hdrOut: o2, hdr: true,
                            grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true))
+                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true, wide: true))
             if hdrBase { return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB]) }
             return CIImage(cvPixelBuffer: o2.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
         }
         try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o1, base: nil, hdrOut: nil, hdr: false,
                        grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true))
+                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true, wide: true))
         return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB])
     }
 
@@ -571,7 +575,7 @@ final class DevelopSession {
             } else {
                 try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
-                               extras: extras(for: edit, scale: 1, props: props))
+                               extras: extras(for: edit, scale: 1, props: props, wide: true))
             }
         }
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
@@ -602,6 +606,7 @@ final class DevelopSession {
         guard let base = engine.makeImage(pl.cw, pl.ch, eightBit: true), let hdr = engine.makeImage(pl.cw, pl.ch) else {
             throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
         }
+        var baseSpace = engine.srgb          // los looks nuevos escriben la base en sRGB; el revelado normal, en P3
         do {   // la copia a tamaño completo del original se libera al salir de este bloque
             guard var src = engine.makeImage(width, height) else {
                 throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
@@ -617,12 +622,13 @@ final class DevelopSession {
                 if let one = engine.makeImage(1, 1) { src = one }
                 try applyFX(kind, edit: edit, pre: pre, dst: base.texture, hdr: hdr.texture, place: place, scale: 1)
             } else {
+                baseSpace = engine.displayP3
                 try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
-                               extras: extras(for: edit, scale: 1, props: props))
+                               extras: extras(for: edit, scale: 1, props: props, wide: true, baseP3: true))
             }
         }
-        let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: engine.srgb])
+        let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: baseSpace])
         let hdrCI = CIImage(cvPixelBuffer: hdr.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
         do {
             let q = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)

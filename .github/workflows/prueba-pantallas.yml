@@ -1,0 +1,63 @@
+name: Prueba de pantallas y colores
+
+on:
+  push:
+    branches: [dev]
+    paths: ["nativa/Sources/**", "tools/color/**", "tools/pantallas/**", ".github/workflows/prueba-pantallas.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  colores:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Colores vivos con el motor de la app
+        run: |
+          SDK=$(xcrun --sdk macosx --show-sdk-path); S=$SDK/System/iOSSupport
+          mkdir -p banco; cp nativa/Resources/* banco/
+          for m in Develop DreamBake StyleFX; do xcrun -sdk macosx metal -target air64-apple-ios17.0-macabi -c nativa/Sources/$m.metal -o /tmp/$m.air; done
+          xcrun -sdk macosx metallib /tmp/Develop.air /tmp/DreamBake.air /tmp/StyleFX.air -o banco/default.metallib
+          swiftc -O -target arm64-apple-ios17.0-macabi -sdk $SDK -Fsystem $S/System/Library/Frameworks -I $S/usr/lib/swift -L $S/usr/lib/swift \
+            -o banco/color $(ls nativa/Sources/*.swift | grep -v EditorApp.swift) tools/color/main.swift
+          ./banco/color
+  pantallas:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fotos de prueba (Pexels, gratuitas)
+        run: |
+          mkdir -p fotos salida
+          for id in 14767317 36790122 220453 14737327 2506923 1134166 1170986 28192915 34730429 19273036 17195397; do curl -sfL -o fotos/$id.jpg "https://images.pexels.com/photos/$id/pexels-photo-$id.jpeg?w=1400" || echo "sin $id"; done
+          sips --padToHeightWidth 1900 1500 --padColor FFFFFF fotos/220453.jpg --out fotos/z-borde.jpg
+          ls -la fotos
+      - name: App para el simulador
+        run: |
+          brew install xcodegen
+          python3 tools/pantallas/parche.py
+          cd nativa && xcodegen generate && cd ..
+          set -o pipefail
+          xcodebuild -project nativa/Editor2.xcodeproj -scheme Editor2 -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|warning: unre|BUILD" | tail -40
+      - name: Capturas
+        run: |
+          ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b
+          xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/Editor2.app
+          for m in galeria elegir editar; do
+            xcrun simctl terminate $ID com.pillopips.editor2 2>/dev/null || true
+            SIMCTL_CHILD_PRUEBA_FOTOS=$PWD/fotos SIMCTL_CHILD_PRUEBA_MODO=$m xcrun simctl launch --stdout=$PWD/salida/$m.log --stderr=$PWD/salida/$m.err $ID com.pillopips.editor2
+            sleep 35
+            xcrun simctl io $ID screenshot /tmp/$m.png
+            sips -s format jpeg -s formatOptions 75 --resampleWidth 620 /tmp/$m.png --out salida/$m.jpg >/dev/null
+          done
+          for f in salida/*.jpg; do echo "LAMINA $(basename $f)"; base64 -b 180 -i $f; echo LAMINA-FIN; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pantallas
+          path: salida

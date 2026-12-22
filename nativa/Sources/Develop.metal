@@ -33,7 +33,7 @@ struct Extra {
     float canvasW; float canvasH;   // lienzo con marco (0 = lo calcula el sombreador)
     float ftw0; float ftw1; float ftw2; float frOn;   // marco: anchos del texto y si está activo
     float frEdge; float ftc0; float ftc1; float ftc2; // línea del borde (solo en pantalla) y color del texto
-    float r0;                                         // 1 = hay textura de Dream
+    float r0;                                         // 1 = hay textura de Dream; r4 = 1 colores vivos (P3); r5 = 1 base en P3
     float r1; float r2; float r3; float r4; float r5; float r6; float r7;
 };
 
@@ -50,8 +50,16 @@ inline float3 s2l(float3 c) {
     float3 hi = pow((max(c, float3(0.0f)) + 0.055f) / 1.055f, float3(2.4f));
     return select(hi, lo, c <= float3(0.04045f));
 }
+// con signo: los colores fuera de sRGB (P3) tienen algún canal negativo o por encima de 1
+inline float3 s2lx(float3 c) { return sign(c) * s2l(abs(c)); }
 inline float l2s1(float v) {
     return v <= 0.0031308f ? v * 12.92f : 1.055f * pow(v, 1.0f / 2.4f) - 0.055f;
+}
+// sRGB (con valores fuera de rango) -> P3, los dos codificados: la base del HEIC es de 8 bits y no admite negativos
+inline float3 srgb2p3(float3 c) {
+    float3 l = s2lx(c);
+    float3 p = float3(dot(l, float3(0.8224621f, 0.1775380f, 0.0f)), dot(l, float3(0.0331941f, 0.9668058f, 0.0f)), dot(l, float3(0.0170827f, 0.0723974f, 0.9105199f)));
+    return float3(l2s1(clamp(p.x, 0.0f, 1.0f)), l2s1(clamp(p.y, 0.0f, 1.0f)), l2s1(clamp(p.z, 0.0f, 1.0f)));
 }
 inline float3 l2s(float3 v) { return float3(l2s1(max(v.x, 0.0f)), l2s1(max(v.y, 0.0f)), l2s1(max(v.z, 0.0f))); }
 
@@ -464,19 +472,24 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         if (!fg.on) {
             float4 bgc = float4(0.06f, 0.06f, 0.07f, 1.0f);
             if (X.hdr < 0.5f) outSDR.write(bgc, gid);
-            else { outBase.write(bgc, gid); outHDR.write(float4(s2l(bgc.rgb), 1.0f), gid); }
+            else { outBase.write(float4(X.r5 > 0.5f ? srgb2p3(bgc.rgb) : bgc.rgb, 1.0f), gid); outHDR.write(float4(s2l(bgc.rgb), 1.0f), gid); }
             return;
         }
         float3 fo = clamp(frL.rgb, float3(0.0f), float3(1.0f));
         if (X.hdr < 0.5f) { outSDR.write(float4(fo, 1.0f), gid); return; }
         // el marco no lleva la curva de la base ni ganancia HDR: sale igual que en SDR (un marco blanco sigue blanco)
-        outBase.write(float4(fo, 1.0f), gid);
+        outBase.write(float4(X.r5 > 0.5f ? srgb2p3(fo) : fo, 1.0f), gid);
         outHDR.write(float4(s2l(fo), 1.0f), gid);
         return;
     }
     float maxdim = max(size.x, size.y);
 
-    float3 base = clamp(src.sample(sLin, uv, level(0)).rgb, float3(0.0f), float3(1.0f));
+    float3 wide0 = src.sample(sLin, uv, level(0)).rgb;
+    float3 base = clamp(wide0, float3(0.0f), float3(1.0f));
+    // COLORES VIVOS: la parte del color que no cabe en sRGB (hasta P3). El revelado y las tablas medidas de VSCO trabajan en sRGB como
+    // siempre; esto se devuelve al final. Las luces quemadas del RAW (los tres canales altos) no cuentan como color.
+    float3 wide = float3(0.0f);
+    if (X.r4 > 0.5f) wide = clamp(wide0 - base, float3(-0.55f), float3(0.12f)) * (1.0f - smoothstep(0.60f, 0.95f, min(wide0.r, min(wide0.g, wide0.b))));
     float pmV = X.r3 > 0.5f ? personT.sample(sLin, uv, level(0)).r : 0.0f;     // persona de la foto base (Relleno)
     // Aberración cromática lateral: rojo y azul se desplazan en sentidos opuestos hacia los bordes
     if (P[P_aberration] > 0.0f) {
@@ -743,6 +756,15 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     // Capas «sobre el filtro»: encima del color ya revelado, pero antes del grano (el grano cubre también las capas)
     if (LY[0].x > 0.5f) c = applyLayers(c, fuv, 1, outSize, X.dustLod, pmV, LY, ly0, ly1, ly2, ly3);
 
+    // Cuánto del color original queda tras la edición (0 en blanco y negro o si cambia el tono): en esa medida vuelve la parte viva.
+    // Con desenfoques (Dream, Dreamy) no se devuelve: es detalle nítido y se vería por encima.
+    if (X.r4 > 0.5f) {
+        float3 co = org - dot(org, LUMA), cf = clamp(c, float3(0.0f), float3(1.0f));
+        cf -= dot(cf, LUMA);
+        float keep = clamp(dot(cf, co) / max(dot(co, co), 1e-4f), 0.0f, 1.0f);
+        wide *= keep * (X.r0 > 0.5f ? 0.0f : 1.0f) * (1.0f - clamp(P[P_dream] * P[P_dreamOp], 0.0f, 1.0f));
+    }
+
     // GRANO (modelo medido en exportaciones de VSCO): casi solo de brillo, de paso de banda, anclado a los píxeles de la foto completa
     if (P[P_grain] > 0.0f) {
         float3 cg = clamp(c, float3(0.0f), float3(1.0f));
@@ -773,6 +795,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     float3 res = clamp(c, float3(0.0f), float3(1.0f));
     float3 frC = clamp(frL.rgb, float3(0.0f), float3(1.0f));
     if (X.hdr < 0.5f) {
+        res += wide;
         if (fg.on) res = mix(res, frC, float3(frL.a));
         outSDR.write(float4(res, 1.0f), gid);
     }
@@ -789,10 +812,12 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float e = l2s1(y);
         float e2 = e + X.bodyK * (tcv(e) - e);
         float gn = (1.0f - X.bodyK) * X.hdrAmt * smoothstep(0.30f, 1.0f, y) + X.bodyK * 1.3f * gsh(e2);
-        float3 hdr = s2l(b) * exp2(gn);
+        b = clamp(b, float3(0.0f), float3(1.0f)) + wide;
+        float3 hdr = s2lx(b) * exp2(gn);
         // El marco se pinta encima al final, sin la curva de la base ni ganancia HDR (como en el editor web y como la parte
         // del marco que queda fuera de la foto). Antes la parte que cae SOBRE la foto (Tinta, Escáner) se aclaraba o teñía.
         if (fg.on) { b = mix(b, frC, float3(frL.a)); hdr = mix(hdr, s2l(frC), float3(frL.a)); }
+        if (X.r5 > 0.5f) b = srgb2p3(b);
         outBase.write(float4(b, 1.0f), gid);
         outHDR.write(float4(hdr, 1.0f), gid);
     }
