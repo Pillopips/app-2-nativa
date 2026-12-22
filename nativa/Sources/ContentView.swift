@@ -328,7 +328,10 @@ struct EditorScreen: View {
         switch tab {
         case .presets:
             VStack(spacing: 0) {
-                TextTabs(items: presetCats, sel: presetCat) { presetCat = $0 }
+                HStack(spacing: 0) {
+                    TextTabs(items: presetCats, sel: presetCat) { presetCat = $0 }
+                    favButton
+                }
                 FilterStrip(model: model, cat: presetCat) { title in open(Focus(title: title, items: [], special: .strength)) }
                     .frame(maxHeight: .infinity)
             }
@@ -349,7 +352,10 @@ struct EditorScreen: View {
             }
         case .effects:
             VStack(spacing: 0) {
-                TextTabs(items: [("fx", "Efectos"), ("dream", "Dream")], sel: fxCat) { fxCat = $0 }
+                HStack(spacing: 0) {
+                    TextTabs(items: [("fx", "Efectos"), ("dream", "Dream")], sel: fxCat) { fxCat = $0 }
+                    if fxCat == "dream" { favButton }
+                }
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .center, spacing: fxCat == "dream" ? 8 : 2) { effectsRow }
@@ -379,9 +385,29 @@ struct EditorScreen: View {
         }
     }
 
+    /// Estrella a la vista, junto a las pestañas: añade o quita de favoritos el filtro que está puesto.
+    @ViewBuilder private var favButton: some View {
+        let f = model.edit.filterId
+        let on = prefs.isFav(f)
+        Button {
+            guard let f else { return }
+            prefs.toggleFav(f)
+            showToast(on ? "Quitado de favoritos" : "Añadido a favoritos")
+        } label: {
+            Image(systemName: on ? "star.fill" : "star").font(.system(size: 17))
+                .foregroundStyle(on ? Color.white : Color.soft)
+                .frame(width: 48, height: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(f == nil).opacity(f == nil ? 0.3 : 1)
+        .accessibilityLabel(on ? "Quitar de favoritos" : "Añadir a favoritos")
+    }
+
     private var presetCats: [(String, String)] {
         var c = [("all", "Todos")]
         if !prefs.favorites.isEmpty { c.append(("fav", "Favoritos")) }
+        if !prefs.uses.isEmpty { c.append(("used", "Más usados")) }
         c += [("real", "Copias"), ("vsco", "VSCO"), ("film", "Película"), ("trend", "Tendencia"), ("look", "Looks")]
         return c
     }
@@ -1104,6 +1130,9 @@ struct FilterStrip: View {
     private var groups: [PresetCatalog.Group] {
         if cat == "fav" {
             return [PresetCatalog.Group(id: "fav", title: "Favoritos", entries: prefs.favorites.compactMap { PresetCatalog.entry($0) })]
+        }
+        if cat == "used" {
+            return [PresetCatalog.Group(id: "used", title: "Más usados", entries: prefs.mostUsed.compactMap { PresetCatalog.entry($0) })]
         }
         return PresetCatalog.groups(cat)
     }

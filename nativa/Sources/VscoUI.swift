@@ -7,8 +7,17 @@ final class EditorPrefs: ObservableObject {
     static let shared = EditorPrefs()
     @Published private(set) var favorites: [String]
     @Published private(set) var toolOrder: [String]
+    /// Veces que se ha guardado una foto con cada filtro. La primera vez se cuenta lo que ya hay en la galería.
+    @Published private(set) var uses: [String: Int]
 
     init() {
+        if let u = UserDefaults.standard.dictionary(forKey: "ed.uses") as? [String: Int] {
+            uses = u
+        } else {
+            let u = Library.shared.items.compactMap { $0.edit.filterId }.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+            uses = u
+            UserDefaults.standard.set(u, forKey: "ed.uses")
+        }
         favorites = UserDefaults.standard.stringArray(forKey: "ed.favs") ?? []
         var saved = UserDefaults.standard.stringArray(forKey: "ed.tools2") ?? []
         // Tono se separó en 4 herramientas: van donde estaba Tono en la barra del usuario
@@ -24,6 +33,17 @@ final class EditorPrefs: ObservableObject {
     func toggleFav(_ id: String) {
         if let i = favorites.firstIndex(of: id) { favorites.remove(at: i) } else { favorites.append(id) }
         UserDefaults.standard.set(favorites, forKey: "ed.favs")
+    }
+
+    /// Los filtros que más se usan, de más a menos (como mucho 20).
+    var mostUsed: [String] {
+        let order = uses.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+        return order.prefix(20).map { $0.key }
+    }
+
+    func countUse(_ id: String) {
+        uses[id, default: 0] += 1
+        UserDefaults.standard.set(uses, forKey: "ed.uses")
     }
 
     func moveFavs(_ from: IndexSet, _ to: Int) {

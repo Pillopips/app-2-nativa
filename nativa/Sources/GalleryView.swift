@@ -70,14 +70,10 @@ struct GalleryView: View {
                         Text("\(n) foto\(n == 1 ? "" : "s") · \(ByteCountFormatter.string(fromByteCount: library.totalBytes, countStyle: .file)) en este dispositivo")
                             .font(.system(size: 11.5)).foregroundStyle(Color.dim)
                             .frame(maxWidth: .infinity).padding(.bottom, 8)
-                        // rejilla como la de VSCO: cada foto entera, en dos columnas que se van llenando por la más corta
-                        let cols = columns()
-                        HStack(alignment: .top, spacing: 3) {
-                            ForEach(0..<cols.count, id: \.self) { c in
-                                LazyVStack(spacing: 3) { ForEach(cols[c]) { it in cell(it) } }
-                            }
+                        // rejilla 3x3 como el Estudio de VSCO: huecos iguales de 3:4, de lado a lado, en orden (la más nueva primero)
+                        LazyVGrid(columns: Self.grid, spacing: 3) {
+                            ForEach(sorted) { it in cell(it) }
                         }
-                        .padding(.horizontal, 3)
                         .id(library.thumbTick)
                         .padding(.bottom, selecting ? 150 : 180)
                     }
@@ -214,23 +210,8 @@ struct GalleryView: View {
 
     // MARK: rejilla
 
-    /// Reparte las fotos en 2 columnas según su proporción (siempre a la más corta), de la más nueva a la más antigua.
-    private func columns() -> [[LibraryItem]] {
-        var cols: [[LibraryItem]] = [[], []]
-        var h: [CGFloat] = [0, 0]
-        for it in sorted {
-            let k = h[0] <= h[1] ? 0 : 1
-            cols[k].append(it)
-            h[k] += aspect(it) + 0.02
-        }
-        return cols
-    }
-
-    /// Alto / ancho de la miniatura (1 si aún no hay miniatura).
-    private func aspect(_ it: LibraryItem) -> CGFloat {
-        guard let t = library.thumbnail(it.id), t.size.width > 0 else { return 1 }
-        return min(3, max(0.33, t.size.height / t.size.width))
-    }
+    /// Tres columnas iguales, separadas por una línea fina.
+    private static let grid = [GridItem](repeating: GridItem(.flexible(), spacing: 3), count: 3)
 
     private func isRaw(_ it: LibraryItem) -> Bool {
         guard let s = it.typeId, let t = UTType(s) else { return false }
@@ -240,16 +221,18 @@ struct GalleryView: View {
     private func cell(_ it: LibraryItem) -> some View {
         let on = selected.contains(it.id)
         let img = library.thumbnail(it.id)
-        return ZStack {
+        // hueco fijo de 3:4; la miniatura lo llena recortada por el centro (la foto no se toca: al mantener pulsado se ve entera)
+        return Color.raise
+        .aspectRatio(3.0 / 4.0, contentMode: .fit)
+        .overlay {
             if let img {
-                Image(uiImage: img).resizable().scaledToFit()
+                Image(uiImage: img).resizable().scaledToFill().allowsHitTesting(false)
             } else {
-                Color.raise.aspectRatio(1, contentMode: .fit)
-                    .overlay(Icon("i-open", size: 36, lw: 1.2).foregroundStyle(Color.dim))
+                Icon("i-open", size: 32, lw: 1.2).foregroundStyle(Color.dim)
             }
         }
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottomTrailing) {
+        .clipped()
+        .overlay(alignment: .bottomLeading) {
             if it.edit != Edit() && !selecting {
                 // el icono de ajustes (foto editada) lleva directo al editor
                 Button { Task { await model.open(it.id) } } label: {
@@ -260,7 +243,7 @@ struct GalleryView: View {
                 }
             }
         }
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: .bottomTrailing) {
             if isRaw(it) {
                 Text("R").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.white)
                     .frame(width: 20, height: 20)
@@ -269,7 +252,7 @@ struct GalleryView: View {
                     .allowsHitTesting(false)
             }
         }
-        .overlay { if on { Rectangle().strokeBorder(Color.white, lineWidth: 4) } }
+        .overlay { if on { selectedMark } }
         .contentShape(Rectangle())
         .onTapGesture { tap(it.id) }
         .simultaneousGesture(
@@ -282,6 +265,20 @@ struct GalleryView: View {
     }
 
     // MARK: selección
+
+    /// Marca de foto elegida: se oscurece, lleva marco y un círculo con ✓. Así se nota también en fotos con borde blanco o negro.
+    private var selectedMark: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(0.45)
+            Rectangle().strokeBorder(Color.white, lineWidth: 3)
+            Image(systemName: "checkmark")
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(Color.black)
+                .frame(width: 24, height: 24)
+                .background(Color.white, in: Circle())
+                .padding(9)
+        }
+        .allowsHitTesting(false)
+    }
 
     private func tap(_ id: UUID) {
         if swallowTap { swallowTap = false; return }

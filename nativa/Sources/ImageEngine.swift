@@ -537,9 +537,9 @@ final class DevelopSession {
         return engine.context.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: engine.srgb)
     }
 
-    /// Miniatura JPEG (lado largo `side`: 480 para la rejilla, 2048 para la vista previa a pantalla completa).
+    /// Miniatura JPEG (lado largo `side`: 720 para la rejilla, 2048 para la vista previa a pantalla completa).
     /// `hdrBase`: la foto se editó en HDR → la miniatura es la base SDR del HEIC (los colores que se ven en la galería de Fotos).
-    func thumbnail(_ edit: Edit, props: [String: Any] = [:], hdrBase: Bool = false, side: CGFloat = 480) -> Data? {
+    func thumbnail(_ edit: Edit, props: [String: Any] = [:], hdrBase: Bool = false, side: CGFloat = 720) -> Data? {
         lock.lock(); defer { lock.unlock() }
         guard let img = try? preview(edit, hdr: hdrBase, props: props, hdrBase: hdrBase) else { return nil }
         let e = img.extent

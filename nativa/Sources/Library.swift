@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Photos
 import UIKit
 import UniformTypeIdentifiers
@@ -171,10 +172,27 @@ final class Library: ObservableObject {
         return t
     }
 
-    func setThumbnail(_ id: UUID, jpeg: Data) {
+    /// `redraw`: false cuando se cambian muchas seguidas (al acabar se llama una vez a `redrawThumbs`).
+    func setThumbnail(_ id: UUID, jpeg: Data, redraw: Bool = true) {
         try? jpeg.write(to: thumbURL(id), options: .atomic)
         thumbCache[id] = nil
-        thumbTick += 1
+        if redraw { thumbTick += 1 }
+    }
+    func redrawThumbs() { thumbTick += 1 }
+
+    /// Miniatura de las versiones anteriores a la 0.38 (480 px): en la rejilla 3x3 las fotos horizontales se verían borrosas.
+    func isOldThumb(_ id: UUID) -> Bool {
+        guard let t = thumbnail(id) else { return false }
+        return max(t.size.width, t.size.height) * t.scale == 480
+    }
+
+    /// Miniatura de la rejilla sacada de la vista previa grande ya guardada (mucho más rápido que revelar la foto otra vez).
+    nonisolated static func thumbFromPreview(_ url: URL) -> Data? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                  kCGImageSourceThumbnailMaxPixelSize: 720]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, o as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg).jpegData(compressionQuality: 0.8)
     }
 
     // MARK: copia de seguridad (.efotos): cabecera JSON + originales + miniaturas, en un único archivo

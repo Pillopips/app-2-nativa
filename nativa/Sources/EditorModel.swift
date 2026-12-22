@@ -236,6 +236,7 @@ final class EditorModel: ObservableObject {
             library.setMask(id, s.mask?.pack())
             s.previewNoFrame = false; s.maskView = false        // la miniatura lleva el marco y no las zonas del pincel
             library.setHDR(id, hdrView)
+            if let f = edit.filterId, f != openedEdit.filterId { EditorPrefs.shared.countUse(f) }      // para «Más usados»
             let e = edit, props = photoProps, hdr = hdrView
             thumbsInFlight.insert(id)
             Task {
@@ -705,10 +706,31 @@ final class EditorModel: ObservableObject {
             thumbsInFlight.remove(it.id)
             if let j = jpg, library.item(it.id) != nil { library.setThumbnail(it.id, jpeg: j) }
         }
+        await sharpenOldThumbnails()
+    }
+
+    /// Pasa a 720 px las miniaturas antiguas (una sola vez por foto). La rejilla se redibuja al acabar, no foto a foto.
+    private func sharpenOldThumbnails() async {
+        var changed = false
+        defer { if changed { library.redrawThumbs() } }
+        for it in library.items where library.isOldThumb(it.id) && !thumbsInFlight.contains(it.id) {
+            if Task.isCancelled || openItem != nil { break }
+            thumbsInFlight.insert(it.id)
+            let url = library.previewURL(it.id), typeId = it.typeId, e = it.edit, name = it.name, hdr = it.hdr ?? true
+            let file = library.originalsDir.appendingPathComponent(it.file), mk = library.maskData(it.id)
+            let jpg: Data? = await Task.detached(priority: .utility) { () -> Data? in
+                if let j = Library.thumbFromPreview(url) { return j }
+                guard let data = try? Data(contentsOf: file) else { return nil }
+                return EditorModel.renderThumb(data, typeId, e, name, hdr, mask: mk)
+            }.value
+            thumbsInFlight.remove(it.id)
+            // si mientras tanto se ha editado, ya tiene su miniatura nueva
+            if let j = jpg, library.item(it.id)?.edit == e { library.setThumbnail(it.id, jpeg: j, redraw: false); changed = true }
+        }
     }
 
     /// Miniatura de una foto de la galería sin abrirla en el editor.
-    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?, _ hdr: Bool, side: CGFloat = 480,
+    nonisolated static func renderThumb(_ data: Data, _ typeId: String?, _ e: Edit, _ name: String?, _ hdr: Bool, side: CGFloat = 720,
                                         mask: Data? = nil) -> Data? {
         defer { ImageEngine.shared.trim() }
         guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
