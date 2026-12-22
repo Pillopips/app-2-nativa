@@ -2,6 +2,8 @@
 
 Última versión publicada: **0.37** (ver `nativa/project.yml`).
 
+**En pausa desde el 22-12-2026**, por decisión del usuario (mucho trabajo en algo muy experimental). No retomar los pendientes hasta que él lo pida.
+
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
 
@@ -54,6 +56,7 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 - Peso del HDR en Media, Alta y Máxima. Poner grano y cambiar de filtro: ¿se mantiene?
 
 ## Pendientes
+- Límites conocidos de la 0.37: Autopista a 100 deja franjas en la cara; en fotos casi negras la silueta a 100 se pierde; los postes finos casi desaparecen con mucho desenfoque; algún mechón grisáceo en el borde del pelo.
 - Ajuste de Dream (sin meter): el «ejemplo 5» (negros más claros y cálidos, más grano) está cerca pero no le convence; se le enseñaron las pruebas B y C (`dream3.py`, `ref=2` y `3`). Falta que elija. En Dream Original queda un cerco verde cuando un cielo amarillo pasa a azul (en las paletas nuevas ya no).
 - Colores vivos del iPhone (P3): el revelado recorta a sRGB al abrir la foto. Para una versión aparte.
 - Filtros: KP5, KP7 y KU1 dan un salto al mover Carácter; hace falta la carta de VSCO con KP5 en Carácter 0 y +3 para saber si VSCO también lo hace.
