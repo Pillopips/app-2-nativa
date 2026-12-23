@@ -22,7 +22,7 @@ Aprobadas por el usuario el 23-12-2026 (son la 0.39, en pruebas en la rama `dev`
 - **Importar:** ver las fotos enteras, no en cuadrados.
 - **Capas**, muy sencillas y con el diseño de la app: otro filtro o efecto, otra foto, fuga de luz o polvo encima, con opacidad y mezcla. La doble exposición se queda como está.
 - **Looks de cámara:** no quitarlos; estudiarlos otra vez y mejorarlos.
-- **RAW:** probar con el motor de la app los de iPhone, Fuji, Canon, Sony, Nikon y otros conocidos.
+- **RAW:** probados 29 de iPhone, Canon, Nikon, Sony, Fuji, Olympus, Panasonic, Ricoh, Leica, Pentax, DJI, Samsung y Google. Arreglado: Nikon, Sony y Ricoh se abrían como miniatura o no se abrían.
 - **Limpieza general.**
 
 Sin hacer nada más:

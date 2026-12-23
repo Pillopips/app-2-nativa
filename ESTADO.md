@@ -20,7 +20,7 @@
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
 ## 0.39 (en preparación)
-Subida a `dev` el 23-12-2026. **Falta**: mirar las láminas, las capturas y la prueba de RAW, y que el usuario diga si quiere el Dream 2.
+En `dev` desde el 23-12-2026. Compila; láminas, capturas en iPhone simulado y RAW vistos y bien. **Falta**: que el usuario diga si quiere el Dream 2 y que dé el visto bueno para pasarla a `main` (publicar). En el iPhone de verdad: los toques (dos toques en el Estudio y al importar, mover una capa de foto con el dedo) y la fluidez con muchas fotos.
 
 - **Dream y Dream · sujeto nítido NO se tocan** (`fx:dream`, `fx:dream-sujeto`): al usuario le gustan como están y van los primeros de la lista.
 - **Dream 2** (`fx:dream2`, `fx:dream2-sujeto`): look nuevo aparte, sacado de los 14 ejemplos del usuario; ocupa el hueco de los 11 antiguos. Falta que el usuario diga si lo quiere. La foto se separa en luz cálida (farolas, atardecer, piel) y ambiente frío (cielo, sombras, gris); cada parte se desenfoca y se revela con la escala de color medida en los ejemplos (`D2_*` en el .metal) y las dos se suman como luz. `StyleFX.sense` mira la foto en pequeño: exposición, balance, desde dónde algo es cálido y cuánto levantar un ambiente muy oscuro.
@@ -33,7 +33,7 @@ Subida a `dev` el 23-12-2026. **Falta**: mirar las láminas, las capturas y la p
 - **Estudio:** dos toques abren el editor.
 - **Importar** (`PhotoImport.swift`): pantalla propia con las fotos enteras. Pide permiso para ver las fotos; sin él, abre el selector de iOS.
 - **Looks de cámara:** Polaroid, Instax, Desechable, Digicam 2000 y Lomo 400 rehechos. En `looks.json` los nuevos se llaman «… 2» con `t` = el nombre que se ve, y los de antes llevan `old`. Flash, Flash sucio y Flash noche, igual.
-- **RAW** (`tools/raw/`, workflow «Prueba de RAW»): 29 archivos de repositorios de prueba de GitHub (raw.pixls.us no deja conectar). Encontró un fallo que ya estaba en la 0.38: iOS dice «TIFF» de los RAW de Nikon, Sony y Ricoh, y se abría su miniatura de 160 × 120 o nada. Ahora el tipo sale de los bytes (`RawSniffer`), y si Apple no conoce un RAW se usa el JPG grande que lleva dentro, avisando.
+- **RAW** (`tools/raw/`, workflow «Prueba de RAW»): 29 archivos de repositorios de prueba de GitHub (raw.pixls.us no deja conectar). Encontró un fallo que ya estaba en la 0.38: iOS dice «TIFF» de los RAW de Nikon, Sony y Ricoh, y se abría su miniatura de 160 × 120 o nada. Ahora el tipo sale de los bytes (`RawSniffer`), y si Apple no conoce un RAW se usa el JPG grande que lleva dentro, avisando. Resultado: los 29 se abren y se exportan bien. 25 se revelan como RAW siempre; los 3 de Fuji, solo con el sistema de Apple más nuevo (macOS 26; en macOS 15 sale su JPG), y la Olympus TG-7 siempre con su JPG. Probar los RAW de uno en uno: con muchos seguidos el Mac de GitHub se queda sin memoria y salen en negro.
 
 Qué mirar en las pruebas: capas con marco, memoria con fotos de 48 MP y capas, Dream e Impreso a tamaño completo y en HDR.
 
