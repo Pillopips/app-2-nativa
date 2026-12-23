@@ -150,6 +150,12 @@ enum SkyFinder {
             inside.sort(); outside.sort()
             guard !outside.isEmpty, !inside.isEmpty else { continue }
             let out = outside[outside.count / 2]
+            // el borde de una luna es un escalón; el resplandor del sol baja poco a poco y no se recorta en redondo
+            let step = turn.compactMap { (c, s) -> Float? in
+                guard let a = at(best.x + (R - 1.5) * c, best.y + (R - 1.5) * s), let b = at(best.x + (R + 1.5) * c, best.y + (R + 1.5) * s) else { return nil }
+                return S[a] - S[b]
+            }.sorted()
+            guard step[step.count / 2] > 0.4 * (inside[inside.count / 2] - out) else { continue }
             if inside[inside.count / 2] - out > (small ? 15 : 8), inside[inside.count / 4] > out - (small ? 0 : 3) { found.append((best.x, best.y, R, out)) }
         }
         return found
@@ -180,6 +186,19 @@ enum SkyFinder {
                 around[i] = 1
                 if d < c.r + 0.3 { ob[i] = 1 }
             } }
+        }
+        // el sol: lo quemado, compacto y más claro que su resplandor (que no tiene borde: se funde solo con el cielo pintado)
+        let hot = (0..<n).map { $0 < min(n, (yh + 1) * w) && near[$0] > 0.5 && pm[$0] < 0.5 && L0[$0] > 96 }
+        for c in components(hot, w, h) where c.count > 12 && c.count * 33 < n {
+            var one = [Float](repeating: 0, count: n)
+            for p in c { one[p] = 1 }
+            let far = dilate(one, w, h, max(3, Int(0.03 * Float(w)))), close = dilate(one, w, h, max(2, Int(0.015 * Float(w))))
+            let ring = (0..<n).filter { far[$0] > 0.5 && close[$0] < 0.5 }
+            let xs = c.map { $0 % w }, ys = c.map { $0 / w }
+            let bw = Float(xs.max()! - xs.min()! + 1), bh = Float(ys.max()! - ys.min()! + 1)
+            guard !ring.isEmpty, pct(ring.map { L0[$0] }, 0.7) < 90, max(bw, bh) / min(bw, bh) < 2.2, Float(c.count) > 0.35 * bw * bh else { continue }
+            for p in c { ob[p] = 1 }
+            for i in 0..<n where far[i] > 0.5 && L0[i] > 50 { around[i] = 1 }
         }
         for th in steps {
             let taken = dilate(ob, w, h, 1)

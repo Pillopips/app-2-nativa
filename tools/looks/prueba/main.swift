@@ -82,6 +82,7 @@ for (k, l) in cams { pairs.append(edit(LookLibrary.id(k, l.title))); pairs.appen
 sheet(only(["retrato", "mesa", "fiesta1", "fiesta2", "shibuya", "gato", "sol"]).map { row($0.1, pairs) }, "C-camara")
 // 4. Capas: Dream encima al 50 % con cada mezcla, otra foto, fuga, polvo, y dos capas con marco
 let first = FilterLibrary.shared.filters.first?.id
+try? FileManager.default.createDirectory(at: LayerImages.shared.dir, withIntermediateDirectories: true)
 if let other = only(["luna1", "atardecer"]).first?.1, let jpg = try? other.exportSDR(Edit(), quality: 0.9), let img = LayerImages.shared.store(jpg) {
     var stacks: [[Layer]] = [[]]
     for m in Layer.mixes { stacks.append([layer(.filter("fx:dream2"), 0.5, m.0)]) }
