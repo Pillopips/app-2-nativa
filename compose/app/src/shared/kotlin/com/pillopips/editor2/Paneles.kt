@@ -37,7 +37,7 @@ import kotlin.random.Random
     Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(top = 8.dp)) {
         when (f.tipo) { "strength" -> Intensidad(m); "hsl" -> Hsl(m, idx) { idx = it }; "split" -> Dividido(m, idx) { idx = it }; "grain" -> PanelGrano(m); "borders" -> Bordes(m); "crop" -> Recorte(m); "curves" -> Curvas(m, idx) { idx = it }; else -> Sueltos(m, f) }
     }
-    val e = m.edicion; val on = when (f.tipo) { "strength" -> e.fuerza != 1f || e.caracter != 0f || e.calidez != 0f || e.fxBlur != 1f || e.fxPal != 0 || e.fxGrain != 1f; "crop" -> !e.geo.recta; "curves" -> e.curvas.any { it != RECTA }; else -> e.tocado(f.ids) }
+    val e = m.edicion; val on = when (f.tipo) { "strength" -> e.fuerza != 1f || e.caracter != 0f || e.calidez != 0f || e.fxBlur != 1f || e.fxPal != 0 || e.fxGrain != 1f || e.fxSharp != Datos.nitido(e.filtro) || e.fxSil != 0f; "crop" -> !e.geo.recta; "curves" -> e.curvas.any { it != RECTA }; else -> e.tocado(f.ids) }
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Boton("i-x", 26.dp, caja = 52.dp, f = no)
         // tocar el nombre restablece la herramienta
@@ -55,9 +55,11 @@ import kotlin.random.Random
     if (sub > 0) Deslizador("Carácter", e.caracter, -6f, 6f, 0f, s(e.caracter), null, fija) { m.cambia(m.edicion.copy(caracter = d(it))) }
     if (sub > 1) Deslizador("Calidez", e.calidez, -6f, 6f, 0f, s(e.calidez), null, fija) { m.cambia(m.edicion.copy(calidez = d(it))) }
     if (fx) {
-        Deslizador("Desenfoque", e.fxBlur * 100, 0f, if (id == "fx:dream2") 200f else 100f, 100f, "${Math.round(e.fxBlur * 100)}", null, fija) { m.cambia(m.edicion.copy(fxBlur = Math.round(it) / 100f)) }
+        Deslizador("Desenfoque", e.fxBlur * 100, 0f, if (id.startsWith("fx:dream2")) 200f else 100f, 100f, "${Math.round(e.fxBlur * 100)}", null, fija) { m.cambia(m.edicion.copy(fxBlur = Math.round(it) / 100f)) }
         Deslizador("Ruido", e.fxGrain * 100, 0f, 200f, 100f, "${Math.round(e.fxGrain * 100)}", null, fija) { m.cambia(m.edicion.copy(fxGrain = Math.round(it) / 100f)) }
-        Datos.paletas[id]?.let { ps -> FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp), 10.dp) { ps.forEachIndexed { k, (n, c) -> val on = e.fxPal == k; Column(Modifier.widthIn(min = 54.dp), horizontalAlignment = Alignment.CenterHorizontally) { Punto(on, 30.dp, Brush.verticalGradient(c.map { hex(it) })) { m.pon(e.copy(fxPal = k)) }; Texto(n, 11f, if (on) Color.White else C.apagado, if (on) FontWeight.SemiBold else FontWeight.Normal) } } } }
+        Datos.paletas(id)?.let { ps -> FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp), 10.dp) { ps.forEachIndexed { k, (n, c) -> val on = e.fxPal == k; Column(Modifier.widthIn(min = 54.dp), horizontalAlignment = Alignment.CenterHorizontally) { Punto(on, 30.dp, Brush.verticalGradient(c.map { hex(it) })) { m.pon(e.copy(fxPal = k)) }; Texto(n, 11f, if (on) Color.White else C.apagado, if (on) FontWeight.SemiBold else FontWeight.Normal) } } } }
+        Deslizador("Sujeto nítido", e.fxSharp * 100, 0f, 100f, Datos.nitido(id) * 100, "${Math.round(e.fxSharp * 100)}", null, fija) { m.cambia(m.edicion.copy(fxSharp = Math.round(it) / 100f)) }
+        if (!id.startsWith("fx:impreso")) Deslizador("Silueta", e.fxSil * 100, 0f, 100f, 0f, "${Math.round(e.fxSil * 100)}", null, fija) { m.cambia(m.edicion.copy(fxSil = Math.round(it) / 100f)) }
     }
 }
 @Composable private fun ColumnScope.Hsl(m: Modelo, k: Int, sel: (Int) -> Unit) {
@@ -140,7 +142,7 @@ object Medida {
     fun mide(s: Long, w: Int, h: Int): String {
         val b = java.nio.ByteBuffer.allocateDirect(64 shl 20); val o = StringBuilder("Editor 2 ${Sistema.version} · ${Sistema.aparato}\n${Motor.nombre()}\nFoto $w × $h · vista ${Sistema.ladoVista}\n${Motor.comprueba()}\n\n")
         fun t(f: () -> Unit): Long { val t0 = System.nanoTime(); f(); return (System.nanoTime() - t0) / 1_000_000 }
-        listOf("Sin ajustes" to Edicion(), "Filtro AU1" to Edicion(filtro = "Agfa AU1"), "Filtro + ajustes + grano" to Edicion(filtro = "Agfa AU1").con(mapOf("exposure" to 0.2f, "contrast" to 0.2f, "clarity" to 0.3f, "grain" to 0.4f)), "Dream" to Edicion(filtro = "fx:dream"), "Dream 2" to Edicion(filtro = "fx:dream2"), "Impreso 70" to Edicion(filtro = "fx:impreso"))
+        listOf("Sin ajustes" to Edicion(), "Filtro AU1" to Edicion(filtro = "Agfa AU1"), "Filtro + ajustes + grano" to Edicion(filtro = "Agfa AU1").con(mapOf("exposure" to 0.2f, "contrast" to 0.2f, "clarity" to 0.3f, "grain" to 0.4f)), "Dream" to Edicion(filtro = "fx:dream"), "Dream 2" to Edicion(filtro = "fx:dream2"), "Impreso 70 (la primera vez busca a la persona)" to Edicion(filtro = "fx:impreso"), "Impreso arcoíris" to Edicion().conFiltro("fx:impreso-arcoiris"))
             .forEach { (n, e) -> val j = e.json(); val a = t { Motor.vista(s, j, false, b) }; val r = (0 until 8).map { t { Motor.vista(s, j, false, b) } }.sorted()[4]; o.append("$n: $r ms (la primera vez, $a ms)\n") }
         listOf("Exportar con filtro" to Edicion(filtro = "Agfa AU1"), "Exportar con Dream 2" to Edicion(filtro = "fx:dream2")).forEach { (n, e) -> var k = 0; val a = t { k = Motor.exporta(s, e.json(), false, 95).size }; o.append("$n: ${"%.1f".format(java.util.Locale.ROOT, a / 1000.0).replace('.', ',')} s (${k / 1024 / 1024} MB)\n") }
         return o.toString().also { println("EDITOR2-MEDIDA\n$it\nEDITOR2-FIN") }

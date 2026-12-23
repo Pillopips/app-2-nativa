@@ -18,3 +18,5 @@ pub fn comprueba() -> R<Vec<(String, f32, u8)>> {
 pub fn resumen() -> String {
     match comprueba() { Ok(v) => { let (n, a, x) = v.iter().max_by_key(|x| x.2).unwrap().clone(); if x <= 4 { format!("Colores: iguales que en el iPhone ({} pruebas, diferencia máxima {x} de 255)", v.len()) } else { format!("Colores: ALGO DISTINTO en «{n}» (media {a:.2}, máxima {x})") } } Err(e) => format!("Colores: no se han podido comprobar ({e})") }
 }
+/// Busca a la persona de la muestra: qué parte de la foto ocupa (la prueba de que las redes van bien en esta gráfica).
+pub fn sujeto() -> R<f32> { let mut s = Sesion::abre(FOTO.to_vec(), 2048)?; s.sujeto()?; Ok(s.sujeto_ocupa()) }

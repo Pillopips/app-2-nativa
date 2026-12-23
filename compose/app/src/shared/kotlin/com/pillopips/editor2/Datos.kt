@@ -28,8 +28,11 @@ object Datos {
     private fun looks(k: String) = lk.getJSONArray(k).mapa { val j = it as JSONObject; Preajuste("look:$k:${j.getString("name")}", j.optString("t", j.getString("name")), k, j.getJSONArray("c").textos(), j.getJSONObject("d").numeros(), j.optBoolean("old")) }
     val pelicula = looks("film"); val tendencia = looks("trend"); val looks = looks("looks")
     val dream = listOf(
-        Preajuste("fx:dream", "Dream", "Dream", listOf("#1b2a4a", "#c2443a", "#e7c39a")), Preajuste("fx:dream2", "Dream 2", "Dream", listOf("#26336a", "#b23b2b", "#e39640")),
-        Preajuste("fx:impreso", "Impreso 70", "Impreso", listOf("#2a2220", "#3f7f86", "#e9c98a")))
+        Preajuste("fx:dream", "Dream", "Dream", listOf("#1b2a4a", "#c2443a", "#e7c39a")), Preajuste("fx:dream-sujeto", "Dream · sujeto nítido", "Dream", listOf("#1b2a4a", "#c2443a", "#f2e2c8")), Preajuste("fx:dream2", "Dream 2", "Dream", listOf("#26336a", "#b23b2b", "#e39640")), Preajuste("fx:dream2-sujeto", "Dream 2 · sujeto nítido", "Dream", listOf("#26336a", "#c2443a", "#f0c48a")),
+        Preajuste("fx:impreso", "Impreso 70", "Impreso", listOf("#2a2220", "#3f7f86", "#e9c98a")), Preajuste("fx:impreso-rosa", "Impreso 70 · rosa", "Impreso", listOf("#2a2220", "#d9687a", "#f0b48c")), Preajuste("fx:impreso-arcoiris", "Impreso 70 · arcoíris", "Impreso", listOf("#4f8c9c", "#c7a04a", "#f08a86")))
+    /** «Sujeto nítido» con el que empieza cada look: los «· sujeto nítido» y los Impreso, al máximo. */
+    fun nitido(id: String?) = if (id != null && (id.endsWith("-sujeto") || id.startsWith("fx:impreso"))) 1f else 0f
+    fun paletas(id: String) = paletas[id.removeSuffix("-sujeto")]
     val todos: Map<String, Preajuste> = (filtros + pelicula + tendencia + looks + dream).associateBy { it.id }
 
     private fun items(a: JSONArray) = a.mapa { if (it is JSONArray) Item(it.getString(0), it.optString(1, it.getString(0))) else Item(it.toString(), porId[it.toString()]?.nombre ?: it.toString()) }
@@ -55,9 +58,10 @@ object Datos {
         Herramienta("vignette", "Estampa", "t-vig"), Herramienta("grainT", "Grano", "i-grain", granoIds), Herramienta("fade", "Descoloración", "t-fade"), Herramienta("rolloff", "Suavizar luces", "t-roll"), Herramienta("split", "Tono dividido", "t-split", divididoIds),
         Herramienta("borders", "Bordes", "i-frame", marcoIds), Herramienta("hsl", "HSL", "t-hsl", hslIds), Herramienta("curves", "Curvas", "i-curves", emptyList()))
 
-    val paletas: Map<String, List<Pair<String, List<String>>>> = mapOf(
+    private val paletas: Map<String, List<Pair<String, List<String>>>> = mapOf(
         "fx:dream" to listOf("Original" to listOf("#1b4a7a", "#b01c14", "#ffcc94"), "Petróleo" to listOf("#125c58", "#b01c14", "#ffd699"), "Violeta" to listOf("#3a1c8a", "#c22a50", "#ffc7b8"), "Brasa" to listOf("#5a0f22", "#d0480e", "#ffc26b"), "Esmeralda" to listOf("#0f5a34", "#b8300e", "#ffe08f"), "Térmico" to listOf("#c8200e", "#f0c020", "#86e6d0")),
-        "fx:dream2" to listOf("Original" to listOf("#3b4a86", "#b23b2b", "#e39640"), "Petróleo" to listOf("#265474", "#b4382f", "#de924e"), "Violeta" to listOf("#46488d", "#b53630", "#ec846a"), "Brasa" to listOf("#3e4e5e", "#aa4224", "#d89248"), "Esmeralda" to listOf("#2e5652", "#ba3419", "#c49a22"), "Térmico" to listOf("#b83321", "#d88a2a", "#88ce96")))
+        "fx:dream2" to listOf("Original" to listOf("#3b4a86", "#b23b2b", "#e39640"), "Petróleo" to listOf("#265474", "#b4382f", "#de924e"), "Violeta" to listOf("#46488d", "#b53630", "#ec846a"), "Brasa" to listOf("#3e4e5e", "#aa4224", "#d89248"), "Esmeralda" to listOf("#2e5652", "#ba3419", "#c49a22"), "Térmico" to listOf("#b83321", "#d88a2a", "#88ce96")),
+        "fx:impreso-arcoiris" to listOf("Clásico" to listOf("#4a86a2", "#809c52", "#e69642", "#fd8282"), "Petróleo" to listOf("#185264", "#548082", "#da625c", "#face96"), "Violeta" to listOf("#2c3e7a", "#a654a6", "#fa8484", "#ffb884"), "Brasa" to listOf("#48264a", "#c83c40", "#fca642", "#ffd874"), "Esmeralda" to listOf("#1e4e66", "#42a06c", "#ced268", "#fce28a"), "Térmico" to listOf("#543674", "#f27432", "#deda54", "#80e2d6"), "Pastel" to listOf("#acaad8", "#b8dcba", "#f4e6b0", "#ffb0b4")))
 
     /** Ajustes que no se suman: si no los has tocado, manda el look. */
     val tonos = setOf("leakHue", "leakAngle", "leakType", "leakSeed", "dustSeed", "shHue", "hiHue", "midHue", "dzMode", "dzAngle", "dzFocusPos", "dzTintHue", "dzGlowMode", "dzGlowHue", "dzHalHue", "dzGrainMode", "frStyle", "frThick", "frHue", "frSat", "frLum", "frRound", "frShadow", "frRough", "frSeed")

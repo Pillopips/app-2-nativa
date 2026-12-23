@@ -34,7 +34,7 @@ pub fn busca(px: &[u8], w: usize, h: usize) -> Option<Luna> {
             cielo.sort_by(f32::total_cmp); dentro.sort_by(f32::total_cmp);
             let ring = cuantil(&cielo, 0.8); let (p2, p10, p50, p90) = (cuantil(&dentro, 0.02), cuantil(&dentro, 0.1), cuantil(&dentro, 0.5), cuantil(&dentro, 0.9));
             let quemado = dentro.iter().filter(|v| **v > 0.97).count() as f32 / dentro.len() as f32;
-            if !(p50 >= 0.55 && p90 >= 0.72 && cuantil(&cielo, 0.9) - cuantil(&cielo, 0.1) <= 0.11 && p10 - ring >= 0.10 && p50 - ring >= 0.22 && quemado <= 0.55 && p90 - p10 >= 0.012) { continue; }
+            if !(p50 >= 0.55 && p90 >= 0.72 && cuantil(&cielo, 0.9) - cuantil(&cielo, 0.1) <= 0.11 && p10 - ring >= 0.10 && p50 - ring >= 0.22 && quemado <= 0.55 && p90 - p10 >= 0.012 && p90 - p10 <= 0.45) { continue; }
             let mut c = [0f32; 3]; for p in ids { if (y[p] - p50).abs() <= 0.02 { let q = rgb(p); for k in 0..3 { c[k] += q[k]; } } } let l = luma(c).max(1e-4);
             let q = Luna { x: (cx + 0.5) / w as f32, y: (cy + 0.5) / h as f32, r: r / m, ring, p2, p10, p50, p90, col: c.map(|v| v / l), cielo: sc.map(|v| v / cielo.len() as f32) };
             match vistas.iter_mut().find(|o| ((o.x - q.x) * w as f32).hypot((o.y - q.y) * h as f32) < o.r.max(q.r) * m) {

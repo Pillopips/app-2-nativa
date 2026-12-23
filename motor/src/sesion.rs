@@ -1,9 +1,9 @@
 //! Una foto abierta: copia reducida para la vista previa, desenfoque para los efectos, y la exportación a tamaño completo por trozos.
-use crate::{datos::datos, dream, edicion::{con_marco, lienzo, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{Hecho, Looks, Sitio, Tipo}, luna::{self, Luna}, polvo};
+use crate::{datos::datos, dream, edicion::{con_marco, lienzo, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{Hecho, Looks, Sitio, Tipo}, luna::{self, Luna}, polvo, red::{self, Red}};
 
 pub struct Sesion {
     g: &'static Gpu, pub w: u32, pub h: u32, pub p3: bool, datos_foto: std::sync::Arc<Vec<u8>>, proxy: Tex, blur: Tex, mini: Option<Tex>, stats: [f32; 4], piel: f32,
-    luts: Vec<(String, Tex, [f32; 8])>, luna: Option<Option<Luna>>, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_mini: Looks, polvo: Option<(i64, Tex)>, pub reducida: bool,
+    luts: Vec<(String, Tex, [f32; 8])>, luna: Option<Option<Luna>>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_mini: Looks, polvo: Option<(i64, Tex)>, pub reducida: bool,
 }
 /// Dónde cae la salida dentro de la foto (Placement).
 #[derive(Clone, Copy)]
@@ -36,7 +36,7 @@ impl Sesion {
         let full = g.sube8(&f.px, f.w, f.h); let mut e = g.enc(); let (pw, ph) = tam(lado as f32); let proxy = g.tex(pw, ph); g.escala(&mut e, &full, &proxy, true, f.p3);
         g.envia(e); drop(full); let mut e = g.enc(); let (bw, bh) = tam(1024.); let base = g.tex(bw, bh); g.escala(&mut e, &proxy, &base, true, false); let blur = g.tex_mips(bw, bh); g.copia(&mut e, &base, &blur); g.mips(&mut e, &blur);
         let (sw, sh) = tam(96.); let s = g.tex(sw, sh); g.escala(&mut e, &proxy, &s, true, false); let (stats, piel) = g.lee8(e, &s, sw, sh, false, estadisticas)?;
-        Ok(Sesion { g, w: f.w, h: f.h, p3: f.p3, datos_foto: bytes, proxy, blur, mini: None, stats, piel, luts: vec![], luna: None, grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_mini: Default::default(), polvo: None, reducida })
+        Ok(Sesion { g, w: f.w, h: f.h, p3: f.p3, datos_foto: bytes, proxy, blur, mini: None, stats, piel, luts: vec![], luna: None, persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_mini: Default::default(), polvo: None, reducida })
     }
 
     /// La tabla del filtro y cómo dejar la luna de la foto (si hay) para ese filtro.
@@ -53,6 +53,20 @@ impl Sesion {
         }
         Ok(self.luna.flatten())
     }
+    /// Máscara del sujeto (una vez por foto): las personas y, si no hay, un objeto o un animal que destaque sin dudas. En una calle o un paisaje, nada.
+    pub fn sujeto(&mut self) -> R<Option<Tex>> {
+        if self.persona.is_none() {
+            let n = red::LADO as u32; let t = self.g.tex(n, n); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); let px = self.g.lee_f(e, &t)?; let rgb: Vec<f32> = px.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]].map(|v| v.clamp(0., 1.))).collect();
+            // cuánto ocupa y cuánto duda (lo que no es ni 0 ni 1)
+            let mide = |m: &[f32]| { let k = m.len() as f32; (m.iter().filter(|v| **v > 0.5).count() as f32 / k, m.iter().map(|v| 4. * v * (1. - v)).sum::<f32>() / m.iter().sum::<f32>().max(1e-3)) };
+            let mut m = red::mascara(self.g, Red::Personas, &rgb)?; let (a, d) = mide(&m); let mut vale = a > 0.0008 && (d < 0.40 || (a < 0.008 && d < 0.55));
+            if !vale { m = red::mascara(self.g, Red::Objetos, &rgb)?; let (a, d) = mide(&m); vale = a > 0.003 && d < 0.30; }
+            self.ocupa = if vale { mide(&m).0 } else { 0. };
+            self.persona = Some(vale.then(|| self.g.sube_f(&m.iter().flat_map(|v| [*v, 0., 0., 1.]).collect::<Vec<_>>(), n, n)));
+        }
+        Ok(self.persona.clone().flatten())
+    }
+    pub fn sujeto_ocupa(&self) -> f32 { self.ocupa }
     fn largo_recorte(&self, e: &Edicion) -> f32 { let r = e.geo.recorte(self.w as f32, self.h as f32, false); r.0.max(r.1).max(1.) }
     fn lugar(&self, e: &Edicion, sc: f32, todo: bool, marco: bool) -> Lugar {
         let r = e.geo.recorte(self.w as f32, self.h as f32, todo); let (w, h) = (((r.0 * sc).round() as u32).max(1), ((r.1 * sc).round() as u32).max(1)); let (cw, ch) = lienzo(e, w, h, marco && !todo);
@@ -92,7 +106,9 @@ impl Sesion {
         let ug = self.pon_grano(e, esc_sal)?.map(|g| (g, (1. / esc_sal) as f32, (self.largo_recorte(e) / 4032.).powf(-0.33).clamp(0.5, 2.5)));
         let suav = if e.p("dzBlur") > 0. { let r = e.geo.recorte(self.w as f32, self.h as f32, false); (0.045 * e.p("dzBlur") * self.w.max(self.h) as f32 / r.0.max(1.)).min(0.08) } else { 0. };
         let s = Sitio { out: [l.w as f32, l.h as f32], off: [l.ox, l.oy], src: [src.w as f32, src.h as f32], m: l.m, marco: marco && con_marco(e) };
-        let lk = if mini { &mut self.looks_mini } else { &mut self.looks }; Ok((lk.prepara(self.g, tipo, e, &pre, src, None, suav, s, w, h, ug)?, pre))
+        // en una gráfica simulada las miniaturas no esperan a buscar al sujeto
+        let falta = !matches!(tipo, Tipo::Dream | Tipo::Dream2) || e.fx_sil > 0. || e.fx_sharp > 0.; let pm = if !falta { None } else if mini && self.g.info.device_type == wgpu::DeviceType::Cpu { self.persona.clone().flatten() } else { self.sujeto()? };
+        let lk = if mini { &mut self.looks_mini } else { &mut self.looks }; Ok((lk.prepara(self.g, tipo, e, &pre, src, pm.as_ref(), suav, s, w, h, ug)?, pre))
     }
 
     fn pinta(&mut self, src: Tex, e0: &Edicion, todo: bool, marco: bool, mini: bool) -> R<(wgpu::CommandEncoder, Tex)> {

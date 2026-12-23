@@ -37,7 +37,7 @@ val RECTA: Puntos = listOf(0f to 0f, 1f to 1f)
 /** La edición de una foto. Se guarda con el mismo JSON que la app de iPhone. */
 data class Edicion(
     val v: Map<String, Float> = emptyMap(), val filtro: String? = null, val fuerza: Float = 1f, val caracter: Float = 0f, val calidez: Float = 0f, val fxBlur: Float = 1f, val fxPal: Int = 0, val fxGrain: Float = 1f,
-    val fGrain: Float = 1f, val curvas: List<Puntos> = List(4) { RECTA }, val geo: Geo = Geo()
+    val fxSharp: Float = 0f, val fxSil: Float = 0f, val fGrain: Float = 1f, val curvas: List<Puntos> = List(4) { RECTA }, val geo: Geo = Geo()
 ) {
     private val look get() = filtro?.let { Datos.todos[it] }?.d ?: emptyMap()
     /** Tu valor, sin lo que pone el look. */
@@ -49,13 +49,15 @@ data class Edicion(
     fun con(m: Map<String, Float>) = m.entries.fold(this) { e, (k, x) -> e.con(k, x) }
     fun sin(ids: Collection<String>) = copy(v = v - ids.toSet())
     fun tocado(ids: Collection<String>) = ids.any { it in v }
-    fun conFiltro(id: String?) = copy(filtro = id, fuerza = 1f, caracter = 0f, calidez = 0f, fxBlur = 1f, fxPal = 0, fxGrain = 1f, fGrain = if (id?.let { Datos.todos[it] }?.d?.containsKey("grain") == true && mio("grain") > 0f) 0f else 1f)
+    fun conFiltro(id: String?) = copy(filtro = id, fuerza = 1f, caracter = 0f, calidez = 0f, fxBlur = 1f, fxPal = 0, fxGrain = 1f, fxSharp = Datos.nitido(id), fxSil = 0f, fGrain = if (id?.let { Datos.todos[it] }?.d?.containsKey("grain") == true && mio("grain") > 0f) 0f else 1f)
     val conMarco get() = ve("frStyle") > 0.5f && ve("frThick") > 0.001f
     val limpia get() = this == Edicion()
+    /** ¿Hace falta saber dónde está la persona? */
+    val usaSujeto get() = filtro?.startsWith("fx:") == true && (fxSharp > 0f || fxSil > 0f || filtro.startsWith("fx:impreso"))
 
     fun json(): String = JSONObject().apply {
         put("values", JSONObject().also { o -> v.forEach { (k, x) -> o.put(k, x.toDouble()) } }); filtro?.let { put("filterId", it) }
-        put("strength", fuerza.toDouble()); put("fChar", caracter.toDouble()); put("fWarm", calidez.toDouble()); put("fxBlur", fxBlur.toDouble()); put("fxPal", fxPal); put("fxGrain", fxGrain.toDouble()); put("fGrain", fGrain.toDouble())
+        put("strength", fuerza.toDouble()); put("fChar", caracter.toDouble()); put("fWarm", calidez.toDouble()); put("fxBlur", fxBlur.toDouble()); put("fxPal", fxPal); put("fxGrain", fxGrain.toDouble()); put("fxSharp", fxSharp.toDouble()); put("fxSil", fxSil.toDouble()); put("fGrain", fGrain.toDouble())
         put("curves", JSONObject().also { o -> listOf("m", "r", "g", "b").forEachIndexed { i, k -> o.put(k, JSONArray(curvas[i].map { JSONArray(listOf(it.first.toDouble(), it.second.toDouble())) })) } })
         put("geo", JSONObject().apply { put("angle", geo.angulo.toDouble()); put("quarter", geo.cuarto); put("flip", geo.espejo); put("aspect", geo.aspecto); put("w", geo.w.toDouble()); put("h", geo.h.toDouble()); put("ox", geo.ox.toDouble()); put("oy", geo.oy.toDouble()) })
     }.toString()
@@ -66,7 +68,7 @@ data class Edicion(
         fun f(o: JSONObject, k: String, d: Float) = o.optDouble(k, d.toDouble()).toFloat()
         val g = j.optJSONObject("geo") ?: JSONObject(); val c = j.optJSONObject("curves")
             Edicion((j.optJSONObject("values")?.numeros() ?: emptyMap()).filter { (k, x) -> Datos.porId[k]?.let { a -> kotlin.math.abs(a.def - x) > 1e-6f } ?: false }, if (j.isNull("filterId")) null else j.optString("filterId").ifEmpty { null },
-                f(j, "strength", 1f), f(j, "fChar", 0f), f(j, "fWarm", 0f), f(j, "fxBlur", 1f), j.optInt("fxPal"), f(j, "fxGrain", 1f), f(j, "fGrain", 1f),
+                f(j, "strength", 1f), f(j, "fChar", 0f), f(j, "fWarm", 0f), f(j, "fxBlur", 1f), j.optInt("fxPal"), f(j, "fxGrain", 1f), f(j, "fxSharp", 0f), f(j, "fxSil", 0f), f(j, "fGrain", 1f),
                 listOf("m", "r", "g", "b").map { k -> c?.optJSONArray(k)?.mapa { val p = it as JSONArray; p.getDouble(0).toFloat() to p.getDouble(1).toFloat() }?.takeIf { it.size >= 2 } ?: RECTA },
                 Geo(f(g, "angle", 0f), g.optInt("quarter"), g.optBoolean("flip"), g.optString("aspect", "orig"), f(g, "w", 0f), f(g, "h", 0f), f(g, "ox", 0f), f(g, "oy", 0f)))
         }.getOrDefault(Edicion())

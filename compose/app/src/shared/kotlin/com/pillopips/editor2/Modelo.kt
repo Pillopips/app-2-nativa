@@ -28,7 +28,7 @@ class Modelo(val foto: FotoGuardada) {
     private val historia = mutableStateListOf(alEntrar); var paso by mutableStateOf(0); private set
     val puedeDeshacer get() = paso > 0; val puedeRehacer get() = paso < historia.size - 1; val hayCambios get() = edicion != alEntrar
 
-    private val cerrojo = ReentrantLock(); private val hay = cerrojo.newCondition(); private var pide: Pair<Edicion, Boolean>? = null; private val colaMinis = ArrayDeque<String>(); private val tareas = ArrayDeque<(Long) -> Unit>(); private var fin = false
+    private val cerrojo = ReentrantLock(); private val hay = cerrojo.newCondition(); private var pide: Pair<Edicion, Boolean>? = null; private val colaMinis = ArrayDeque<String>(); private val tareas = ArrayDeque<(Long) -> Unit>(); private var fin = false; private var sujetoVisto = false
     private var buf = ByteBuffer.allocateDirect(16 shl 20).order(ByteOrder.nativeOrder())
 
     init {
@@ -40,7 +40,11 @@ class Modelo(val foto: FotoGuardada) {
                 while (true) {
                     var p: Pair<Edicion, Boolean>? = null; var t: ((Long) -> Unit)? = null; var mi: String? = null
                     cerrojo.withLock { while (!fin && pide == null && tareas.isEmpty() && colaMinis.isEmpty()) hay.await(); if (fin && tareas.isEmpty()) return@thread; p = pide; pide = null; if (p == null) t = tareas.removeFirstOrNull(); if (p == null && t == null) mi = colaMinis.removeFirstOrNull() }
-                    p?.let { (e, todo) -> val t0 = System.nanoTime(); vista = pinta { b -> Motor.vista(s, e.json(), todo, b) }; milis = (System.nanoTime() - t0) / 1_000_000 }
+                    p?.let { (e, todo) ->
+                        // la primera vez que un look necesita saber dónde está la persona, hay que buscarla (una vez por foto)
+                        val busca = e.usaSujeto && !todo && !sujetoVisto; if (busca) { sujetoVisto = true; ocupado = true; aviso = "Buscando a la persona…" }
+                        val t0 = System.nanoTime(); vista = pinta { b -> Motor.vista(s, e.json(), todo, b) }; milis = (System.nanoTime() - t0) / 1_000_000; if (busca) ocupado = false
+                    }
                     t?.invoke(s); mi?.let { id -> runCatching { pinta { b -> Motor.miniatura(s, id.ifEmpty { null }, b) }?.let { minis[id] = it } } }
                 }
             } catch (e: Throwable) { error = e.message ?: e.toString(); ocupado = false } finally { if (s != 0L) Motor.cierra(s) }

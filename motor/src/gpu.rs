@@ -247,7 +247,7 @@ impl Gpu {
         e.copy_buffer_to_buffer(&a, 0, &b, 0, size);
         self.envia(e); self.mapa(&b, f)
     }
-    fn mapa<T>(&self, b: &Buffer, f: impl FnOnce(&[u8]) -> T) -> R<T> {
+    pub fn mapa<T>(&self, b: &Buffer, f: impl FnOnce(&[u8]) -> T) -> R<T> {
         let (tx, rx) = std::sync::mpsc::channel(); b.slice(..).map_async(MapMode::Read, move |r| { let _ = tx.send(r); });
         self.dev.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
         if let Some(m) = FALLO.lock().unwrap_or_else(|p| p.into_inner()).take() { return Err(m.lines().take(6).collect::<Vec<_>>().join(" ")); }

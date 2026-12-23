@@ -3,9 +3,23 @@ use editor2::{edicion::Edicion, gpu::gpu, sesion::Sesion};
 use std::time::Instant;
 fn main() {
     let a: Vec<String> = std::env::args().collect(); let t = Instant::now(); println!("{}", gpu().map(|g| g.nombre()).unwrap_or_else(|e| e)); println!("arranque {:?}", t.elapsed());
-    if a.len() < 3 { println!("{}", editor2::muestras::resumen()); for (n, m, x) in editor2::muestras::comprueba().unwrap() { println!("  {n}: media {m:.3}, máxima {x}"); } return; }
+    if a.get(2).is_some_and(|v| v == "--red") {            // solo la red: entrada.f32 (320 × 320 × 3) → salida.f32
+        let v: Vec<f32> = std::fs::read(&a[1]).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(); let t = Instant::now();
+        let o = editor2::red::mascara(gpu().unwrap(), if a[4] == "objetos" { editor2::red::Red::Objetos } else { editor2::red::Red::Personas }, &v).unwrap(); println!("red {:?}", t.elapsed()); std::fs::write(&a[3], bytemuck::cast_slice(&o)).unwrap(); return;
+    }
+    if a.get(1).is_some_and(|v| v == "--cielo") {          // solo el cielo: ancho alto entrada.f32 salida.f32 [sujeto.f32], como tools/procesador/cielo
+        let lee = |f: &String| -> Vec<f32> { std::fs::read(f).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() }; let (w, h) = (a[2].parse().unwrap(), a[3].parse().unwrap()); let (px, su) = (lee(&a[4]), a.get(6).map(lee).unwrap_or_default()); let t = Instant::now();
+        let Some(c) = editor2::cielo::busca(&px, w, h, &su, false) else { println!("sin cielo"); return };
+        println!("{} ms horizonte {:.3} luna {} parecido {:.3}", t.elapsed().as_millis(), c.horizonte, (0..w * h).filter(|i| c.luna[i * 4] > 0.5).count(), editor2::cielo::parecido(&px, w, h, &c, &su));
+        std::fs::write(&a[5], bytemuck::cast_slice(&[c.loc, c.reach, c.luna].concat())).unwrap(); return;
+    }
+    if a.len() < 3 { println!("{}", editor2::muestras::resumen()); for (n, m, x) in editor2::muestras::comprueba().unwrap() { println!("  {n}: media {m:.3}, máxima {x}"); } let t = Instant::now(); println!("Persona: ocupa {:.3} de la foto ({:?})", editor2::muestras::sujeto().unwrap(), t.elapsed()); return; }
     let t = Instant::now(); let mut s = Sesion::abre(std::fs::read(&a[1]).unwrap(), a.get(4).and_then(|v| v.parse().ok()).unwrap_or(2048)).unwrap(); println!("abrir {}x{} p3={} {:?}", s.w, s.h, s.p3, t.elapsed()); let t = Instant::now(); if let Some(l) = s.la_luna().unwrap() { println!("luna en {:.3},{:.3} r={:.4} {:?}", l.x, l.y, l.r, t.elapsed()); }
     let e = Edicion::de_json(&a[3]);
     if a[2].ends_with(".jpg") { let t = Instant::now(); let b = s.exporta(&e, false, 95).unwrap(); println!("exportar {:?} · {} KB", t.elapsed(), b.len() / 1024); std::fs::write(&a[2], b).unwrap(); return; }
-    for i in 0..4 { let t = Instant::now(); s.vista(&e, false, |p, w, h| if i == 3 { image::save_buffer(&a[2], p, w, h, image::ColorType::Rgba8).unwrap() }).unwrap(); println!("vista {i} {:?}", t.elapsed()); }
+    let n: usize = std::env::var("VECES").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
+    if let Ok(l) = serde_json::from_str::<Vec<serde_json::Value>>(&a[3]) {            // varias ediciones de la misma foto: salida-0.png, salida-1.png…
+        for (i, e) in l.iter().enumerate() { let t = Instant::now(); s.vista(&Edicion::de_json(&e.to_string()), false, |p, w, h| image::save_buffer(a[2].replace(".png", &format!("-{i}.png")), p, w, h, image::ColorType::Rgba8).unwrap()).unwrap(); println!("{i} {:?}", t.elapsed()); } return;
+    }
+    for i in 0..n { let t = Instant::now(); s.vista(&e, false, |p, w, h| if i == n - 1 { image::save_buffer(&a[2], p, w, h, image::ColorType::Rgba8).unwrap() }).unwrap(); println!("vista {i} {:?}", t.elapsed()); }
 }

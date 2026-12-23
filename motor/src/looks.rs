@@ -1,5 +1,5 @@
 //! Dream, Dream 2 e Impreso 70: las mismas pasadas que StyleFX.swift, a ≤ 1440 px; el grano y el detalle se ponen al final a tamaño completo.
-use crate::{edicion::Edicion, gpu::{Gpu, Tex, Trozo, R}, grano::Grano};
+use crate::{cielo::{self, Cielo}, edicion::Edicion, gpu::{Gpu, Tex, Trozo, R}, grano::Grano};
 use std::collections::HashMap;
 use wgpu::{CommandEncoder, TextureFormat};
 
@@ -27,7 +27,7 @@ pub struct Sitio { pub out: [f32; 2], pub off: [f32; 2], pub src: [f32; 2], pub 
 pub struct Hecho { u: Fxu, res: Tex, work: Tex, mask: Option<Tex>, nz: Tex, ug: Option<Tex> }
 
 #[derive(Default)]
-pub struct Looks { pool: HashMap<String, Tex>, clave: String, ruido: HashMap<i32, Tex> }
+pub struct Looks { pool: HashMap<String, Tex>, clave: String, ruido: HashMap<i32, Tex>, cielo: Option<(Vec<f32>, Vec<f32>, Option<(Cielo, f32)>)> }
 
 fn s2l(c: f32) -> f32 { if c <= 0.04045 { c / 12.92 } else { ((c.max(0.) + 0.055) / 1.055).powf(2.4) } }
 fn impar(x: f32) -> i32 { (x.round() as i32).max(1) | 1 }
@@ -118,8 +118,8 @@ impl Paso<'_> {
 impl Looks {
     pub fn suelta(&mut self) { self.pool.clear(); self.clave.clear(); }
 
-    fn ruido(&mut self, g: &Gpu, tipo: i32) -> Tex {
-        self.ruido.entry(tipo).or_insert_with(|| {
+    fn ruido(hechos: &mut HashMap<i32, Tex>, g: &Gpu, tipo: i32) -> Tex {
+        hechos.entry(tipo).or_insert_with(|| {
             let mut a = mosaico(tipo); let mut n = 2048u32; let t = g.tex_n(n, n, 1, 12, TextureFormat::R16Float);
             for l in 0..12 {
                 let b: Vec<half::f16> = a.iter().map(|v| half::f16::from_f32(*v)).collect();
@@ -133,7 +133,7 @@ impl Looks {
     /// Calcula el look sobre `pre` (la foto ya revelada, al tamaño de la vista). `w`, `h` = tamaño de la salida final; `foto` = la original.
     #[allow(clippy::too_many_arguments)]
     pub fn prepara(&mut self, g: &Gpu, tipo: Tipo, ed: &Edicion, pre: &Tex, foto: &Tex, persona: Option<&Tex>, suavizada: f32, s: Sitio, w: u32, h: u32, ug: Option<(Grano, f32, f32)>) -> R<Hecho> {
-        let nz = self.ruido(g, match tipo { Tipo::Dream => 0, Tipo::Dream2 => 2, _ => 1 }); let imp = !tipo.dream();
+        let guardado = &mut self.cielo; let nz = Self::ruido(&mut self.ruido, g, match tipo { Tipo::Dream => 0, Tipo::Dream2 => 2, _ => 1 }); let imp = !tipo.dream();
         let long = pre.w.max(pre.h) as f32; let (pw, ph) = (pre.w as f32, pre.h as f32); let k = (1440. / w.max(h) as f32 * (w.max(h) as f32 / long)).min(1.);
         let (ww, wh) = (((pw * k).round() as u32).max(8), ((ph * k).round() as u32).max(8)); let ak = (256. / if imp { pw } else { long }).min(1.);
         let (aw, ah) = (((pw * ak).round() as u32).max(8), ((ph * ak).round() as u32).max(8)); let clave = format!("{ww}x{wh}|{tipo:?}"); if self.clave != clave { self.pool.clear(); self.clave = clave; }
@@ -152,7 +152,7 @@ impl Looks {
             let near = p.blur(&m0, 0.008 * fw, "mkNear", true); p.k("maskFine", &[Some(&b), Some(&fotow), Some(&m0), Some(&near), Some(&fine)], ww, wh)?;
             mask = Some(if suavizada > 0.0005 { p.blur(&fine, suavizada * fw, "mkSoft", true) } else { fine }); g.escala(&mut p.e, &m0, &anam, false, false);
         }
-        let e = std::mem::replace(&mut p.e, g.enc()); let px = g.lee_f(e, &ana)?; let sub: Vec<f32> = if mask.is_some() { g.lee_f(g.enc(), &anam)?.chunks_exact(4).map(|c| c[0]).collect() } else { vec![] };
+        let anap = p.tex("anaP", aw, ah); g.escala(&mut p.e, &fotow, &anap, false, false); let e = std::mem::replace(&mut p.e, g.enc()); let px = g.lee_f(e, &ana)?; let sub: Vec<f32> = if mask.is_some() { g.lee_f(g.enc(), &anam)?.chunks_exact(4).map(|c| c[0]).collect() } else { vec![] };
         let bk = p.u.blur_amt; let (lin0, t) = (p.tex("lin", ww, wh), p.tex("T", ww, wh)); let mut res = t.clone(); let nada = p.tex("nada", 1, 1); let mk = mask.clone(); let (aw, ah) = (aw as usize, ah as usize);
         p.u.sil = if mask.is_some() && tipo.dream() { ed.fx_sil } else { 0. };
         match tipo {
@@ -174,18 +174,44 @@ impl Looks {
                 let sb = p.blur(&sx, 0.008 * fw, "Sb", false); p.k("dreamColor", &[Some(&sx), Some(&sb), Some(&t)], ww, wh)?;
                 if let Some([d1, d2]) = gh { let wr = p.blur(&t, 0.05 * fw, "wrap", false); p.k("ghostPut", &[Some(&t), Some(&wr), Some(&d1), Some(&d2), Some(&sx)], ww, wh)?; res = sx; }
             }
-            Tipo::Impreso(sky) => {          // (el cielo pintado llega con SkyFinder; de momento, el Impreso sin cielo)
+            Tipo::Impreso(sky) => {
                 p.u.anchor = ancla(&px, 0.99, 0.80); p.u.low_key = 1.65; p.u.kind = 1.; p.u.grain_ref = 1543.; p.u.hdr_gain = if s.marco { 0. } else { 0.8 }; p.u.pal = if sky == 2 { ed.fx_pal as f32 + 1. } else { 0. };
+                // el cielo (se guarda: al mover un deslizador del look la foto de debajo es la misma)
+                let mut donde: Option<[Tex; 3]> = None;
+                if sky > 0 {
+                    let pp = g.lee_f(g.enc(), &anap)?; if guardado.as_ref().is_none_or(|c| c.0 != pp || c.1 != sub) { let c = cielo::busca(&pp, aw, ah, &sub, false).map(|c| { let q = cielo::parecido(&pp, aw, ah, &c, &sub); (c, q) }); *guardado = Some((pp, sub.clone(), c)); }
+                    if let Some((c, igual)) = guardado.as_ref().and_then(|c| c.2.as_ref()) {
+                        let (w1, h1) = (aw as u32, ah as u32); let r4: Vec<f32> = c.reach.iter().flat_map(|v| [*v, 0., 0., 1.]).collect(); donde = Some([g.sube_f(&c.loc, w1, h1), g.sube_f(&r4, w1, h1), g.sube_f(&c.luna, w1, h1)]);
+                        p.u.sky_on = 1.; p.u.yh = c.horizonte; if mk.is_some() && ed.fx_sharp > 0. { p.u.hair = 1. - igual; }
+                    }
+                }
+                let (loc, alc, lun) = match &donde { Some([a, b, c]) => (Some(a), Some(b), Some(c)), None => (None, None, None) };
+                // la pared que se ve entre los pelos se quita de la máscara del sujeto
+                let mut va = None; let mut mk = mk;
+                if let (true, Some(m0)) = (p.u.hair > 0.01, mk.clone()) {
+                    let (lejos, l2, junto) = (p.blur(&m0, 0.035 * fw, "hrF", false), p.blur(&m0, 0.07 * fw, "hrF2", false), p.blur(&m0, 0.010 * fw, "hrN", true)); let mut n = |t: &str| p.tex(t, ww, wh); let (like, wall, ed1, t0, t1, t2, out, x) = (n("hrL"), n("hrW"), n("hrE"), n("hrA"), n("hrB"), n("hrC"), n("hrO"), n("hrX"));
+                    p.k("hairLike", &[Some(&fotow), loc, Some(&m0), Some(&lejos), Some(&like), Some(&wall), Some(&l2)], ww, wh)?; let ls = p.blur(&like, 0.004 * fw, "hrS", true); p.k("hairEdge", &[Some(&like), Some(&ls), Some(&ed1)], ww, wh)?; let bordes = p.blur(&ed1, 0.014 * fw, "hrG", true);
+                    let z = ((sub.iter().filter(|v| **v > 0.5).count() as f32 / sub.len().max(1) as f32).sqrt() / 0.35).clamp(0.3, 1.); for (parte, o) in [(0.02, &t1), (0.06, &t2)] { let r = impar(parte * fw * z); g.extremo(&mut p.e, &wall, &t0, r, false); g.extremo(&mut p.e, &t0, o, r, true); }
+                    p.k("hairPut", &[Some(&m0), Some(&wall), Some(&t1), Some(&t2), Some(&junto), Some(&bordes), Some(&out), Some(&x), Some(&like)], ww, wh)?; mask = Some(out.clone()); mk = Some(out); va = Some(x);
+                }
                 p.k("fxPrep", &[Some(&work), Some(&lin0)], ww, wh)?; let mut n = |t: &str| p.tex(t, ww, wh); let (sky0, gg, sx, ee, cut, yp, er, op, mm) = (n("sky0"), n("G"), n("S"), n("E"), n("cut"), n("yp"), n("er"), n("open"), n("M"));
-                p.k("impSky", &[Some(&fotow), None, None, Some(&sky0), None], ww, wh)?; let skys = p.blur(&sky0, suavizada.max(0.0009) * fw, "sky", true); let s004 = p.blur(&sky0, suavizada.max(0.004) * fw, "s004", false);
-                let (s012, s09, s12) = (p.blur(&skys, 0.012 * fw, "s012", false), p.blur(&sky0, 0.09 * fw, "s09", false), p.blur(&sky0, 0.12 * fw, "s12", false)); p.k("impInk", &[Some(&lin0), Some(&skys), Some(&s004), Some(&s09), Some(&s12), Some(&sx), Some(&gg), None], ww, wh)?;
+                p.k("impSky", &[Some(&fotow), loc, alc, Some(&sky0), va.as_ref()], ww, wh)?;
+                // la luna, el sol y las estrellas se apartan del cielo que se va a pintar
+                let mut sky1 = sky0.clone(); let (mut lej, mut s022, mut s006) = (None, None, None);
+                if donde.is_some() {
+                    let mut n = |t: &str| p.tex(t, ww, wh); let (l, lo, hi, sm, fa) = (n("skL"), n("skE"), n("skO"), n("skM"), n("skF")); p.k("impBright", &[Some(&sky0), Some(&l)], ww, wh)?; let r = impar(0.012 * fw); g.extremo(&mut p.e, &l, &lo, r, false); g.extremo(&mut p.e, &lo, &hi, r, true);
+                    p.k("impSpeck", &[Some(&l), Some(&hi), Some(&lo)], ww, wh)?; let (fuzz, near) = (p.blur(&lo, 0.02 * fw, "skN", false), p.blur(&sky0, 0.012 * fw, "skB", false)); p.k("impMoon", &[Some(&sky0), Some(&lo), Some(&fuzz), Some(&near), loc, lun, Some(&sm)], ww, wh)?; sky1 = sm;
+                    let a = p.blur(&sky1, 0.012 * fw, "skA", false); p.k("impFar", &[Some(&sky1), Some(&a), Some(&fa)], ww, wh)?; lej = Some(fa); s022 = Some(p.blur(&sky1, 0.022 * fw, "s022", false)); s006 = Some(p.blur(&sky1, 0.006 * fw, "s006", false));
+                }
+                let skys = p.blur(&sky1, suavizada.max(0.0009) * fw, "sky", true); let s004 = p.blur(&sky1, suavizada.max(0.004) * fw, "s004", false);
+                let (s012, s09, s12) = (p.blur(&skys, 0.012 * fw, "s012", false), p.blur(lej.as_ref().unwrap_or(&sky1), 0.09 * fw, "s09", false), p.blur(&sky1, 0.12 * fw, "s12", false)); p.k("impInk", &[Some(&lin0), Some(&skys), Some(&s004), Some(&s09), Some(&s12), Some(&sx), Some(&gg), lej.as_ref()], ww, wh)?;
                 let pk = p.blur(&lin0, 0.0012 * fw, "pk", true); p.k("impPeakY", &[Some(&pk), Some(&yp)], ww, wh)?; let r = impar(0.03 * fw); g.extremo(&mut p.e, &yp, &er, r, false); g.extremo(&mut p.e, &er, &op, r, true);
                 let wb = p.blur(&work, 0.004 * fw, "workB", false); p.k("impLights", &[Some(&pk), Some(&yp), Some(&op), Some(&wb), Some(&skys), Some(&s012), Some(&ee)], ww, wh)?;
                 let (m32, avg) = (p.tex("mean32", 32, 32), p.tex("mean1", 1, 1)); g.escala(&mut p.e, &ee, &m32, false, false); p.k("fxMean", &[Some(&m32), Some(&avg)], 1, 1)?;
                 let mo = match sky { 1 => 0.02, 2 => 0.065, _ => 0.04 }; let mv = impar(mo * fw * bk).max(3); p.u.sweep = 0.5 * mo * bk; let gs = p.blur(&gg, 0.0016 * fw, "Gs", true); p.k("impCut", &[Some(&gs), mk.as_ref(), Some(&cut)], ww, wh)?;
                 let moved = p.caja(&cut, mv, 1, "moved")?; let wide = p.blur(&cut, 0.05 * fw, "wide", false); let litm = p.caja(&ee, mv, 1, "litM")?; p.k("impMove", &[Some(&gs), Some(&moved), Some(&wide), Some(&ee), Some(&litm), Some(&avg), Some(&skys), mk.as_ref(), Some(&mm)], ww, wh)?;
                 let own = if mk.is_some() { p.k("impOwn", &[Some(&sx), mk.as_ref(), Some(&cut)], ww, wh)?; Some(p.blur(&cut, 0.008 * fw, "wide", false)) } else { None }; let (h1, h2) = (p.blur(&mm, 0.006 * fw, "h1", false), p.blur(&mm, 0.022 * fw, "h2", false));
-                p.k("impJoin", &[Some(&mm), Some(&sx), Some(&h1), Some(&h2), mk.as_ref(), Some(&gg), own.as_ref(), Some(&skys), None, None], ww, wh)?; p.k("impPaper", &[Some(&gg), Some(&t)], ww, wh)?;
+                p.k("impJoin", &[Some(&mm), Some(&sx), Some(&h1), Some(&h2), mk.as_ref(), Some(&gg), own.as_ref(), Some(&skys), s022.as_ref(), s006.as_ref()], ww, wh)?; p.k("impPaper", &[Some(&gg), Some(&t)], ww, wh)?;
             }
         }
         let u = p.u; g.envia(p.e); Ok(Hecho { u, res, work, mask, nz, ug: ug.map(|x| x.0.tex) })
