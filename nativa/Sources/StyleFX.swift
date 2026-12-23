@@ -597,7 +597,7 @@ final class StyleFX {
             if u.hair > 0.01, let m0 = mask, let loc = skyLoc, let far = blur(cb, m0, sigma: 0.035 * fw, tag: "hrF"), let near = blur(cb, m0, sigma: 0.010 * fw, tag: "hrN", same: true),
                let like = tex("hrL", ww, wh), let wall = tex("hrW", ww, wh, .r16Float), let ed = tex("hrE", ww, wh), let t0 = tex("hrA", ww, wh, .r16Float),
                let t1 = tex("hrB", ww, wh, .r16Float), let t2 = tex("hrC", ww, wh, .r16Float), let out = tex("hrO", ww, wh, .r16Float), let g = tex("hrX", ww, wh, .r16Float) {
-                kernel(cb, "hairLike", tex: [photoW, loc, m0, far, like, wall], u: u, w: ww, h: wh)
+                kernel(cb, "hairLike", tex: [photoW, loc, m0, far, like, wall, blur(cb, m0, sigma: 0.07 * fw, tag: "hrF2")], u: u, w: ww, h: wh)
                 kernel(cb, "hairEdge", tex: [like, blur(cb, like, sigma: 0.004 * fw, tag: "hrS", same: true), ed], w: ww, h: wh)
                 let edges = blur(cb, ed, sigma: 0.014 * fw, tag: "hrG", same: true)
                 let size = min(1, max(0.3, (sub.reduce(0) { $0 + ($1 > 0.5 ? 1 : 0) } / Float(max(1, sub.count))).squareRoot() / 0.35))
@@ -606,7 +606,7 @@ final class StyleFX {
                     MPSImageAreaMin(device: device, kernelWidth: r, kernelHeight: r).encode(commandBuffer: cb, sourceTexture: wall, destinationTexture: t0)
                     MPSImageAreaMax(device: device, kernelWidth: r, kernelHeight: r).encode(commandBuffer: cb, sourceTexture: t0, destinationTexture: o)
                 }
-                kernel(cb, "hairPut", tex: [m0, wall, t1, t2, near, edges, out, g], w: ww, h: wh)
+                kernel(cb, "hairPut", tex: [m0, wall, t1, t2, near, edges, out, g, like], w: ww, h: wh)
                 mask = out; gone = g
             }
             kernel(cb, "fxPrep", tex: [work, lin0], u: u, w: ww, h: wh)

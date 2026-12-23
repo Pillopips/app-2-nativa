@@ -41,8 +41,8 @@ def impreso(img,which='arco',strength=1.,mask=None,sharp=1.,noise=1.,blurAmt=1.,
         if r: loc,reach,moon=Tex(r[0]),Tex(r[1]),Tex(r[3]); u.skyOn=1; u.yh=r[2]; u.hair=1-r[4] if m is not None and sharp>0 else 0
     go=None
     if u.hair>.01:             # la pared que se ve entre los pelos
-        lk,wl,ed,o,go=T(),T(1),T(),T(1),T(1); FX('hairLike',[scale(pre,ww,wh),loc,m,blur(m,.035*fw),lk,wl],ww,wh,[u]); FX('hairEdge',[lk,blur(lk,.004*fw,True),ed],ww,wh); z=min(1,max(.3,float(np.sqrt((cv2.resize(mask,(aw,ah))>.5).mean()))/.35))
-        q=[amax(amin(wl,odd(f*fw*z)),odd(f*fw*z)) for f in (.02,.06)]; FX('hairPut',[m,wl,q[0],q[1],blur(m,.010*fw,True),blur(ed,.014*fw,True),o,go],ww,wh); m=o
+        lk,wl,ed,o,go=T(),T(1),T(),T(1),T(1); FX('hairLike',[scale(pre,ww,wh),loc,m,blur(m,.035*fw),lk,wl,blur(m,.07*fw)],ww,wh,[u]); FX('hairEdge',[lk,blur(lk,.004*fw,True),ed],ww,wh); z=min(1,max(.3,float(np.sqrt((cv2.resize(mask,(aw,ah))>.5).mean()))/.35))
+        q=[amax(amin(wl,odd(f*fw*z)),odd(f*fw*z)) for f in (.02,.06)]; FX('hairPut',[m,wl,q[0],q[1],blur(m,.010*fw,True),blur(ed,.014*fw,True),o,go,lk],ww,wh); m=o
     lin0=T(); FX('fxPrep',[work,lin0],ww,wh,[u]); sky0=T(); FX('impSky',[work,loc,reach,sky0,go],ww,wh,[u]); sky1=sky0; far=s022=s006=None
     if u.skyOn>.5:
         l,lo,hi=T(1),T(1),T(1); sm,fa=T(),T(); FX('impBright',[sky0,l],ww,wh); r=odd(.012*fw); lo=amin(l,r); hi=amax(lo,r); lo=T(1); FX('impSpeck',[l,hi,lo],ww,wh)

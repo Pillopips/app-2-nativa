@@ -617,6 +617,7 @@ kernel void hairLike(texture2d<float, access::read> photoT [[texture(0)]],
                      texture2d<float, access::sample> farT [[texture(3)]],      // la máscara, σ 3,5 %
                      texture2d<float, access::write> outT [[texture(4)]],       // parecido al fondo, máscara
                      texture2d<float, access::write> wallT [[texture(5)]],      // fondo dentro de la máscara, cerca del borde
+                     texture2d<float, access::sample> far2T [[texture(6)]],     // la máscara, σ 7 %
                      constant FXU &U [[buffer(0)]],
                      uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
@@ -625,7 +626,9 @@ kernel void hairLike(texture2d<float, access::read> photoT [[texture(0)]],
     // una pared de color se reconoce aunque esté en sombra; en una gris hay que afinar más
     float v = fxSstep(10.0f, 32.0f, length(loc.yz)), dl = d.x / (d.x < 0.0f ? 5.0f + 15.0f * v : 5.0f + 9.0f * v), dc = length(d.yz) / (4.0f + 13.0f * v);
     float like = 1.0f - fxSstep(0.7f, 1.25f, sqrt(dl * dl + dc * dc)), m = maskT.read(gid).r;
-    outT.write(float4(like, m, 0.0f, 1.0f), gid);
+    // con una pared de color que el sujeto no lleva, lo que se le parece es pared, aunque el hueco sea grande o quede más adentro
+    float sure = like * m * v * (1.0f - fxSstep(0.90f, 0.995f, far2T.sample(fxLin, uv).r)) * U.hair;
+    outT.write(float4(like, m, sure, 1.0f), gid);
     wallT.write(float4(like * m * (1.0f - fxSstep(0.88f, 0.99f, farT.sample(fxLin, uv).r)) * U.hair), gid);
 }
 kernel void hairEdge(texture2d<float, access::read> aT [[texture(0)]],
@@ -643,13 +646,14 @@ kernel void hairPut(texture2d<float, access::read> maskT [[texture(0)]],
                     texture2d<float, access::sample> nearT [[texture(4)]],      // la máscara, σ 1 %
                     texture2d<float, access::sample> edgeT [[texture(5)]],      // cuánto borde fino hay alrededor
                     texture2d<float, access::write> outT [[texture(6)]],
+                    texture2d<float, access::read> likeT [[texture(8)]],        // (azul) lo que es pared seguro
                     texture2d<float, access::write> goneT [[texture(7)]],       // lo que se ha quitado: es fondo, y se pinta como él
                     uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height()), e = edgeT.sample(fxLin, uv).rg;
     float rim = (1.0f - fxSstep(0.90f, 0.99f, nearT.sample(fxLin, uv).r)) * (1.0f - clamp(thick1T.read(gid).r, 0.0f, 1.0f));
     float strands = fxSstep(0.05f, 0.11f, e.x / max(e.y, 0.2f)) * (1.0f - clamp(thick2T.read(gid).r, 0.0f, 1.0f));
-    float gone = wallT.read(gid).r * max(rim, strands);
+    float gone = max(wallT.read(gid).r * max(rim, strands), likeT.read(gid).b);
     outT.write(float4(clamp(maskT.read(gid).r - gone, 0.0f, 1.0f)), gid);
     goneT.write(float4(clamp(gone, 0.0f, 1.0f)), gid);
 }
