@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.40** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift.
+Última versión publicada: **0.41** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -33,6 +33,14 @@ El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere A
 - **Workflow «Editor 2 para Android y PC»**: compila, abre la app en un Android simulado y en Windows y saca capturas en el registro (base64). En `main` además publica los enlaces. Aquí no se puede compilar Kotlin (Maven no deja conectar): los errores se ven en GitHub.
 
 Hecho en la 0.1: Estudio, los 217 filtros con Carácter y Calidez, Película, Tendencia y Looks, todas las herramientas menos Doble exposición y Pincel, efectos, piezas de Dream, Dream, Dream 2, Impreso 70 (sin cielo), recorte con el dedo, marcos (sin texto), fórmulas, favoritos, más usados, JPG y PNG.
+
+## 0.41 (cuatro parches pedidos por el usuario)
+Probados con números y con el código de los filtros en el procesador; el HDR en pantalla y el marco solo se pueden ver de verdad en un iPhone.
+
+- **Marco de Ajustar** (`CropOverlay.changed`): al llegar a un borde el marco se paraba o saltaba atrás. Ahora se mueve primero de lado y luego en vertical, y resbala por el borde.
+- **HDR, qué brilla** (`Develop.metal`, `lit`): el brillo fuerte es solo para lo que ya está quemado en la foto (sol, farolas). La luna con filtro subía +1,15 pasos; ahora +0,5, como el cielo.
+- **HDR en pantalla** (`EditorModel.watchRoom`, `hdrK`): la pantalla no siempre puede dar todo el brillo extra, y lo que no cabía salía blanco (la luna quemada en la app y bien en Fotos). Ahora se mira el margen cuatro veces por segundo y se aplica solo la parte que cabe. No cambia el archivo guardado.
+- **Máxima en HDR** (`hdrQuality`): de 0,82 a 0,95. Media y Alta, igual. El peso real no se ha podido medir (GitHub no daba Macs): workflow «Prueba de calidad al guardar».
 
 ## 0.40 (fallos conocidos)
 Probado con fotos de verdad en el procesador y con el motor de la app en el Mac de GitHub. Dream no se ha tocado.

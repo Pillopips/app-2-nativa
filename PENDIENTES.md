@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 23-12-2026, con la 0.40. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 23-12-2026, con la 0.41. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -29,6 +29,7 @@ Sin hacer nada más:
 - Curvas HDR: ya se compararon sin filtro, P5 y F2. No hace falta que el usuario mande nada.
 
 ## Por comprobar en el iPhone
+- 0.41: el marco de Ajustar contra los bordes, una luna en HDR en la app frente a Fotos, y cuánto pesa una foto en Máxima.
 - 0.40: pintar un cielo con el pincel sin levantar el dedo (que vaya fluido y no deje franjas) y el pelo en Impreso rosa y arcoíris.
 - 0.39: dos toques en el Estudio, importar viendo las fotos enteras, mover una capa de foto con el dedo, guardar varias a la vez y capas en fotos de 48 MP.
 - 0.38: la galería con muchas fotos (que vaya fluida), las miniaturas antiguas (se rehacen solas la primera vez) y los colores vivos en pantalla y al exportar en SDR y en HDR.
@@ -45,7 +46,7 @@ Sin hacer nada más:
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. En PC: aprovechar mejor la columna de la derecha.
-- **iPhone 0.41 (esperando el visto bueno del usuario):** en la rama `ios-041` están escritos y probados con números, sin publicar: (a) el marco de Ajustar ya no salta al tocar un borde; (b) en HDR solo brilla de más lo que está quemado en la foto original (con filtro, la luna subía +1,15 pasos, casi como una farola; ahora +0,5, como el cielo). Faltan: (c) subir la calidad Máxima en HDR (hoy 82 de 100; medir antes con el workflow «Prueba de calidad al guardar», que el 23-12 no encontró un Mac libre) y (d) que la vista HDR se adapte al brillo que da la pantalla, como Fotos. Si cambia `Develop.metal`, volver a generar los de Android y PC.
+- **Luna (propuesto por el usuario, con prototipo; falta su visto bueno para meterlo en la app):** `tools/procesador/luna.py`. Encuentra sola la luna (un disco claro con relieve sobre cielo liso) y, antes del filtro, la baja lo justo para que ESE filtro no la aclare más que la foto ni le borre los mares. Medido con los 216 filtros en una foto real: los que la aclaran de más pasan de 41 a 0; los que le quitan más de la mitad del relieve, de 59 a 1. Fuera de la luna no cambia nada, y no salta con nubes, cascadas, nieve, espuma ni farolas. No actúa con eclipses, lunas crecientes, lunas quemadas del todo ni muy pequeñas (menos de un 0,75 % del lado largo de radio).
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
 ## Baúl de secundarias
