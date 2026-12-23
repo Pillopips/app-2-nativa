@@ -1,0 +1,139 @@
+package com.pillopips.editor2
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Lo que se abre en «modo herramienta»: sus controles, con ✕ · nombre · ✓. */
+class Foco(val titulo: String, val tipo: String, val ids: List<String>, val pieza: Pieza? = null)
+
+@Composable fun PantallaEditor(m: Modelo, sal: () -> Unit) {
+    var zona by remember { mutableStateOf("pre") }; var cat by remember { mutableStateOf("all") }; var fx by remember { mutableStateOf("fx") }; var foco by remember { mutableStateOf<Foco?>(null) }; var marca by remember { mutableStateOf(0) }; var hoja by remember { mutableStateOf("") }; var nombre by remember { mutableStateOf("") }
+    fun abre(f: Foco) { marca = m.marca(); foco = f; if (f.tipo == "crop") m.recorta(true); if (f.tipo == "borders" && m.edicion.ve("frStyle") < 0.5f) m.cambia(m.edicion.con(mapOf("frStyle" to 1f, "frFit" to 2f, "frHue" to 40f, "frSat" to 0f, "frLum" to 1f))) }
+    fun cierraFoco(guarda: Boolean) { if (guarda) m.fija() else m.vuelve(marca); if (foco?.tipo == "crop") m.recorta(false); foco = null }
+    fun sale(guarda: Boolean) { m.cierra(guarda); sal() }
+    fun intentaSalir() { if (m.hayCambios) hoja = "salir" else sale(true) }
+    Sistema.Atras(true) { if (hoja.isNotEmpty()) hoja = "" else if (foco != null) cierraFoco(false) else intentaSalir() }
+    LaunchedEffect(Unit) { Sistema.teclas = { t -> when (t) { "deshacer" -> m.deshace(); "rehacer" -> m.rehace(); "guardar" -> hoja = "guardar"; "comparar" -> m.comparando = true; "soltar" -> m.comparando = false } } }
+    DisposableEffect(Unit) { onDispose { Sistema.teclas = {} } }
+
+    @Composable fun panel(m2: Modifier) = Column(m2) {
+        val f = foco
+        if (f != null) PanelFoco(m, f, { cierraFoco(false) }, { cierraFoco(true) }) else {
+            Column(Modifier.fillMaxWidth().height(134.dp)) { when (zona) {
+                "pre" -> { Row(verticalAlignment = Alignment.CenterVertically) { Pestanas(buildList { add("all" to "Todos"); if (Estudio.favoritos.isNotEmpty()) add("fav" to "Favoritos"); if (Estudio.usos.isNotEmpty()) add("used" to "Más usados"); add("real" to "Copias"); add("vsco" to "VSCO"); add("film" to "Película"); add("trend" to "Tendencia"); add("look" to "Looks") }, cat, Modifier.weight(1f).padding(horizontal = 6.dp)) { cat = it }; BotonFavorito(m) }; Tira(m, listaDe(cat)) { abre(Foco(it, "strength", emptyList())) } }
+                "tools" -> FilaPiezas(Datos.herramientas.map { h -> Triple(h.icono, h.nombre, when (h.id) { "crop" -> !m.edicion.geo.recta; "curves" -> m.edicion.curvas.any { it != RECTA }; "borders" -> m.edicion.conMarco; else -> m.edicion.tocado(h.ajustes) }) }) { i -> val h = Datos.herramientas[i]; abre(Foco(h.nombre, when (h.id) { "crop", "curves", "hsl", "split", "borders" -> h.id; "grainT" -> "grain"; else -> "" }, h.ajustes)) }
+                "fx" -> { Row(verticalAlignment = Alignment.CenterVertically) { Pestanas(listOf("fx" to "Efectos", "dream" to "Dream", "dz" to "Piezas de Dream"), fx, Modifier.weight(1f).padding(horizontal = 6.dp)) { fx = it }; if (fx == "dream") BotonFavorito(m) }
+                    if (fx == "dream") Tira(m, Datos.dream) { abre(Foco(it, "strength", emptyList())) } else { val ps = if (fx == "fx") Datos.efectos else Datos.piezasDream; FilaPiezas(ps.map { p -> Triple(p.icono, p.nombre, m.edicion.tocado(p.items.map { it.id })) }) { i -> val p = ps[i]; abre(Foco(p.nombre, "", p.items.map { it.id } + listOfNotNull(p.opciones?.id, p.semilla), p)) } } }
+                else -> FilaLarga(Modifier.fillMaxSize().padding(horizontal = 14.dp), 8.dp) { Box(Modifier.size(84.dp, 92.dp).clip(RoundedCornerShape(3.dp)).border(1.3.dp, C.apagado, RoundedCornerShape(3.dp)).toca { nombre = ""; hoja = "formula" }, Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Icono("i-plus", 26.dp, C.suave); Texto("Nueva", 11f, C.suave) } }
+                    Estudio.formulas.forEach { q -> Box(Modifier.size(84.dp, 92.dp).clip(RoundedCornerShape(3.dp)).background(C.alto2).toca { m.pon(q.edicion.copy(geo = m.edicion.geo)) }, Alignment.Center) { Texto(q.nombre, 12f, peso = FontWeight.SemiBold, lineas = 3, centro = true, m = Modifier.padding(6.dp)); Box(Modifier.align(Alignment.TopEnd).toca { Estudio.formulas.remove(q); Estudio.guardaPrefs() }.padding(5.dp)) { Icono("i-x", 13.dp, C.apagado, 2f) } } } }
+            } }
+            Row(Modifier.fillMaxWidth().height(54.dp)) {
+                val e = m.edicion; val dr = e.filtro?.startsWith("fx:") == true
+                @Composable fun nav(k: String, ic: String, t: String, dot: Boolean, f2: () -> Unit) { val on = k == zona; Column(Modifier.weight(1f).fillMaxHeight().toca(f = f2), Arrangement.Center, Alignment.CenterHorizontally) { Box { Icono(ic, 23.dp, if (on) Color.White else C.barra, 1.5f); if (dot) Box(Modifier.align(Alignment.TopEnd).offset(6.dp, (-2).dp).size(5.dp).clip(CircleShape).background(Color.White)) }; Texto(t, 10f, if (on) Color.White else C.barra, if (on) FontWeight.SemiBold else FontWeight.Normal, Modifier.padding(top = 3.dp)) } }
+                nav("pre", "i-filters", "Preajustes", e.filtro != null && !dr) { zona = "pre" }; nav("tools", "i-adjust", "Herramientas", e.tocado(Datos.herramientas.flatMap { it.ajustes }) || !e.geo.recta || e.curvas.any { it != RECTA }) { zona = "tools" }
+                nav("fx", "i-fx", "Efectos", dr || e.tocado((Datos.efectos + Datos.piezasDream).flatMap { p -> p.items.map { it.id } })) { zona = "fx" }; nav("form", "i-bookmark", "Fórmulas", false) { zona = "form" }; nav("mas", "i-more", "Más", false) { hoja = "mas" }
+            }
+        }
+    }
+    @Composable fun arriba() = Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp)) {
+        Boton("i-x", 26.dp) { intentaSalir() }; Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(18.dp)) { Boton("i-undo", si = m.puedeDeshacer) { m.deshace() }; Boton("i-redo", si = m.puedeRehacer) { m.rehace() } }
+        Box(Modifier.align(Alignment.CenterEnd).height(44.dp).toca(!m.ocupado && m.error == null) { hoja = "guardar" }.padding(horizontal = 12.dp), Alignment.Center) { Texto("Siguiente", 15f, peso = FontWeight.SemiBold) }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        // en una ventana ancha (PC) los controles van a la derecha; en vertical, abajo, como en el iPhone
+        if (maxWidth > maxHeight && maxWidth > 900.dp) Row { Lienzo(m, Modifier.weight(1f).fillMaxHeight()); Column(Modifier.width(430.dp).fillMaxHeight().background(Color(0xff101012))) { arriba(); if (foco == null) { Row(Modifier.fillMaxWidth().weight(1f)) {}; panel(Modifier) } else panel(Modifier.weight(1f)) } }
+        else Column { if (foco == null) arriba(); Lienzo(m, Modifier.weight(1f).fillMaxWidth()); panel(Modifier) }
+    }
+    when (hoja) {
+        "salir" -> Hoja({ hoja = "" }) { Texto("¿Guardar los cambios?", 17f, peso = FontWeight.Bold); Texto("Si los descartas, la foto se queda como estaba antes de entrar a editar.", 13f, C.apagado, lineas = 3, m = Modifier.padding(vertical = 10.dp)); FilaHoja("i-check", "Guardar borrador") { sale(true) }; FilaHoja("i-trash", "Descartar cambios", rojo = true) { sale(false) } }
+        "mas" -> Hoja({ hoja = "" }) { Texto("Más", 17f, peso = FontWeight.Bold); FilaHoja("i-hist", "Medir la velocidad", "Para ver cómo va el motor en este aparato") { hoja = ""; Medida.empieza(m); hoja = "medida" }; FilaHoja("i-reset", "Restablecer todo", rojo = true) { m.pon(Edicion()); hoja = "" } }
+        "medida" -> Hoja({ hoja = "" }) { Texto("Velocidad", 17f, peso = FontWeight.Bold); Texto(Medida.texto.ifEmpty { "Midiendo… (medio minuto)" }, 13f, C.suave, lineas = 30, m = Modifier.padding(vertical = 12.dp)) }
+        "formula" -> Hoja({ hoja = "" }) { Texto("Nueva fórmula", 17f, peso = FontWeight.Bold); Texto("Guarda todos los ajustes de esta foto para aplicarlos a otras.", 13f, C.apagado, lineas = 2, m = Modifier.padding(vertical = 10.dp)); BasicTextField(nombre, { nombre = it }, Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(C.alto2).padding(14.dp), textStyle = TextStyle(C.texto, 15.sp), singleLine = true, cursorBrush = SolidColor(Color.White)); Spacer(Modifier.height(14.dp))
+            BotonGrande("Guardar", true, Modifier.fillMaxWidth(), nombre.isNotBlank()) { Estudio.formulas.add(0, Formula(nombre.trim(), m.edicion.copy(geo = Geo()))); Estudio.guardaPrefs(); hoja = "" } }
+        "guardar" -> Hoja({ hoja = "" }) {
+            var png by remember { mutableStateOf(false) }; var cal by remember { mutableStateOf(1) }; Texto("Guardar y compartir", 18f, peso = FontWeight.Bold); Texto("Formato", 13f, C.suave, FontWeight.SemiBold, Modifier.padding(top = 18.dp, bottom = 8.dp)); Segmentos(listOf("JPG", "PNG"), if (png) 1 else 0) { png = it == 1 }
+            Texto(if (png) "Sin pérdida; ocupa bastante más." else "Se ve igual en todas partes y ocupa poco.", 12f, C.apagado, m = Modifier.padding(top = 8.dp)); if (!png) { Texto("Calidad", 13f, C.suave, FontWeight.SemiBold, Modifier.padding(top = 16.dp, bottom = 8.dp)); Segmentos(listOf("Media", "Alta", "Máxima"), cal) { cal = it } }
+            Row(Modifier.padding(top = 20.dp), Arrangement.spacedBy(10.dp)) { val q = listOf(85, 95, 100)[cal]
+                BotonGrande(Sistema.compartirTexto, false, Modifier.weight(1f)) { hoja = ""; m.exporta(png, q) { b, n -> m.aviso = Sistema.comparte(b, n) } }; BotonGrande(Sistema.guardarTexto, true, Modifier.weight(1f)) { hoja = ""; Estudio.cuentaUso(m.edicion.filtro); m.exporta(png, q) { b, n -> m.aviso = Sistema.guarda(b, n) } } }
+            Box(Modifier.fillMaxWidth().height(48.dp).toca { sale(true) }, Alignment.Center) { Texto("Guardar borrador y volver al Estudio", 13.5f, C.apagado, FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable private fun BotonFavorito(m: Modelo) { val f = m.edicion.filtro; val on = f != null && f in Estudio.favoritos; Box(Modifier.size(48.dp, 32.dp).toca(f != null) { f?.let { Estudio.favorito(it); m.aviso = if (on) "Quitado de favoritos" else "Añadido a favoritos" } }, Alignment.Center) { Estrella(on, 20.dp, if (f == null) C.tenue else if (on) Color.White else C.suave) } }
+
+private fun listaDe(c: String): List<Preajuste> = when (c) { "fav" -> Estudio.favoritos.mapNotNull { Datos.todos[it] }; "used" -> Estudio.masUsados; "real" -> Datos.filtros.filter { it.grupo == "Copias exactas" }; "vsco" -> Datos.filtros.filter { it.grupo != "Copias exactas" }; "film" -> Datos.pelicula; "trend" -> Datos.tendencia; "look" -> Datos.looks; else -> Datos.filtros + Datos.pelicula + Datos.tendencia + Datos.looks }.filter { !it.viejo }
+
+/** La tira de preajustes: la foto con cada filtro y su nombre debajo. Tocar el que ya está puesto abre su intensidad. */
+@Composable private fun Tira(m: Modelo, l: List<Preajuste>, ajusta: (String) -> Unit) {
+    val s = rememberLazyListState(); val e = m.edicion
+    LazyRow(Modifier.fillMaxSize().rueda(s), s, PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        item("") { Ficha(m, "", "Ninguno", listOf("#3a3a40"), e.filtro == null) { m.pon(e.conFiltro(null)) } }
+        items(l, key = { it.id }) { p -> val on = e.filtro == p.id; Ficha(m, p.id, p.nombre, p.colores, on, p.id in Estudio.favoritos) { if (on) ajusta(p.nombre) else m.pon(e.conFiltro(p.id)) } }
+    }
+}
+@Composable private fun Ficha(m: Modelo, id: String, nombre: String, colores: List<String>, on: Boolean, fav: Boolean = false, f: () -> Unit) {
+    LaunchedEffect(id, m.ocupado) { if (!m.ocupado) m.mini(id) }
+    Column(Modifier.width(72.dp).clip(RoundedCornerShape(3.dp)).toca(f = f)) {
+        Box(Modifier.size(72.dp).background(if (colores.size > 1) Brush.linearGradient(colores.map { hex(it) }) else SolidColor(hex(colores[0])))) {
+            m.minis[id]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }; if (on && id.isNotEmpty()) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)), Alignment.Center) { Icono("i-adjust", 24.dp, Color.White, 1.8f) }
+            if (fav) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { Estrella(true, 11.dp, Color.White) }
+        }
+        val c = colores[0]; Box(Modifier.fillMaxWidth().height(23.dp).background(hex(c)).padding(horizontal = 3.dp), Alignment.Center) { Texto(nombre, if (nombre.length > 10) 9f else 11f, if (luma(c) > 0.62f) Color.Black.copy(alpha = 0.85f) else Color.White, FontWeight.Bold) }
+    }
+}
+@Composable private fun FilaPiezas(l: List<Triple<String, String, Boolean>>, f: (Int) -> Unit) = FilaLarga(Modifier.fillMaxSize().padding(horizontal = 8.dp), 2.dp) { l.forEachIndexed { i, (ic, n, on) -> Column(Modifier.width(78.dp).toca { f(i) }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) { Box { Icono(ic, 28.dp, if (on) Color.White else C.suave, 1.35f); if (on) Box(Modifier.align(Alignment.TopEnd).offset(6.dp, (-3).dp).size(5.dp).clip(CircleShape).background(Color.White)) }; Texto(n, 10.5f, if (on) C.texto else C.apagado, if (on) FontWeight.Medium else FontWeight.Normal, Modifier.padding(top = 8.dp).height(30.dp), 2, true) } } }
+
+/** La foto: pellizco o rueda = ampliar, arrastrar = mover, dos toques = ajustar, mantener pulsado = ver la original. */
+@Composable private fun Lienzo(m: Modelo, mod: Modifier) {
+    var z by remember { mutableStateOf(1f) }; var o by remember { mutableStateOf(Offset.Zero) }; var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(m.aviso) { visible = m.aviso.isNotEmpty(); if (visible) { delay(if (m.aviso.startsWith("Prep")) 60000 else 3200); visible = false } }
+    LaunchedEffect(m.recortando) { z = 1f; o = Offset.Zero }
+    Box(mod.clipToBounds().padding(8.dp).pointerInput(Unit) { awaitEachGesture {
+        val d = awaitFirstDown(); val t0 = d.uptimeMillis; var movido = false; var comparando = false; var varios = false; val c0 = Offset(size.width / 2f, size.height / 2f)
+        while (true) {
+            val e = if (!movido && !comparando) withTimeoutOrNull(260) { awaitPointerEvent() } else awaitPointerEvent()
+            if (e == null) { comparando = true; m.comparando = true; continue }
+            if (e.changes.none { it.pressed }) { if (comparando) m.comparando = false else if (!movido && !varios && e.changes.first().uptimeMillis - t0 < 260) { val d2 = withTimeoutOrNull(240) { awaitFirstDown() }; if (d2 != null) { if (z > 1.01f) { z = 1f; o = Offset.Zero } else { z = 2.5f; o = (c0 - d2.position) * 1.5f } } }; break }
+            if (e.changes.count { it.pressed } > 1) varios = true; val pan = e.calculatePan(); val zo = e.calculateZoom(); if (!comparando && (varios || pan.getDistance() > 6f || movido)) { movido = true
+                if (varios || z > 1.01f) { val ce = if (varios) e.calculateCentroid() - c0 else Offset.Zero; val n = (z * zo).coerceIn(1f, 8f); o = (o - ce) * (n / z) + ce + pan; z = n; if (z <= 1.01f) o = Offset.Zero }; e.changes.forEach { it.consume() } }
+        }
+    } }.pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Scroll) { val c = e.changes.first(); val ce = c.position - Offset(size.width / 2f, size.height / 2f); val n = (z * if (c.scrollDelta.y < 0) 1.15f else 1 / 1.15f).coerceIn(1f, 8f); o = if (n <= 1.01f) Offset.Zero else (o - ce) * (n / z) + ce; z = n; c.consume() } } } }, Alignment.Center) {
+        (if (m.comparando) m.original else m.vista ?: m.original)?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { scaleX = z; scaleY = z; translationX = o.x; translationY = o.y }, contentScale = ContentScale.Fit) }
+        m.error?.let { Texto("No se puede abrir la foto.\n$it", 14f, C.suave, lineas = 6, centro = true, m = Modifier.padding(30.dp)) }
+        if (m.ocupado) Gira()
+        if (visible) Box(Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 7.dp)) { Texto(m.aviso, 12f, C.suave, FontWeight.Medium, lineas = 2) }
+    }
+}

@@ -1,0 +1,131 @@
+name: Editor 2 para Android y PC
+
+on:
+  push:
+    branches: [main, dev]
+    paths: ["motor/**", "compose/**", "nativa/Resources/**", ".github/workflows/android-pc.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Rust para Android
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+      - uses: actions/cache@v4
+        with: { path: motor/target, key: "motor-android-${{ hashFiles('motor/Cargo.toml', 'motor/src/**') }}", restore-keys: motor-android- }
+      - name: Motor
+        run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          cd motor
+          cargo ndk -P 29 -t x86_64 -o /tmp/emu build --release --lib
+          cargo ndk -P 29 -t arm64-v8a -o /tmp/movil build --release --lib
+      - name: App para el Android simulado
+        run: |
+          L=compose/app/src/androidMain/jniLibs; rm -rf $L; cp -r /tmp/emu $L
+          gradle -p compose :app:assembleDebug --no-daemon -q
+          mkdir -p sal; cp compose/app/build/outputs/apk/debug/app-debug.apk sal/emulador.apk
+      - name: App para el móvil
+        run: |
+          L=compose/app/src/androidMain/jniLibs; rm -rf $L; cp -r /tmp/movil $L
+          gradle -p compose :app:assembleRelease --no-daemon -q
+          cp compose/app/build/outputs/apk/release/app-release.apk sal/Editor2.apk; ls -la sal
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: sal }
+
+  prueba-android:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: android, path: sal }
+      - name: Permitir la aceleración del simulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Foto de prueba (Pexels, gratuita)
+        run: curl -sfL -o foto.jpg "https://images.pexels.com/photos/14767317/pexels-photo-14767317.jpeg?w=2400" && ls -la foto.jpg
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash compose/pruebas/android.sh
+      - name: Capturas y medidas en el registro
+        if: always()
+        run: |
+          cat sal/medida.txt || true
+          for f in cap/*.jpg; do echo "LAMINA $(basename $f)"; base64 -w 180 $f; echo LAMINA-FIN; done
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - uses: actions/cache@v4
+        with: { path: motor/target, key: "motor-windows-${{ hashFiles('motor/Cargo.toml', 'motor/src/**') }}", restore-keys: motor-windows- }
+      - name: Motor
+        shell: bash
+        run: |
+          cd motor && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release
+          mkdir -p ../compose/app/recursos/windows-x64 && cp target/release/editor2.dll ../compose/app/recursos/windows-x64/
+      - name: Programa e instalador
+        shell: bash
+        run: |
+          gradle -p compose :app:packageExe :app:createDistributable --no-daemon -q
+          mkdir -p sal cap; cp compose/app/build/compose/binaries/main/exe/*.exe sal/Editor2-Windows.exe
+          cp -r "compose/app/build/compose/binaries/main/app/Editor 2" programa; ls -la sal programa
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: sal }
+      - name: Probar el motor
+        shell: bash
+        continue-on-error: true
+        run: |
+          curl -sfL -o foto.jpg "https://images.pexels.com/photos/14767317/pexels-photo-14767317.jpeg?w=2400"; ls -la foto.jpg
+          timeout 600 motor/target/release/editor2-prueba.exe
+      - name: Probar el programa
+        shell: pwsh
+        continue-on-error: true
+        run: ./compose/pruebas/windows.ps1
+      - name: Capturas y medidas en el registro
+        if: always()
+        shell: bash
+        run: |
+          cat medida.txt || true
+          for f in cap/*.jpg; do echo "LAMINA $(basename $f)"; base64 -w 180 $f; echo LAMINA-FIN; done
+
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: baj }
+      - name: Publicar con enlaces directos
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete android-pc-latest -y --cleanup-tag || true
+          gh release create android-pc-latest baj/android/Editor2.apk baj/windows/Editor2-Windows.exe --prerelease \
+            -t "Editor 2 para Android y PC (última compilación)" -n "Compilado desde $(git rev-parse --short HEAD). Android: instalar Editor2.apk. PC: abrir Editor2-Windows.exe."

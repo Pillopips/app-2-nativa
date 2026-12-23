@@ -1,0 +1,262 @@
+//! La tarjeta gráfica: texturas y las pasadas de cálculo. Los sombreadores de `shaders/` salen de los del iPhone (ver `traductor/`).
+use std::{borrow::Cow, collections::HashMap, sync::{Arc, Mutex, OnceLock}};
+use wgpu::*;
+
+pub type R<T> = Result<T, String>;
+const F16: TextureFormat = TextureFormat::Rgba16Float;
+
+macro_rules! sombras { ($($n:literal),* $(,)?) => { &[$(($n, include_str!(concat!("../shaders/", $n, ".wgsl")))),*] } }
+static WGSL: &[(&str, &str)] = sombras!["develop", "capas", "grainNoise", "grainBlur", "grainFinal", "dreamPeak", "dreamBake", "fxPhoto", "maskFit", "maskCoef",
+    "maskFine", "fxPrep", "fxMask", "ghostMask", "ghostCut", "ghostFill", "dreamLight", "dreamTone", "dreamColor", "d2Light", "d2Bright", "d2Split", "d2Color",
+    "ghostPut", "impPeakY", "impSky", "hairLike", "hairEdge", "hairPut", "impBright", "impSpeck", "impMoon", "impFar", "impInk", "impLights", "fxMean", "impCut",
+    "impOwn", "impMove", "impJoin", "impPaper", "fxBoxRow", "fxBoxCol", "fxFinal"];
+
+#[derive(Clone)]
+pub struct Tex { pub t: Texture, pub v: TextureView, pub w: u32, pub h: u32 }
+
+struct Kernel { pipe: ComputePipeline, tex: Vec<(u32, bool)>, bufs: Vec<u32>, smp: Vec<Sampler>, lay: Vec<BindGroupLayout>, tiled: bool, line: bool }
+
+pub struct Gpu {
+    pub dev: Device, pub q: Queue, pub info: AdapterInfo, pub max_tex: u32,
+    kernels: Mutex<HashMap<String, Arc<Kernel>>>, meta: serde_json::Value,
+    util: Mutex<HashMap<&'static str, Arc<ComputePipeline>>>, util_mod: ShaderModule, util_lay: [BindGroupLayout; 2], lin: Sampler,
+    vacia: Tex, vacia3d: Tex, vacia_arr: Tex, tira: [Tex; 3],
+}
+
+/// Trozo de la salida que se calcula: esquina, tamaño de la salida entera y si la foto de entrada está en P3.
+#[derive(Clone, Copy, Default)]
+pub struct Trozo { pub x: u32, pub y: u32, pub w: u32, pub h: u32, pub p3: bool }
+
+pub fn gpu() -> R<&'static Gpu> {
+    static G: OnceLock<R<Gpu>> = OnceLock::new();
+    G.get_or_init(Gpu::nueva).as_ref().map_err(|e| e.clone())
+}
+
+fn muestreo(dev: &Device, s: &str) -> Sampler {
+    let lin = |k: &str, d: FilterMode| if s.contains(&format!("{k}filter::linear")) { FilterMode::Linear } else if s.contains(&format!("{k}filter::nearest")) { FilterMode::Nearest } else { d };
+    let base = if s.contains(", filter::linear") { FilterMode::Linear } else { FilterMode::Nearest };
+    let adr = if s.contains("address::repeat") { AddressMode::Repeat } else { AddressMode::ClampToEdge };
+    dev.create_sampler(&SamplerDescriptor {
+        address_mode_u: adr, address_mode_v: adr, address_mode_w: adr,
+        mag_filter: lin("mag_", base), min_filter: lin("min_", base),
+        mipmap_filter: if s.contains("mip_filter::linear") { MipmapFilterMode::Linear } else { MipmapFilterMode::Nearest }, ..Default::default()
+    })
+}
+
+impl Gpu {
+    fn nueva() -> R<Gpu> {
+        // Vulkan primero (Android y casi cualquier PC); DirectX 12 si no lo hay
+        let mut last = String::new();
+        for b in [Backends::VULKAN, Backends::DX12, Backends::METAL] {
+            if let Ok(v) = std::env::var("EDITOR2_GPU") { if !format!("{b:?}").to_lowercase().contains(&v.to_lowercase()) { continue; } }
+            let inst = Instance::new(InstanceDescriptor { backends: b, ..InstanceDescriptor::new_without_display_handle() });
+            match pollster::block_on(inst.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, ..Default::default() })) {
+                Ok(a) => match Self::con(a) { Ok(g) => return Ok(g), Err(e) => last = e },
+                Err(e) => last = e.to_string(),
+            }
+        }
+        Err(format!("No hay una tarjeta gráfica que sirva: {last}"))
+    }
+
+    fn con(a: Adapter) -> R<Gpu> {
+        let l = a.limits();
+        let lim = Limits {
+            max_texture_dimension_2d: l.max_texture_dimension_2d, max_buffer_size: l.max_buffer_size,
+            max_storage_buffer_binding_size: l.max_storage_buffer_binding_size, ..Limits::default()
+        };
+        let (dev, q) = pollster::block_on(a.request_device(&DeviceDescriptor { required_limits: lim, memory_hints: MemoryHints::MemoryUsage, ..Default::default() })).map_err(|e| e.to_string())?;
+        dev.on_uncaptured_error(Arc::new(|e| log::error!("GPU: {e}")));
+        let mk = |w, h, n, dim, usage| {
+            let t = dev.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: n }, mip_level_count: 1, sample_count: 1, dimension: dim, format: F16, usage, view_formats: &[], texture_binding_view_dimension: None });
+            let v = t.create_view(&TextureViewDescriptor { dimension: Some(if dim == TextureDimension::D3 { TextureViewDimension::D3 } else if n > 1 { TextureViewDimension::D2Array } else { TextureViewDimension::D2 }), ..Default::default() });
+            Tex { t, v, w, h }
+        };
+        let rd = TextureUsages::TEXTURE_BINDING;
+        let util_mod = dev.create_shader_module(ShaderModuleDescriptor { label: Some("util"), source: ShaderSource::Wgsl(include_str!("../shaders/util.wgsl").into()) });
+        let ent = |b, ty| BindGroupLayoutEntry { binding: b, visibility: ShaderStages::COMPUTE, ty, count: None };
+        let tx = BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2, multisampled: false };
+        let st = BindingType::StorageTexture { access: StorageTextureAccess::WriteOnly, format: F16, view_dimension: TextureViewDimension::D2 };
+        let bf = |ro| BindingType::Buffer { ty: BufferBindingType::Storage { read_only: ro }, has_dynamic_offset: false, min_binding_size: None };
+        let lay = |e: &[BindGroupLayoutEntry]| dev.create_bind_group_layout(&BindGroupLayoutDescriptor { label: None, entries: e });
+        let util_lay = [lay(&[ent(0, tx), ent(1, st), ent(2, bf(true)), ent(3, BindingType::Sampler(SamplerBindingType::Filtering))]), lay(&[ent(0, tx), ent(2, bf(true)), ent(4, bf(false))])];
+        Ok(Gpu {
+            info: a.get_info(), max_tex: l.max_texture_dimension_2d, kernels: Default::default(), util: Default::default(),
+            meta: serde_json::from_str(include_str!("../shaders/kernels.json")).map_err(|e| e.to_string())?,
+            lin: muestreo(&dev, "coord, filter::linear"), util_mod, util_lay,
+            vacia: mk(1, 1, 1, TextureDimension::D2, rd), vacia3d: mk(1, 1, 1, TextureDimension::D3, rd), vacia_arr: mk(1, 1, 6, TextureDimension::D2, rd),
+            tira: std::array::from_fn(|_| mk(1, 1, 1, TextureDimension::D2, TextureUsages::STORAGE_BINDING)), dev, q,
+        })
+    }
+
+    pub fn nombre(&self) -> String { format!("{} · {:?}", self.info.name, self.info.backend) }
+
+    // ---------- texturas ----------
+    pub fn tex(&self, w: u32, h: u32) -> Tex { self.tex_n(w, h, 1, 1, F16) }
+    pub fn tex_mips(&self, w: u32, h: u32) -> Tex { self.tex_n(w, h, 1, 32 - w.max(h).leading_zeros(), F16) }
+    pub fn tex_n(&self, w: u32, h: u32, capas: u32, mips: u32, f: TextureFormat) -> Tex {
+        let (w, h) = (w.max(1), h.max(1));
+        let mut usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::COPY_SRC;
+        if f == F16 { usage |= TextureUsages::STORAGE_BINDING; }
+        let t = self.dev.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: capas }, mip_level_count: mips, sample_count: 1, dimension: TextureDimension::D2, format: f, usage, view_formats: &[], texture_binding_view_dimension: None });
+        let v = t.create_view(&TextureViewDescriptor { dimension: Some(if capas > 1 { TextureViewDimension::D2Array } else { TextureViewDimension::D2 }), ..Default::default() });
+        Tex { t, v, w, h }
+    }
+    /// Foto de 8 bits tal cual (4 bytes por píxel).
+    pub fn sube8(&self, px: &[u8], w: u32, h: u32) -> Tex {
+        let t = self.tex_n(w, h, 1, 1, TextureFormat::Rgba8Unorm);
+        self.escribe(&t, px, 4, w, h);
+        t
+    }
+    pub fn escribe(&self, t: &Tex, px: &[u8], bpp: u32, w: u32, h: u32) {
+        // por franjas: así no hace falta otra copia entera de la foto en memoria
+        let filas = (32 << 20) / (w * bpp).max(1); let filas = filas.clamp(1, h);
+        let mut y = 0;
+        while y < h {
+            let n = filas.min(h - y); let o = (y * w * bpp) as usize;
+            self.q.write_texture(TexelCopyTextureInfo { texture: &t.t, mip_level: 0, origin: Origin3d { x: 0, y, z: 0 }, aspect: TextureAspect::All },
+                &px[o..o + (n * w * bpp) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: None }, Extent3d { width: w, height: n, depth_or_array_layers: 1 });
+            self.q.submit([]); y += n;
+        }
+    }
+    pub fn sube_f(&self, a: &[f32], w: u32, h: u32) -> Tex {
+        let t = self.tex(w, h); let b: Vec<half::f16> = a.iter().map(|v| half::f16::from_f32(v.clamp(-1000.0, 1000.0))).collect();
+        self.escribe(&t, bytemuck::cast_slice(&b), 8, w, h); t
+    }
+    /// Tabla de color de 25×25×25.
+    pub fn tabla(&self, rgb: &[u8]) -> Tex {
+        let n = 25u32; let mut a = Vec::with_capacity(rgb.len() / 3 * 4);
+        for c in rgb.chunks_exact(3) { a.extend_from_slice(&[c[0], c[1], c[2], 255]); }
+        let t = self.dev.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: n, height: n, depth_or_array_layers: n }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D3, format: TextureFormat::Rgba8Unorm, usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
+        self.q.write_texture(t.as_image_copy(), &a, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: Some(n) }, Extent3d { width: n, height: n, depth_or_array_layers: n });
+        let v = t.create_view(&Default::default()); Tex { t, v, w: n, h: n }
+    }
+
+    // ---------- pasadas ----------
+    fn kernel(&self, n: &str) -> R<Arc<Kernel>> {
+        if let Some(k) = self.kernels.lock().unwrap().get(n) { return Ok(k.clone()); }
+        let src = WGSL.iter().find(|x| x.0 == n).ok_or(format!("falta {n}"))?.1; let m = &self.meta[n];
+        let nums = |v: &serde_json::Value| -> Vec<u32> { let mut a: Vec<u32> = v.as_object().map(|o| o.keys().filter_map(|k| k.parse().ok()).collect()).unwrap_or_default(); a.sort(); a };
+        let mut e0 = vec![]; let mut tex = vec![];
+        for i in nums(&m["tex"]) {
+            let d = &m["tex"][i.to_string()]; let wr = d[1] == "write"; tex.push((i, wr));
+            let dim = match d[0].as_str().unwrap_or("") { "texture3d" => TextureViewDimension::D3, "texture2d_array" => TextureViewDimension::D2Array, _ => TextureViewDimension::D2 };
+            e0.push(BindGroupLayoutEntry { binding: i, visibility: ShaderStages::COMPUTE, count: None, ty: if wr { BindingType::StorageTexture { access: StorageTextureAccess::WriteOnly, format: F16, view_dimension: dim } }
+                else { BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: dim, multisampled: false } } });
+        }
+        let bufs = nums(&m["buf"]);
+        let e1: Vec<_> = bufs.iter().map(|b| BindGroupLayoutEntry { binding: *b, visibility: ShaderStages::COMPUTE, count: None, ty: BindingType::Buffer { ty: BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None } }).collect();
+        let smp: Vec<Sampler> = m["smp"].as_array().map(|a| a.iter().map(|s| muestreo(&self.dev, s.as_str().unwrap_or(""))).collect()).unwrap_or_default();
+        let e2: Vec<_> = (0..smp.len() as u32).map(|b| BindGroupLayoutEntry { binding: b, visibility: ShaderStages::COMPUTE, count: None, ty: BindingType::Sampler(SamplerBindingType::Filtering) }).collect();
+        let tiled = m["tiled"] == true;
+        let e3 = [BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::COMPUTE, count: None, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }];
+        let mk = |e: &[BindGroupLayoutEntry]| self.dev.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some(n), entries: e });
+        let mut lay = vec![mk(&e0), mk(&e1), mk(&e2)]; if tiled { lay.push(mk(&e3)); }
+        let refs: Vec<Option<&BindGroupLayout>> = lay.iter().map(Some).collect();
+        let pl = self.dev.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some(n), bind_group_layouts: &refs, ..Default::default() });
+        // sin comprobaciones extra de límites: son los mismos sombreadores que ya corren en el iPhone
+        let module = unsafe { self.dev.create_shader_module_trusted(ShaderModuleDescriptor { label: Some(n), source: ShaderSource::Wgsl(Cow::Borrowed(src)) }, ShaderRuntimeChecks::unchecked()) };
+        let pipe = self.dev.create_compute_pipeline(&ComputePipelineDescriptor { label: Some(n), layout: Some(&pl), module: &module, entry_point: Some("main"), compilation_options: PipelineCompilationOptions { zero_initialize_workgroup_memory: false, ..Default::default() }, cache: None });
+        let k = Arc::new(Kernel { pipe, tex, bufs, smp, lay, tiled, line: m["line"] == true });
+        self.kernels.lock().unwrap().insert(n.into(), k.clone()); Ok(k)
+    }
+
+    /// Un sombreador del iPhone. `ts` = texturas en el orden de sus huecos; `bs` = datos en el orden de los suyos.
+    pub fn run(&self, e: &mut CommandEncoder, n: &str, ts: &[Option<&Tex>], bs: &[&[u8]], w: u32, h: u32, tz: Trozo) -> R<()> {
+        use wgpu::util::DeviceExt;
+        let k = self.kernel(n)?; let mut tira = self.tira.iter();
+        let t: Vec<BindGroupEntry> = k.tex.iter().map(|(i, wr)| BindGroupEntry { binding: *i, resource: BindingResource::TextureView(match ts.get(*i as usize).copied().flatten() {
+            Some(t) => &t.v, None if *wr => &tira.next().unwrap().v,
+            None => match self.meta[n]["tex"][i.to_string()][0].as_str() { Some("texture3d") => &self.vacia3d.v, Some("texture2d_array") => &self.vacia_arr.v, _ => &self.vacia.v } }) }).collect();
+        let bufs: Vec<Buffer> = bs.iter().map(|b| self.dev.create_buffer_init(&util::BufferInitDescriptor { label: None, contents: b, usage: BufferUsages::STORAGE })).collect();
+        let b: Vec<BindGroupEntry> = k.bufs.iter().map(|i| BindGroupEntry { binding: *i, resource: bufs[*i as usize].as_entire_binding() }).collect();
+        let s: Vec<BindGroupEntry> = k.smp.iter().enumerate().map(|(i, s)| BindGroupEntry { binding: i as u32, resource: BindingResource::Sampler(s) }).collect();
+        let bg = |l, e: &[BindGroupEntry]| self.dev.create_bind_group(&BindGroupDescriptor { label: None, layout: l, entries: e });
+        let mut g = vec![bg(&k.lay[0], &t), bg(&k.lay[1], &b), bg(&k.lay[2], &s)];
+        if k.tiled {
+            let u = [tz.x, tz.y, 0, 0, if tz.w > 0 { tz.w } else { w }, if tz.h > 0 { tz.h } else { h }, tz.p3 as u32, 0];
+            let ub = self.dev.create_buffer_init(&util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&u), usage: BufferUsages::UNIFORM });
+            g.push(bg(&k.lay[3], &[BindGroupEntry { binding: 0, resource: ub.as_entire_binding() }]));
+        }
+        let mut p = e.begin_compute_pass(&Default::default());
+        p.set_pipeline(&k.pipe);
+        for (i, x) in g.iter().enumerate() { p.set_bind_group(i as u32, x, &[]); }
+        p.dispatch_workgroups(w.div_ceil(8), if k.line { 1 } else { h.div_ceil(8) }, 1);
+        Ok(())
+    }
+
+    fn util_pipe(&self, n: &'static str) -> Arc<ComputePipeline> {
+        self.util.lock().unwrap().entry(n).or_insert_with(|| {
+            let pl = self.dev.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some(n), bind_group_layouts: &[Some(&self.util_lay[(n == "empaqueta") as usize])], ..Default::default() });
+            Arc::new(self.dev.create_compute_pipeline(&ComputePipelineDescriptor { label: Some(n), layout: Some(&pl), module: &self.util_mod, entry_point: Some(n), compilation_options: Default::default(), cache: None }))
+        }).clone()
+    }
+    fn util(&self, e: &mut CommandEncoder, n: &'static str, src: &TextureView, dst: &TextureView, w: u32, h: u32, a: [f32; 4], i: [i32; 4]) {
+        use wgpu::util::DeviceExt;
+        let mut u = [0u32; 12]; for k in 0..4 { u[k] = a[k].to_bits(); u[8 + k] = i[k] as u32; }
+        let ub = self.dev.create_buffer_init(&util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&u), usage: BufferUsages::STORAGE });
+        let g = self.dev.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.util_lay[0], entries: &[
+            BindGroupEntry { binding: 0, resource: BindingResource::TextureView(src) }, BindGroupEntry { binding: 1, resource: BindingResource::TextureView(dst) },
+            BindGroupEntry { binding: 2, resource: ub.as_entire_binding() }, BindGroupEntry { binding: 3, resource: BindingResource::Sampler(&self.lin) }] });
+        let pipe = self.util_pipe(n); let mut p = e.begin_compute_pass(&Default::default());
+        p.set_pipeline(&pipe); p.set_bind_group(0, &g, &[]); p.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+    }
+
+    /// Cambia de tamaño con Lanczos. `luz`: la media se hace en luz lineal (abrir la foto); si no, sobre los valores tal cual.
+    pub fn escala(&self, e: &mut CommandEncoder, src: &Tex, dst: &Tex, luz: bool, p3: bool) {
+        let m = self.tex(dst.w, src.h);
+        self.util(e, "escala", &src.v, &m.v, dst.w, src.h, [src.w as f32 / dst.w as f32, 0., 0., 0.], [1, 0, luz as i32, p3 as i32]);
+        self.util(e, "escala", &m.v, &dst.v, dst.w, dst.h, [src.h as f32 / dst.h as f32, 0., 0., 0.], [0, 1, if luz { 2 } else { 0 }, 0]);
+    }
+    pub fn gauss(&self, e: &mut CommandEncoder, src: &Tex, dst: &Tex, sigma: f32) {
+        if sigma < 0.35 { if src.w == dst.w && src.h == dst.h { self.copia(e, src, dst) } else { self.escala(e, src, dst, false, false) } return; }
+        let m = self.tex(src.w, src.h);
+        self.util(e, "gauss", &src.v, &m.v, src.w, src.h, [sigma, 0., 0., 0.], [1, 0, 0, 0]);
+        self.util(e, "gauss", &m.v, &dst.v, dst.w, dst.h, [sigma, 0., 0., 0.], [0, 1, 0, 0]);
+    }
+    pub fn copia(&self, e: &mut CommandEncoder, src: &Tex, dst: &Tex) {
+        e.copy_texture_to_texture(src.t.as_image_copy(), dst.t.as_image_copy(), Extent3d { width: src.w, height: src.h, depth_or_array_layers: 1 });
+    }
+    /// Máximo (`max`) o mínimo en una ventana de `k` píxeles (impar).
+    pub fn extremo(&self, e: &mut CommandEncoder, src: &Tex, dst: &Tex, k: i32, max: bool) {
+        let m = self.tex(src.w, src.h);
+        self.util(e, "extremo", &src.v, &m.v, src.w, src.h, [0.; 4], [1, 0, max as i32, k / 2]);
+        self.util(e, "extremo", &m.v, &dst.v, dst.w, dst.h, [0.; 4], [0, 1, max as i32, k / 2]);
+    }
+    pub fn mips(&self, e: &mut CommandEncoder, t: &Tex) {
+        let n = t.t.mip_level_count(); let v = |l| t.t.create_view(&TextureViewDescriptor { base_mip_level: l, mip_level_count: Some(1), ..Default::default() });
+        for l in 1..n { self.util(e, "mitad", &v(l - 1), &v(l), (t.w >> l).max(1), (t.h >> l).max(1), [0.; 4], [0; 4]); }
+    }
+    pub fn enc(&self) -> CommandEncoder { self.dev.create_command_encoder(&Default::default()) }
+    pub fn envia(&self, e: CommandEncoder) { self.q.submit([e.finish()]); }
+    pub fn espera(&self) { let _ = self.dev.poll(PollType::wait_indefinitely()); }
+
+    /// Pasa una textura a 8 bits y llama a `f` con los píxeles (RGBA, sin huecos entre filas).
+    pub fn lee8<T>(&self, mut e: CommandEncoder, src: &Tex, w: u32, h: u32, p3: bool, f: impl FnOnce(&[u8]) -> T) -> R<T> {
+        use wgpu::util::DeviceExt;
+        let size = (w * h * 4) as u64;
+        let a = self.dev.create_buffer(&BufferDescriptor { label: None, size, usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC, mapped_at_creation: false });
+        let b = self.dev.create_buffer(&BufferDescriptor { label: None, size, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+        let u: [i32; 12] = [0, 0, 0, 0, 0, 0, 0, 0, w as i32, h as i32, p3 as i32, w as i32];
+        let ub = self.dev.create_buffer_init(&util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&u), usage: BufferUsages::STORAGE });
+        let g = self.dev.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.util_lay[1], entries: &[
+            BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&src.v) }, BindGroupEntry { binding: 2, resource: ub.as_entire_binding() }, BindGroupEntry { binding: 4, resource: a.as_entire_binding() }] });
+        { let pipe = self.util_pipe("empaqueta"); let mut p = e.begin_compute_pass(&Default::default()); p.set_pipeline(&pipe); p.set_bind_group(0, &g, &[]); p.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1); }
+        e.copy_buffer_to_buffer(&a, 0, &b, 0, size);
+        self.envia(e); self.mapa(&b, f)
+    }
+    fn mapa<T>(&self, b: &Buffer, f: impl FnOnce(&[u8]) -> T) -> R<T> {
+        let (tx, rx) = std::sync::mpsc::channel(); b.slice(..).map_async(MapMode::Read, move |r| { let _ = tx.send(r); });
+        self.dev.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        let r = { let m = b.slice(..).get_mapped_range().map_err(|e| e.to_string())?; f(&m) }; b.unmap(); Ok(r)
+    }
+    /// Lee una textura pequeña en coma flotante (4 valores por píxel). Los valores rotos salen a 0 (o a 1 si son +infinito).
+    pub fn lee_f(&self, mut e: CommandEncoder, t: &Tex) -> R<Vec<f32>> {
+        let fila = (t.w * 8).div_ceil(256) * 256;
+        let b = self.dev.create_buffer(&BufferDescriptor { label: None, size: (fila * t.h) as u64, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+        e.copy_texture_to_buffer(t.t.as_image_copy(), TexelCopyBufferInfo { buffer: &b, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(fila), rows_per_image: None } }, Extent3d { width: t.w, height: t.h, depth_or_array_layers: 1 });
+        self.envia(e);
+        self.mapa(&b, |m| { let mut o = Vec::with_capacity((t.w * t.h * 4) as usize);
+            for y in 0..t.h { let r = &m[(y * fila) as usize..][..(t.w * 8) as usize]; for c in r.chunks_exact(2) { let v = half::f16::from_le_bytes([c[0], c[1]]).to_f32(); o.push(if v.is_finite() { v } else if v == f32::INFINITY { 1.0 } else { 0.0 }); } } o })
+    }
+}

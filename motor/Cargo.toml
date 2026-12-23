@@ -1,0 +1,30 @@
+[package]
+name = "editor2"
+version = "0.1.0"
+edition = "2021"
+description = "Motor de Editor 2 para Android y PC: las mismas cuentas que la app de iPhone, sobre wgpu"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "editor2-prueba"
+path = "src/prueba.rs"
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["wgsl", "vulkan", "dx12", "metal", "std"] }
+bytemuck = { version = "1", features = ["derive"] }
+half = { version = "2", features = ["bytemuck"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "tiff"] }
+jpeg-encoder = "0.7"
+moxcms = "0.7"
+pollster = "0.4"
+jni = { version = "0.21", default-features = false }
+log = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

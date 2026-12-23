@@ -1,0 +1,1300 @@
+{
+"capas": {
+"buf": {
+"0": "P",
+"1": "X",
+"2": "LY"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+],
+"3": [
+"texture2d",
+"write"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+],
+"8": [
+"texture2d",
+"read"
+]
+},
+"tiled": true
+},
+"d2Bright": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"d2Color": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"d2Light": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"d2Split": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+],
+"3": [
+"texture2d",
+"write"
+],
+"4": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"develop": {
+"buf": {
+"0": "P",
+"1": "X",
+"2": "CRV",
+"3": "LY",
+"4": "HB"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture3d",
+"read"
+],
+"3": [
+"texture2d",
+"write"
+],
+"4": [
+"texture2d",
+"write"
+],
+"5": [
+"texture2d",
+"write"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+],
+"8": [
+"texture2d",
+"read"
+],
+"9": [
+"texture2d_array",
+"read"
+],
+"10": [
+"texture2d",
+"read"
+],
+"11": [
+"texture2d",
+"read"
+],
+"12": [
+"texture2d",
+"read"
+],
+"13": [
+"texture2d",
+"read"
+],
+"14": [
+"texture2d",
+"read"
+],
+"15": [
+"texture2d",
+"read"
+],
+"16": [
+"texture2d",
+"read"
+]
+},
+"tiled": true
+},
+"dreamBake": {
+"buf": {
+"0": "p"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d_array",
+"write"
+]
+},
+"tiled": false
+},
+"dreamColor": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"dreamLight": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"dreamPeak": {
+"buf": {
+"0": "p"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"dreamTone": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+],
+"8": [
+"texture2d",
+"read"
+],
+"9": [
+"texture2d",
+"read"
+],
+"10": [
+"texture2d",
+"read"
+],
+"11": [
+"texture2d",
+"write"
+],
+"12": [
+"texture2d",
+"read"
+],
+"13": [
+"texture2d",
+"read"
+]
+},
+"tiled": false
+},
+"fxBoxCol": {
+"buf": {
+"0": "r"
+},
+"line": true,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"fxBoxRow": {
+"buf": {
+"0": "r"
+},
+"line": true,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"fxFinal": {
+"buf": {
+"0": "U",
+"1": "isHDR"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none",
+"coord::normalized, address::repeat, filter::linear, mip_filter::linear",
+"coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"write"
+],
+"4": [
+"texture2d",
+"write"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+]
+},
+"tiled": true
+},
+"fxMask": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"fxMean": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"fxPhoto": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"fxPrep": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"ghostCut": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"ghostFill": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"ghostMask": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"ghostPut": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"write"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"read"
+]
+},
+"tiled": false
+},
+"grainBlur": {
+"buf": {
+"0": "p"
+},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"grainFinal": {
+"buf": {
+"0": "p"
+},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"grainNoise": {
+"buf": {
+"0": "seed"
+},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"hairEdge": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"hairLike": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"write"
+],
+"5": [
+"texture2d",
+"write"
+],
+"6": [
+"texture2d",
+"read"
+]
+},
+"tiled": false
+},
+"hairPut": {
+"buf": {},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"write"
+],
+"7": [
+"texture2d",
+"write"
+],
+"8": [
+"texture2d",
+"read"
+]
+},
+"tiled": false
+},
+"impBright": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impCut": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impFar": {
+"buf": {},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impInk": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"write"
+],
+"6": [
+"texture2d",
+"write"
+],
+"7": [
+"texture2d",
+"read"
+]
+},
+"tiled": false
+},
+"impJoin": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"write"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+],
+"8": [
+"texture2d",
+"read"
+],
+"9": [
+"texture2d",
+"read"
+]
+},
+"tiled": false
+},
+"impLights": {
+"buf": {},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impMoon": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impMove": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"read"
+],
+"5": [
+"texture2d",
+"read"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+],
+"8": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impOwn": {
+"buf": {},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impPaper": {
+"buf": {},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impPeakY": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"impSky": {
+"buf": {
+"0": "U"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"write"
+],
+"4": [
+"texture2d",
+"read"
+]
+},
+"tiled": false
+},
+"impSpeck": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"maskCoef": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"maskFine": {
+"buf": {},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::none"
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"read"
+],
+"3": [
+"texture2d",
+"read"
+],
+"4": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+},
+"maskFit": {
+"buf": {},
+"line": false,
+"smp": [],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture2d",
+"write"
+]
+},
+"tiled": false
+}
+}

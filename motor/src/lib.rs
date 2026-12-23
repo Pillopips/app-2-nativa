@@ -1,0 +1,4 @@
+//! Motor de Editor 2 para Android y PC.
+#![allow(clippy::excessive_precision, clippy::approx_constant)]
+pub mod datos; pub mod dream; pub mod edicion; pub mod foto; pub mod gpu; pub mod grano; pub mod looks; pub mod muestras; pub mod polvo; pub mod sesion;
+mod puente;
