@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 22-12-2026, con la 0.38. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 23-12-2026, con la 0.38. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -13,31 +13,31 @@ Hechas en la 0.38 (falta verlas en el iPhone):
 Cerrado sin cambios:
 - Grano: comparado con exportaciones de VSCO (intensidad 5 y 12) y coincide, también en lo oscuro. Los niveles «VSCO» suben intensidad y tamaño a propósito.
 
-Pedidas por el usuario (solo apuntadas, sin empezar; esperar su visto bueno):
-- Ajuste de ruido (grano) también en los filtros Dream. Ahora, en los Dream nuevos («Dream» y «Dream · sujeto nítido»), el grano del look es fijo (`grainAmt = 1` en `StyleFX.swift`): solo cambia con la intensidad del filtro, y la herramienta Grano pone otro encima.
+Aprobadas por el usuario el 23-12-2026 (son la 0.39; el código está preparado en el chat de Claude, sin subir ni compilar):
+- **Dream rehecho** desde sus 14 imágenes de ejemplo. Se le han enseñado las pruebas: falta que diga si le vale. Las pruebas B y C se descartan; le gusta que los cielos claros sigan azules.
+- **Ruido y desenfoque ajustables** en Dream e Impreso (los dos hasta 0).
+- **Quitar de la lista los 11 Dream antiguos** (Autopista, Neón, Brasas…). Los tres Impreso 70 se quedan. Las fotos que ya los llevan no cambian.
+- **Impreso arcoíris:** que la luna, las estrellas y las nubes se vean aunque esté al máximo.
+- **Estudio:** dos toques en una foto abren el editor; al guardar o compartir, una o varias, elegir también formato y calidad.
+- **Importar:** ver las fotos enteras, no en cuadrados.
+- **Capas**, muy sencillas y con el diseño de la app: otro filtro o efecto, otra foto, fuga de luz o polvo encima, con opacidad y mezcla. La doble exposición se queda como está.
+- **Looks de cámara:** no quitarlos; estudiarlos otra vez y mejorarlos.
+- **RAW:** probar con el motor de la app los de iPhone, Fuji, Canon, Sony, Nikon y otros conocidos.
+- **Limpieza general.**
 
-Falta material del usuario:
-- Curvas HDR: solo están medidas sin filtro, P5 y F2. Los demás filtros usan la de «sin filtro». Para cada uno hace falta la misma foto exportada de VSCO en HDR y en SDR con ese filtro.
-- RAW: lo revela el motor de Apple. Hace falta un RAW que no le guste, junto a cómo querría verlo.
+Sin hacer nada más:
+- Curvas HDR: ya se compararon sin filtro, P5 y F2. No hace falta que el usuario mande nada.
 
 ## Por comprobar en el iPhone
 - 0.38: la galería con muchas fotos (que vaya fluida), las miniaturas antiguas (se rehacen solas la primera vez) y los colores vivos en pantalla y al exportar en SDR y en HDR.
 - Impreso en atardeceres, fondos lisos y de noche, con las 7 paletas.
 - Silueta a 50 y 100, y las paletas de Dream.
-- Neón, Autopista y Brasas con desenfoque bajo y alto.
 - HDR con Dream: si brilla bien o demasiado, y cuánto pesa la foto en Media, Alta y Máxima.
 - Si el grano se mantiene al cambiar de filtro.
 
-## Por decidir (el usuario)
-- Ajuste de Dream: prueba B, C o dejarlo como está. B y C son iguales salvo el desenfoque (B un 20 % más que ahora, C un 45 %): negros grises en vez de azulados, halos más rojos, luces menos lavadas y más grano en lo oscuro; pierden rosas y violetas. El 23-12-2026 se le volvieron a enseñar comparadas con el Dream actual.
-
 ## Funciones grandes
-- Capas y doble exposición.
-- Looks de cámara.
-- Vídeo.
 - Android y PC.
-- Estudio de VSCO.
-- Limpieza general.
+- Vídeo: no. El usuario ya tiene otra app para eso.
 
 ## Baúl de secundarias
 ### Fallos
