@@ -30,7 +30,12 @@ jobs:
           swiftc -O -target arm64-apple-ios17.0-macabi -sdk $SDK -Fsystem $S/System/Library/Frameworks -I $S/usr/lib/swift -L $S/usr/lib/swift \
             -o banco/raw $(ls nativa/Sources/*.swift | grep -v EditorApp.swift) tools/raw/main.swift
       - name: Abrir los RAW
-        run: sw_vers; for f in raws/*; do ./banco/raw "$f" salida 2>&1 | grep -v "Gain Map\|AppleM2Scaler" || echo "RAW $f: se cierra"; done
+        run: |
+          sw_vers
+          for f in raws/*; do
+            ./banco/raw "$f" salida > sal.txt 2>&1 || echo "RAW $f se cierra (codigo $?)"
+            grep -v "Gain Map\|AppleM2Scaler" sal.txt || true
+          done
       - name: Láminas en el registro (base64)
         run: |
           for f in salida/*.jpg; do echo "LAMINA $(basename $f)"; base64 -b 180 -i $f; echo LAMINA-FIN; done
