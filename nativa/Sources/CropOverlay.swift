@@ -69,29 +69,39 @@ struct CropOverlay: View {
         }
         var g = model.edit.geo
         let tx = Float(v.translation.width) / fit, ty = Float(v.translation.height) / fit
-        if mode == 1 {
-            // mover: la mayor fracción del desplazamiento que deja el recorte dentro de la foto
+        // recorte (tamaño y centro) → ¿cabe?; y lo más lejos que se puede ir de `a`, que cabe, hacia `b`
+        typealias Rect4 = SIMD4<Float>
+        func ok(_ r: Rect4) -> Bool { g.fits(W, H, cx: r.z, cy: r.w, a: r.x / 2, b: r.y / 2) }
+        func toward(_ a: Rect4, _ b: Rect4) -> Rect4 {
+            if ok(b) { return b }
             var lo: Float = 0, hi: Float = 1
-            if g.fits(W, H, cx: start.ox + tx, cy: start.oy + ty, a: start.w / 2, b: start.h / 2) { lo = 1 }
-            else { for _ in 0..<14 { let m = (lo + hi) / 2; if g.fits(W, H, cx: start.ox + tx * m, cy: start.oy + ty * m, a: start.w / 2, b: start.h / 2) { lo = m } else { hi = m } } }
-            g.w = start.w; g.h = start.h; g.ox = start.ox + tx * lo; g.oy = start.oy + ty * lo
+            for _ in 0..<14 { let m = (lo + hi) / 2; if ok(a + (b - a) * m) { lo = m } else { hi = m } }
+            return a + (b - a) * lo
+        }
+        let s0 = Rect4(start.w, start.h, start.ox, start.oy)
+        var c = s0
+        if mode == 1 {
+            // mover: primero de lado y luego en vertical. Así, al tocar un borde, sigue resbalando por él (antes, con el marco pegado abajo,
+            // bajar el dedo un poco más anulaba todo el movimiento y el marco volvía de golpe a donde estaba)
+            for _ in 0..<3 {
+                c = toward(c, Rect4(c.x, c.y, start.ox + tx, c.w))
+                c = toward(c, Rect4(c.x, c.y, c.z, start.oy + ty))
+            }
         } else if mode == 2 {
-            let qx = start.ox + sign.x * start.w / 2 + tx, qy = start.oy + sign.y * start.h / 2 + ty
-            var w = max(64, (qx - fixed.x) * sign.x), h = max(64, (qy - fixed.y) * sign.y)
-            if let ar = g.ratio(W, H) { if w / h > ar { w = h * ar } else { h = w / ar } }
-            func place(_ k: Float) -> (Float, Float, Float, Float) {
-                let ww = w * k, hh = h * k
-                return (ww, hh, fixed.x + sign.x * ww / 2, fixed.y + sign.y * hh / 2)
+            // tirar de una esquina con la contraria quieta
+            func place(_ w: Float, _ h: Float) -> Rect4 { Rect4(w, h, fixed.x + sign.x * w / 2, fixed.y + sign.y * h / 2) }
+            var w = max(64, start.w + sign.x * tx), h = max(64, start.h + sign.y * ty)
+            if let ar = g.ratio(W, H) {
+                if w / h > ar { w = h * ar } else { h = w / ar }
+                c = toward(s0, place(w, h))
+            } else {                                     // Libre: si un lado llega al tope, el otro sigue
+                for _ in 0..<3 {
+                    c = toward(c, place(w, c.y))
+                    c = toward(c, place(c.x, h))
+                }
             }
-            var k: Float = 1
-            var c = place(1)
-            if !g.fits(W, H, cx: c.2, cy: c.3, a: c.0 / 2, b: c.1 / 2) {
-                var lo: Float = 0.02, hi: Float = 1
-                for _ in 0..<16 { let m = (lo + hi) / 2; let t = place(m); if g.fits(W, H, cx: t.2, cy: t.3, a: t.0 / 2, b: t.1 / 2) { lo = m } else { hi = m } }
-                k = lo; c = place(k)
-            }
-            g.w = c.0; g.h = c.1; g.ox = c.2; g.oy = c.3
         } else { return }
+        g.w = c.x; g.h = c.y; g.ox = c.z; g.oy = c.w
         model.edit.geo = g
     }
 }

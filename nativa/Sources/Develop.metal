@@ -816,6 +816,10 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float e = l2s1(y);
         float e2 = e + X.bodyK * (tcv(e) - e);
         float gn = (1.0f - X.bodyK) * X.hdrAmt * smoothstep(0.30f, 1.0f, y) + X.bodyK * 1.3f * gsh(e2);
+        // El brillo fuerte es solo para las luces de verdad: lo que ya está quemado en la foto original (sol, farolas). Lo claro que conserva
+        // su detalle (una luna llena, una nube, una pared blanca) se queda en el medio paso que lleva el resto de la foto.
+        float lit = smoothstep(0.955f, 0.995f, max(wide0.r, max(wide0.g, wide0.b)));
+        gn = min(gn, 0.5f) + max(gn - 0.5f, 0.0f) * lit;
         b = clamp(b, float3(0.0f), float3(1.0f)) + wide;
         float3 hdr = s2lx(b) * exp2(gn);
         // El marco se pinta encima al final, sin la curva de la base ni ganancia HDR (como en el editor web y como la parte
