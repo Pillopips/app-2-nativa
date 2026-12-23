@@ -1,5 +1,6 @@
 // Abre RAW de varias cámaras con el motor de la app (el mismo código que en el iPhone) y los compara con el JPG que lleva dentro cada uno.
-// uso: raw <carpeta de RAW> <carpeta de salida>
+// uso: raw <archivo RAW> <carpeta de salida>   (uno por ejecución, como en el iPhone: con muchos seguidos el Mac de pruebas se queda sin memoria
+// gráfica y salen en negro)
 import CoreImage
 import Foundation
 import ImageIO
@@ -7,7 +8,7 @@ import Metal
 import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
-let inDir = URL(fileURLWithPath: args[1]), outDir = URL(fileURLWithPath: args[2])
+let input = URL(fileURLWithPath: args[1]), outDir = URL(fileURLWithPath: args[2])
 let eng = ImageEngine.shared, srgb = CGColorSpace(name: CGColorSpace.sRGB)!
 let H: CGFloat = 300
 func small(_ c: CIImage) -> CGImage? {
@@ -29,7 +30,7 @@ func tone(_ g: CGImage) -> (Float, Float, Float, Float) {
     return (s.0 * k, s.1 * k, s.2 * k, s.3 * k)
 }
 var rows: [[CGImage]] = [], names: [String] = [], bad = 0
-for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) {
+for f in [input] {
     let n = f.lastPathComponent
     guard let d = try? Data(contentsOf: f) else { continue }
     // igual que al importar: el tipo sale de los bytes
@@ -45,8 +46,14 @@ for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropert
     var e = Edit(); e.filterId = look
     if let q = try? o.session.preview(e), let g = small(q) { row.append(g) }
     let t2 = Date()
-    let jpg = try? o.session.exportSDR(Edit(), props: o.props)
-    let hdr = o.isHDR ? try? o.session.exportHDR(Edit(), props: o.props) : nil
+    func out(_ n: String, _ f: () throws -> Data) -> Data? { do { return try f() } catch { print("  \(n):", error.localizedDescription); return nil } }
+    let jpg = out("JPG") { try o.session.exportSDR(Edit(), props: o.props) }
+    let hdr = o.isHDR ? out("HDR") { try o.session.exportHDR(Edit(), props: o.props) } : nil
+    // lo exportado tiene que ser la misma foto que la vista previa
+    func same(_ d: Data?) -> String {
+        guard let d, let c = CIImage(data: d, options: [.applyOrientationProperty: true]), let g = small(c) else { return "no sale" }
+        let x = tone(g), y = tone(a); return x.0 < 1.5 && y.0 > 4 ? "NEGRO" : String(format: "%+.1f", x.0 - y.0)
+    }
     var cmp = "sin JPG dentro para comparar"
     // el JPG de la cámara que va dentro del RAW
     let opts = [kCGImageSourceCreateThumbnailFromImageAlways: false, kCGImageSourceCreateThumbnailFromImageIfAbsent: false, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary
@@ -60,6 +67,7 @@ for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropert
     print(String(format: "RAW %@: %@ · raw %@ · %d × %d · abre %.2f s · exporta %.2f s · JPG %.1f MB · HDR %.1f MB · %@", n, model, o.isRaw ? "sí" : (o.camera ? "NO (JPG de la cámara)" : "NO"), o.session.width, o.session.height,
                  t1.timeIntervalSince(t0), Date().timeIntervalSince(t2), Double(jpg?.count ?? 0) / 1e6, Double(hdr?.count ?? 0) / 1e6, cmp))
     if (!o.isRaw && !o.camera) || jpg == nil { bad += 1 }
+    print("  claridad de la vista previa", tone(a).0, "· JPG", same(jpg), "· HDR", same(hdr))
     names.append(n); rows.append(row)
     eng.trim()
 }
@@ -68,9 +76,8 @@ for (k, part) in stride(from: 0, to: rows.count, by: 6).map({ Array(rows[$0..<mi
     let W = part.map { $0.reduce(0) { $0 + $1.width + 4 } }.max() ?? 1, h = part.count * (Int(H) + 4)
     let c = CGContext(data: nil, width: W, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     for (j, r) in part.enumerated() { var x = 0; for im in r { c.draw(im, in: CGRect(x: x, y: h - (j + 1) * (Int(H) + 4), width: im.width, height: im.height)); x += im.width + 4 } }
-    let d = CGImageDestinationCreateWithURL(outDir.appendingPathComponent("raw-\(k + 1).jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+    let d = CGImageDestinationCreateWithURL(outDir.appendingPathComponent("\(input.deletingPathExtension().lastPathComponent)\(k == 0 ? "" : "-\(k)").jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
     CGImageDestinationAddImage(d, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
     CGImageDestinationFinalize(d)
 }
-print("orden:", names.joined(separator: ", "))
-print("con problemas:", bad)
+if bad > 0 { print("con problemas:", names) }
