@@ -38,7 +38,14 @@ Sin hacer nada más:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Funciones grandes
-- **Android y PC: lo siguiente**, cuando el usuario haya probado la 0.40. Falta acordar el plan con él.
+- **Android y PC:** primera versión publicada (0.1). Los detalles están en `ESTADO.md`. Falta, por orden:
+  1. Probarla en el Redmi y en el PC del usuario (Más → Medir la velocidad).
+  2. Sujeto nítido y Silueta (buscar a la persona sin Vision) y el cielo de Impreso rosa y arcoíris (`SkyFinder`).
+  3. Capas, Doble exposición y Pincel.
+  4. HDR (JPG «Ultra HDR») y RAW.
+  5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
+  6. En PC: aprovechar mejor la columna de la derecha.
+- **iPhone 0.41 (esperando el visto bueno del usuario):** el marco de Ajustar salta al tocar un borde (arreglo ya escrito, sin publicar), calidad Máxima en HDR (hoy 82 de 100), que la vista HDR se adapte al brillo que da la pantalla, y que en HDR solo brille de más lo que está quemado en la foto original (la luna llena no).
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
 ## Baúl de secundarias

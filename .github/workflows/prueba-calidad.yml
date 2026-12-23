@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   medir:
-    runs-on: macos-15
+    # a veces GitHub no tiene Macs libres de un tipo: se pide en los dos y basta con que salga uno
+    strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-15, macos-14] } }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

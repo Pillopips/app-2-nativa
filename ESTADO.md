@@ -19,6 +19,21 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
+## Android y PC (desde el 23-12-2026)
+El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere Android y PC «terminados y funcionales». Su móvil es un Redmi Note 12 Pro y su PC un 5700X3D con una 3070.
+
+- Android (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/android-pc-latest/Editor2.apk
+- PC (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/android-pc-latest/Editor2-Windows.exe
+- **`motor/`** (Rust + wgpu): NO se escriben sombreadores a mano. `motor/traductor/` convierte los `.metal` del iPhone en `motor/shaders/*.wgsl`. Si cambia un `.metal`: `NAGA=naga motor/traductor/generar.sh`. Las tablas salen de `nativa/Resources`.
+  - Exporta por trozos de 2048 px (una foto de 43 MP usa unos 600 MB). `puente.rs` es lo que llama Kotlin.
+  - `motor/pruebas/comparar.py` compara con el código original del iPhone (necesita `tools/procesador/build.py`): los 217 filtros, igual salvo redondeo. El grano, la «Tinta» y la «Película 35» llevan un ruido que cambia un poco de una gráfica a otra: es normal.
+  - `motor/muestras/`: con ellas la propia app comprueba sus colores en cada aparato (Más → Medir la velocidad). Si cambia un filtro o un look, volver a hacerlas con `motor/pruebas/muestras.py`.
+  - En Windows, sin Vulkan, usa DirectX 12 con el compilador moderno (`static-dxc`); con el antiguo salía todo negro.
+- **`compose/`** (la misma interfaz para los dos): el código común va en `app/src/shared`; lo propio de cada uno, en `Sistema.kt`. La edición se guarda con el mismo JSON que en el iPhone. `app/firma.jks` es una firma de pruebas, a la vista a propósito: sirve para que una versión nueva se instale encima de la anterior.
+- **Workflow «Editor 2 para Android y PC»**: compila, abre la app en un Android simulado y en Windows y saca capturas en el registro (base64). En `main` además publica los enlaces. Aquí no se puede compilar Kotlin (Maven no deja conectar): los errores se ven en GitHub.
+
+Hecho en la 0.1: Estudio, los 217 filtros con Carácter y Calidez, Película, Tendencia y Looks, todas las herramientas menos Doble exposición y Pincel, efectos, piezas de Dream, Dream, Dream 2, Impreso 70 (sin cielo), recorte con el dedo, marcos (sin texto), fórmulas, favoritos, más usados, JPG y PNG.
+
 ## 0.40 (fallos conocidos)
 Probado con fotos de verdad en el procesador y con el motor de la app en el Mac de GitHub. Dream no se ha tocado.
 
