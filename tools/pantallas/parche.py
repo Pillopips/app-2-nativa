@@ -13,7 +13,22 @@ ed(S + "GalleryView.swift", "        .task { await model.ensureThumbnails() }", 
                 }
             }
             await model.ensureThumbnails()
-            if env["PRUEBA_MODO"] == "elegir" { selecting = true; selected = library.items.prefix(5).map(\\.id) }
-            if env["PRUEBA_MODO"] == "editar", let f = library.items.first(where: { $0.edit.filterId != nil }) { await model.open(f.id) }
+            let modo = env["PRUEBA_MODO"] ?? ""
+            if modo == "elegir" || modo == "guardar" { selecting = true; selected = library.items.prefix(modo == "guardar" ? 3 : 5).map(\\.id) }
+            if modo == "guardar" { showSave = true }
+            if ["editar", "dream", "capas", "capa", "siguiente"].contains(modo), let f = library.items.first(where: { $0.edit.filterId != nil }) { await model.open(f.id) }
             print("PRUEBA LISTA")
+        }
+        .fullScreenCover(isPresented: .constant(ProcessInfo.processInfo.environment["PRUEBA_MODO"] == "importar")) { ImportScreen(limit: 50) { _ in } }''')
+ed(S + "ContentView.swift", "        .modifier(PhotosFlow(ask: $askLayerPhoto, picked: { addPhotoLayer($0) }))", '''        .modifier(PhotosFlow(ask: $askLayerPhoto, picked: { addPhotoLayer($0) }))
+        .task {
+            let modo = ProcessInfo.processInfo.environment["PRUEBA_MODO"] ?? ""
+            if modo == "siguiente" { sheet = .next }
+            if modo == "dream" { tab = .effects; fxCat = "dream"; model.pickFilter("fx:dream2"); open(Focus(title: "Dream", items: [], special: .strength)) }
+            if modo == "capas" || modo == "capa" {
+                tab = .effects; fxCat = "layers"
+                var L = Layer.filter("fx:dream2"); L.op = 0.6
+                model.edit.layers = [L, .leak()]; model.commit()
+                if modo == "capa" { open(Focus(title: "Filtro", items: [], special: .layer, layerId: L.id)) }
+            }
         }''')

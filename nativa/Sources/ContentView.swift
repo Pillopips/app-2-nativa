@@ -21,7 +21,6 @@ func formatValue(_ v: Float, _ d: ParamDef) -> String {
 
 /// Funciones guardadas «en el baúl» hasta el final: el código sigue aquí, pero no se enseñan ni se aplican.
 enum Features {
-    static let layers = false        // Capas
     static let brush = true          // Sub y sobreexposición (pincel)
 }
 
@@ -93,7 +92,7 @@ enum EdTab: String, CaseIterable, Identifiable {
 }
 
 enum EdSheet: String, Identifiable {
-    case next, more, organize, exportOpts
+    case next, more, organize, addLayer
     var id: String { rawValue }
 }
 
@@ -104,6 +103,7 @@ struct EditorScreen: View {
     @State private var tab: EdTab = .presets
     @State private var presetCat = "all"
     @State private var fxCat = "fx"
+    @State private var askLayerPhoto = false
     @State private var focus: Focus?
     @State private var focusMark = 0
     @State private var focusIdx = 0           // dentro del foco: banda del HSL o zona del tono dividido
@@ -126,9 +126,9 @@ struct EditorScreen: View {
                 // gestos como en la web: pellizco = ampliar y mover, doble toque = ajustar / ampliar, mantener = original
                 MetalCanvas(image: model.preview, tick: model.previewTick, interactive: !cropOpen,
                             resetToken: canvasReset, onCompare: { on in model.comparing = on },
-                            paintMode: model.brushOn || focus?.special == .double,
+                            paintMode: model.brushOn || focus?.special == .double || photoLayer != nil,
                             onPaint: { phase, n in
-                                if focus?.special == .double { dragTake(phase, n); return }
+                                if focus?.special == .double || photoLayer != nil { dragTake(phase, n); return }
                                 switch phase {
                                 case 0: model.brushBegin(n)
                                 case 1: model.brushMove(n)
@@ -187,21 +187,28 @@ struct EditorScreen: View {
             Text("Guarda todos los ajustes de esta foto para aplicarlos a otras.")
         }
         .sheet(item: $sheet) { s in sheetView(s) }
+        .modifier(PhotosFlow(ask: $askLayerPhoto, picked: { addPhotoLayer($0) }))
     }
 
     private var cropOpen: Bool { focus?.special == .crop }
 
-    /// Doble exposición abierta: un dedo mueve la toma elegida sobre la foto.
+    /// La capa abierta, si es una foto: un dedo la mueve.
+    private var photoLayer: Layer? {
+        guard focus?.special == .layer, let id = focus?.layerId else { return nil }
+        return model.edit.layers.first { $0.id == id && $0.kind == .photo }
+    }
+
+    /// Doble exposición o capa de foto abierta: un dedo mueve la toma (o la foto) por encima.
     @State private var dragStart: (CGPoint, Float, Float)?
     private func dragTake(_ phase: Int, _ n: CGPoint) {
-        let tk = model.takes
+        let tk = photoLayer.map { [$0] } ?? model.takes
         guard !tk.isEmpty else { return }
         let L = tk[min(max(focusIdx, 0), tk.count - 1)]
         switch phase {
         case 0: dragStart = (n, L.x, L.y)
         case 1:
             guard let s0 = dragStart else { return }
-            model.updateTake(L.id) { $0.x = s0.1 + Float(n.x - s0.0.x); $0.y = s0.2 - Float(n.y - s0.0.y) }
+            model.updateLayer(L.id) { $0.x = s0.1 + Float(n.x - s0.0.x); $0.y = s0.2 - Float(n.y - s0.0.y) }
         default:
             dragStart = nil
             model.commit()
@@ -222,6 +229,11 @@ struct EditorScreen: View {
 
     private func closeFocus() {
         if focus?.special == .crop { canvasReset += 1 }
+        if focus?.special == .layer {               // una capa de filtro sin filtro elegido no se queda
+            let n = model.edit.layers.count
+            model.edit.layers.removeAll { $0.over && $0.kind == .look && $0.look == nil }
+            if model.edit.layers.count != n { model.commit() }
+        }
         focus = nil
     }
 
@@ -317,7 +329,7 @@ struct EditorScreen: View {
         switch t {
         case .presets: return e.filterId != nil && !dreamLook
         case .tools: return changed(EdTools.allParams, manual: true) || !e.curves.isIdentity || !e.geo.isIdentity
-        case .effects: return changed(fxIds, manual: true) || dreamLook
+        case .effects: return changed(fxIds, manual: true) || dreamLook || !model.caps.isEmpty
         case .formulas: return false
         }
     }
@@ -353,12 +365,12 @@ struct EditorScreen: View {
         case .effects:
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    TextTabs(items: [("fx", "Efectos"), ("dream", "Dream")], sel: fxCat) { fxCat = $0 }
+                    TextTabs(items: [("fx", "Efectos"), ("dream", "Dream"), ("layers", "Capas")], sel: fxCat) { fxCat = $0 }
                     if fxCat == "dream" { favButton }
                 }
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .center, spacing: fxCat == "dream" ? 8 : 2) { effectsRow }
+                        HStack(alignment: .center, spacing: fxCat == "fx" ? 2 : 8) { effectsRow }
                             .padding(.horizontal, 10)
                             .frame(maxHeight: .infinity)
                     }
@@ -419,6 +431,8 @@ struct EditorScreen: View {
             FilterStrip(model: model, cat: "dream", bare: true) { title in open(Focus(title: title, items: [], special: .strength)) }
             VerticalHeader(text: "Ajustes")
             ForEach(UIData.dream) { g in pieceCell(g) }
+        case "layers":
+            LayersRow(model: model, add: { sheet = .addLayer }, openLayer: { L in open(Focus(title: L.kind == .look ? "Filtro" : L.name, items: [], special: .layer, layerId: L.id)) })
         default:
             ForEach(UIData.fx) { g in pieceCell(g) }
         }
@@ -474,10 +488,16 @@ struct EditorScreen: View {
 
     @ViewBuilder private func sheetView(_ s: EdSheet) -> some View {
         switch s {
-        case .next: RowSheet(title: "Guardar y compartir", rows: nextRows)
+        case .next:
+            // si la estás viendo en HDR, se ofrece HDR; si no, lo último que elegiste
+            SaveSheet(model: model, title: "Guardar y compartir", hdr: model.hdrCapable, note: nil,
+                      format: model.hdrCapable && model.hdrView ? .hdr : (model.exportPNG ? .png : .jpg),
+                      draft: { model.close() },
+                      save: { f in model.remember(f); Task { await model.export(f) } },
+                      share: { f in model.remember(f); Task { await model.shareCurrent(f) } })
         case .more: RowSheet(title: "Más", rows: moreRows)
         case .organize: OrganizeSheet(tab: organizeTab)
-        case .exportOpts: ExportOptionsSheet(model: model)
+        case .addLayer: RowSheet(title: "Añadir capa", rows: layerRows)
         }
     }
 
@@ -487,29 +507,36 @@ struct EditorScreen: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { sheet = next }
     }
 
-    private var nextRows: [SheetRow] {
-        let sdr = model.exportPNG ? "SDR · PNG" : "SDR · JPG"
-        let hdrRec = model.hdrCapable && model.hdrView
-        var r: [SheetRow] = []
-        let saveSDR = SheetRow(icon: "i-down", title: "Guardar en Fotos", detail: sdr + (hdrRec ? "" : " · recomendado")) {
-            sheet = nil; Task { await model.export(hdr: false) }
+    private var layerRows: [SheetRow] {
+        [
+            SheetRow(icon: "i-filters", title: "Filtro o efecto", detail: "La misma foto con otro preajuste") { sheet = nil; addLayer(.filter()) },
+            SheetRow(icon: "i-open", title: "Foto", detail: "Otra imagen de tu galería") {
+                sheet = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { askLayerPhoto = true }
+            },
+            SheetRow(icon: "t-leak", title: "Fuga de luz") { sheet = nil; addLayer(.leak()) },
+            SheetRow(icon: "t-dust", title: "Polvo y arañazos") { sheet = nil; addLayer(.dust()) },
+        ]
+    }
+
+    /// Añade una capa y abre sus controles. El foco se abre primero: así ✕ deshace también el haberla añadido.
+    private func addLayer(_ L: Layer) {
+        guard model.caps.count < Layer.maxCount else { return }
+        open(Focus(title: L.name, items: [], special: .layer, layerId: L.id))
+        model.edit.layers.append(L)
+        model.commit()
+    }
+
+    private func addPhotoLayer(_ p: [PickedPhoto]) {
+        guard let f = p.first else { return }
+        model.busy = true
+        Task {
+            defer { model.busy = false }
+            guard let d = await f.load()?.data else { model.info = "No se pudo leer la foto"; return }
+            let name: String? = await Task.detached(priority: .userInitiated) { LayerImages.shared.store(d) }.value
+            guard let n = name else { model.info = "No se pudo usar esa foto"; return }
+            addLayer(.photo(img: n))
         }
-        if model.hdrCapable {
-            let saveHDR = SheetRow(icon: "i-down", title: "Guardar en HDR", detail: "HEIC" + (hdrRec ? " · recomendado" : "")) {
-                sheet = nil; Task { await model.export(hdr: true) }
-            }
-            r += hdrRec ? [saveHDR, saveSDR] : [saveSDR, saveHDR]
-        } else {
-            r.append(saveSDR)
-        }
-        r.append(SheetRow(icon: "i-export", title: "Compartir", detail: hdrRec ? "HDR · HEIC" : sdr) {
-            sheet = nil; Task { await model.shareCurrent(hdr: hdrRec) }
-        })
-        r.append(SheetRow(icon: "i-bookmark", title: "Guardar borrador", detail: "Vuelve al Estudio con la edición guardada, sin exportar") {
-            sheet = nil; model.close()
-        })
-        r.append(SheetRow(icon: "i-adjust", title: "Opciones de exportación") { switchSheet(.exportOpts) })
-        return r
     }
 
     private var moreRows: [SheetRow] {
@@ -520,7 +547,6 @@ struct EditorScreen: View {
             SheetRow(icon: "i-menu", title: "Organizar barra de herramientas", detail: "Herramientas, preajustes favoritos y fórmulas") {
                 organizeTab = "tools"; switchSheet(.organize)
             },
-            SheetRow(icon: "i-export", title: "Opciones de exportación") { switchSheet(.exportOpts) },
             SheetRow(icon: "i-reset", title: "Restablecer todo", destructive: true) { sheet = nil; model.resetAll() },
         ]
     }
@@ -587,12 +613,15 @@ struct FocusPanel: View {
                           label: "Desenfoque", valueText: "\(Int((model.edit.fxBlur * 100).rounded()))", onEnd: { model.commit() })
             }
             if let fk = StyleFXKind.from(model.edit.filterId) {
+                // el ruido que trae el look (a 0, limpio; 100, el suyo; 200, el doble)
+                WebSlider(value: Binding(get: { model.edit.fxGrain * 100 }, set: { model.edit.fxGrain = $0.rounded() / 100 }), range: 0...200, origin: 100,
+                          label: "Ruido", valueText: "\(Int((model.edit.fxGrain * 100).rounded()))", onEnd: { model.commit() })
                 let pals = StyleFXKind.palettes(model.edit.filterId)
                 if !pals.isEmpty { palettesRow(pals) }
                 // el sujeto nítido (máscara del sujeto del iPhone)
                 WebSlider(value: Binding(get: { model.edit.fxSharp * 100 }, set: { model.edit.fxSharp = $0.rounded() / 100 }), range: 0...100, origin: StyleFXKind.startSharp(model.edit.filterId) * 100,
                           label: "Sujeto nítido", valueText: "\(Int((model.edit.fxSharp * 100).rounded()))", onEnd: { model.commit() })
-                if fk == .dream {
+                if fk.isDream {
                     // las personas como sombras oscuras
                     WebSlider(value: Binding(get: { model.edit.fxSil * 100 }, set: { model.edit.fxSil = $0.rounded() / 100 }), range: 0...100, origin: 0,
                               label: "Silueta", valueText: "\(Int((model.edit.fxSil * 100).rounded()))", onEnd: { model.commit() })
@@ -609,7 +638,7 @@ struct FocusPanel: View {
         case .frameColor:
             frameColorContent
         case .layer:
-            if let id = focus.layerId { LayerControls(model: model, id: id, onRemove: done) }
+            if let id = focus.layerId { LayerPanel(model: model, id: id, onRemove: done) }
         case .brush:
             BrushFocus(model: model, mark: mark)
         case .crop:
@@ -1016,7 +1045,10 @@ struct FocusPanel: View {
     /// ¿Está tocado lo que enseña el foco? (el punto del nombre)
     private var modified: Bool {
         switch focus.special {
-        case .strength: return abs(model.edit.strength - 1) > 1e-3 || model.edit.fChar != 0 || model.edit.fWarm != 0 || model.edit.fxSil != 0 || model.edit.fxBlur != 1 || model.edit.fxSharp != StyleFXKind.startSharp(model.edit.filterId) || model.edit.fxPal != 0
+        case .strength:
+            let e = model.edit
+            if abs(e.strength - 1) > 1e-3 || e.fChar != 0 || e.fWarm != 0 { return true }
+            return e.fxSil != 0 || e.fxBlur != 1 || e.fxPal != 0 || e.fxGrain != 1 || e.fxSharp != StyleFXKind.startSharp(e.filterId)
         case .curves: return !model.edit.curves.isIdentity
         case .crop: return !model.edit.geo.isIdentity
         case .hsl: return ids(EdTools.hslIds)
@@ -1044,6 +1076,7 @@ struct FocusPanel: View {
             model.edit.fxBlur = 1
             model.edit.fxSharp = StyleFXKind.startSharp(model.edit.filterId)
             model.edit.fxPal = 0
+            model.edit.fxGrain = 1
         case .hsl:
             for c in ["H", "S", "L"] { if let i = ParamTable.index["hsl\(c)\(idx)"] { model.edit[i] = 0 } }
         case .curves:
@@ -1126,6 +1159,7 @@ struct FilterStrip: View {
     let cat: String
     var bare = false            // solo las miniaturas, para meterlas dentro de otra tira (Dream)
     let openStrength: (String) -> Void
+    var layer: (look: String?, pick: (String) -> Void)? = nil        // elegir para una capa en vez de para la foto
 
     private var groups: [PresetCatalog.Group] {
         if cat == "fav" {
@@ -1134,7 +1168,10 @@ struct FilterStrip: View {
         if cat == "used" {
             return [PresetCatalog.Group(id: "used", title: "Más usados", entries: prefs.mostUsed.compactMap { PresetCatalog.entry($0) })]
         }
-        return PresetCatalog.groups(cat)
+        let gs = PresetCatalog.groups(cat)
+        // si la foto lleva un look que ya no está en la lista, sale el primero: así se puede ajustar o quitar
+        guard layer == nil, let f = model.edit.filterId, LookLibrary.current(f) != f, PresetCatalog.home(f) == cat, let e = PresetCatalog.entry(f) else { return gs }
+        return [PresetCatalog.Group(id: "own", title: "En esta foto", entries: [e])] + gs
     }
 
     var body: some View {
@@ -1146,13 +1183,13 @@ struct FilterStrip: View {
                     LazyHStack(alignment: .center, spacing: 6) { tiles }
                         .padding(.leading, 12).padding(.trailing, 18)
                 }
-                .onAppear { if let f = model.edit.filterId { proxy.scrollTo(f, anchor: .center) } }
+                .onAppear { if let f = layer == nil ? model.edit.filterId : layer?.look { proxy.scrollTo(f, anchor: .center) } }
             }
         }
     }
 
     @ViewBuilder private var tiles: some View {
-        tile(PresetCatalog.Entry(fid: nil, name: "Ninguno", colors: ["#2a2a2e", "#55555c"]))
+        if layer == nil { tile(PresetCatalog.Entry(fid: nil, name: "Ninguno", colors: ["#2a2a2e", "#55555c"])) }
         let gs = groups
         ForEach(gs) { g in
             if gs.count > 1 || cat == "dream" { VerticalHeader(text: g.title) }
@@ -1161,9 +1198,10 @@ struct FilterStrip: View {
     }
 
     private func tile(_ e: PresetCatalog.Entry) -> some View {
-        let on = model.edit.filterId == e.fid
+        let on = layer == nil ? model.edit.filterId == e.fid : layer?.look == e.fid
         return Button {
-            if on, e.fid != nil { openStrength(e.name) }
+            if let l = layer { if let f = e.fid { l.pick(f) } }
+            else if on, e.fid != nil { openStrength(e.name) }
             else { model.pickFilter(e.fid) }
         } label: {
             PresetTile(name: e.name, image: model.thumb(e.fid), colors: e.colors, on: on, fav: cat != "fav" && prefs.isFav(e.fid))
@@ -1348,7 +1386,7 @@ struct HistoryPanel: View {
         let e = model.edit
         if let f = e.filterId {
             out.append(Row(id: "filter", icon: "i-filters", title: LookLibrary.displayName(f), value: String(format: "%.1f", e.strength * 12)) {
-                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.edit.fxSil = 0; model.edit.fxBlur = 1; model.edit.fxSharp = 0; model.edit.fxPal = 0; model.commit()
+                model.edit.filterId = nil; model.edit.fChar = 0; model.edit.fWarm = 0; model.edit.fxSil = 0; model.edit.fxBlur = 1; model.edit.fxSharp = 0; model.edit.fxPal = 0; model.edit.fxGrain = 1; model.commit()
             })
         }
         for (i, d) in ParamTable.defs.enumerated() where abs(e.v[i] - d.def) > 1e-4 {
@@ -1362,8 +1400,8 @@ struct HistoryPanel: View {
         if Features.brush && model.maskHasStrokes {
             out.append(Row(id: "brush", icon: "i-brush", title: "Sub y sobreexposición", value: "") { model.clearMask() })
         }
-        if Features.layers && !e.layers.isEmpty {
-            out.append(Row(id: "layers", icon: "i-layers", title: "Capas", value: "\(e.layers.count)") { model.edit.layers = []; model.commit() })
+        if !model.caps.isEmpty {
+            out.append(Row(id: "layers", icon: "i-layers", title: "Capas", value: "\(model.caps.count)") { model.edit.layers.removeAll { $0.over }; model.commit() })
         }
         if !e.geo.isIdentity {
             var parts: [String] = []
@@ -1400,269 +1438,6 @@ struct HistoryPanel: View {
                 .padding(.horizontal, 18)
             }
         }
-    }
-}
-
-/// Opciones de exportación (como el desplegable de Exportar de la web): formato de la versión SDR y calidad. Se recuerdan.
-struct ExportOptionsSheet: View {
-    @ObservedObject var model: EditorModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Opciones de exportación").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.txt)
-            field("Formato (SDR)") {
-                seg(["JPG", "PNG"], on: model.exportPNG ? 1 : 0) { model.exportPNG = $0 == 1 }
-            }
-            if !model.exportPNG || model.hdrCapable {
-                field("Calidad") {
-                    let qs: [Double] = [0.85, 0.95, 1]
-                    seg(["Media", "Alta", "Máxima"], on: qs.firstIndex { abs($0 - model.exportQuality) < 0.001 } ?? 1) { model.exportQuality = qs[$0] }
-                }
-            }
-            Text(model.exportPNG
-                 ? "PNG: sin pérdida y en Display P3; ocupa mucho más. El HDR siempre se guarda en HEIC."
-                 : "JPG en Display P3. El HDR se guarda en HEIC, algo más comprimido para que no pese tanto.")
-                .font(.system(size: 13)).foregroundStyle(Color.mut)
-            Button("Listo") { dismiss() }
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.mut)
-                .frame(maxWidth: .infinity).frame(height: 40)
-        }
-        .padding(.horizontal, 20).padding(.top, 22)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(hex: "#171719").ignoresSafeArea())
-        .presentationDetents([.height(330)])
-        .presentationDragIndicator(.visible)
-    }
-
-    private func field<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.soft)
-            c()
-        }
-    }
-
-    private func seg(_ opts: [String], on: Int, _ pick: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 4) {
-            ForEach(opts.indices, id: \.self) { i in
-                Button { pick(i) } label: {
-                    Text(opts[i]).font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(i == on ? Color.chipOnTxt : Color.soft)
-                        .frame(maxWidth: .infinity).frame(height: 36)
-                        .background(i == on ? Color.chipOn : Color.raise, in: RoundedRectangle(cornerRadius: 10))
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Capas
-
-/// Tira de Capas (como en la web en el móvil): «Foto», «Fuga» y «Polvo» para añadir y, detrás, una tarjeta por capa
-/// (de arriba abajo). Tocar una tarjeta abre sus controles en el modo herramienta (✕ deshace, ✓ guarda).
-struct LayersStrip: View {
-    @ObservedObject var model: EditorModel
-    let openLayer: (UUID) -> Void
-    @State private var pick: PhotosPickerItem?
-    @State private var loading = false
-
-    private var full: Bool { model.edit.layers.count >= Layer.maxCount }
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) { addLabel("Foto", "i-open") }
-                    .disabled(full || loading)
-                Button { add(Layer.leak()) } label: { addLabel("Fuga", "i-fx") }.disabled(full)
-                Button { add(Layer.dust()) } label: { addLabel("Polvo", "i-grain") }.disabled(full)
-                ForEach(Array(model.edit.layers.enumerated()).reversed(), id: \.element.id) { _, L in card(L) }
-            }
-            .padding(.leading, 14).padding(.trailing, 18)
-            .frame(maxHeight: .infinity)
-        }
-        .opacity(loading ? 0.6 : 1)
-        .onChange(of: pick) { item in
-            guard let item else { return }
-            pick = nil
-            loading = true
-            Task {
-                defer { loading = false }
-                guard let name = await LayerImport.load(item) else { model.info = "No se pudo leer esa imagen. Prueba con un JPG, PNG o HEIC."; return }
-                add(Layer.photo(img: name, name: "Foto"))
-            }
-        }
-    }
-
-    private func addLabel(_ t: String, _ icon: String) -> some View {
-        HStack(spacing: 7) {
-            Icon(icon, size: 16, lw: 1.7)
-            Text(t).font(.system(size: 13.5, weight: .semibold))
-        }
-        .foregroundStyle(full ? Color.dim : Color.txt)
-        .padding(.horizontal, 14).frame(height: 44)
-        .background(Color.raise, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func add(_ L: Layer) {
-        guard model.edit.layers.count < Layer.maxCount else { return }
-        model.edit.layers.append(L)
-        model.commit()
-        openLayer(L.id)
-    }
-
-    private func card(_ L: Layer) -> some View {
-        HStack(spacing: 8) {
-            Group {
-                if L.kind == .photo, let n = L.img, let t = LayerImages.shared.thumb(n) {
-                    Image(uiImage: t).resizable().scaledToFill()
-                } else {
-                    Icon(L.kind == .leak ? "i-fx" : L.kind == .dust ? "i-grain" : "i-open", size: 18, lw: 1.5).foregroundStyle(Color.soft)
-                }
-            }
-            .frame(width: 38, height: 38).background(Color.bg).clipShape(RoundedRectangle(cornerRadius: 8))
-            Text(L.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.txt).lineLimit(1)
-            Spacer(minLength: 0)
-            Button {
-                if let i = model.edit.layers.firstIndex(where: { $0.id == L.id }) { model.edit.layers[i].vis.toggle(); model.commit() }
-            } label: {
-                Icon(L.vis ? "i-eye" : "i-eyeoff", size: 17, lw: 1.6).foregroundStyle(Color.mut).frame(width: 30, height: 44)
-            }
-        }
-        .opacity(L.vis ? 1 : 0.5)
-        .padding(.leading, 6)
-        .frame(width: 150, height: 64)
-        .background(Color.raise, in: RoundedRectangle(cornerRadius: 12))
-        .contentShape(Rectangle())
-        .onTapGesture { openLayer(L.id) }
-    }
-}
-
-enum LayerImport {
-    /// Copia la foto elegida como imagen de capa (orientada y a 3072 px como mucho). Devuelve el nombre del archivo.
-    static func load(_ item: PhotosPickerItem) async -> String? {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
-        return await Task.detached(priority: .userInitiated) { LayerImages.shared.store(data) }.value
-    }
-}
-
-/// Controles de una capa en el modo herramienta: ordenar, opacidad, modo de mezcla, posición en el revelado y los suyos propios.
-struct LayerControls: View {
-    @ObservedObject var model: EditorModel
-    let id: UUID
-    let onRemove: () -> Void
-    @State private var pick: PhotosPickerItem?
-
-    private var i: Int? { model.edit.layers.firstIndex { $0.id == id } }
-
-    private func bind(_ kp: WritableKeyPath<Layer, Float>, _ k: Float = 1) -> Binding<Float> {
-        Binding(get: { i.map { model.edit.layers[$0][keyPath: kp] * k } ?? 0 },
-                set: { v in if let i { model.edit.layers[i][keyPath: kp] = v / k } })
-    }
-
-    private func change(_ f: (inout Layer) -> Void) {
-        guard let i else { return }
-        f(&model.edit.layers[i])
-        model.commit()
-    }
-
-    var body: some View {
-        if let i {
-            let L = model.edit.layers[i]
-            let n = model.edit.layers.count
-            HStack(spacing: 6) {
-                WebPill(title: "Subir", on: false, height: 34) { model.edit.layers.swapAt(i, i + 1); model.commit() }
-                    .disabled(i == n - 1).opacity(i == n - 1 ? 0.35 : 1)
-                WebPill(title: "Bajar", on: false, height: 34) { model.edit.layers.swapAt(i, i - 1); model.commit() }
-                    .disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
-                WebPill(title: "Quitar", on: false, height: 34) { model.edit.layers.remove(at: i); model.commit(); onRemove() }
-                Spacer()
-            }
-            WebSlider(value: bind(\.op, 100), range: 0...100, origin: 100, label: "Opacidad",
-                      valueText: "\(Int((L.op * 100).rounded()))%", onEnd: { model.commit() })
-            HStack {
-                Text("Modo de mezcla").font(.system(size: 12.5)).foregroundStyle(Color.mut)
-                Spacer()
-                Menu {
-                    ForEach(Layer.blends.indices, id: \.self) { k in
-                        Button { change { $0.blend = k } } label: {
-                            if k == L.blend { Label(Layer.blends[k], systemImage: "checkmark") } else { Text(Layer.blends[k]) }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(Layer.blends[min(max(L.blend, 0), Layer.blends.count - 1)]).font(.system(size: 13.5, weight: .semibold))
-                        Icon("i-chev", size: 14, lw: 2)
-                    }
-                    .foregroundStyle(Color.txt).padding(.horizontal, 12).frame(height: 34)
-                    .background(Color.raise2, in: Capsule())
-                }
-            }
-            HStack(spacing: 6) {
-                WebPill(title: "Bajo el filtro", on: !L.top, height: 34) { change { $0.top = false } }
-                WebPill(title: "Sobre el filtro", on: L.top, height: 34) { change { $0.top = true } }
-                Spacer()
-            }
-            switch L.kind {
-            case .photo:
-                WebSlider(value: bind(\.s), range: -2...2, origin: 0, label: "Tamaño",
-                          valueText: String(format: "×%.2f", pow(2, L.s)), onEnd: { model.commit() })
-                WebSlider(value: bind(\.rot), range: -180...180, origin: 0, label: "Giro",
-                          valueText: "\(Int(L.rot.rounded()))°", onEnd: { model.commit() })
-                WebSlider(value: bind(\.x), range: -1...1, origin: 0, label: "Posición horizontal",
-                          valueText: "\(Int((L.x * 100).rounded()))%", onEnd: { model.commit() })
-                WebSlider(value: bind(\.y), range: -1...1, origin: 0, label: "Posición vertical",
-                          valueText: "\(Int((L.y * 100).rounded()))%", onEnd: { model.commit() })
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        WebPill(title: "↔ Espejo", on: L.fx, height: 34) { change { $0.fx.toggle() } }
-                        WebPill(title: "↕ Espejo", on: L.fy, height: 34) { change { $0.fy.toggle() } }
-                        WebPill(title: "Blanco y negro", on: L.mono, height: 34) { change { $0.mono.toggle() } }
-                        WebPill(title: "Centrar", on: false, height: 34) { change { $0.s = 0; $0.rot = 0; $0.x = 0; $0.y = 0 } }
-                        PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                            Text("Cambiar foto").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Color.txt)
-                                .padding(.horizontal, 14).frame(height: 34).background(Color.raise2, in: Capsule())
-                        }
-                    }
-                }
-                .onChange(of: pick) { item in
-                    guard let item else { return }
-                    pick = nil
-                    Task { if let name = await LayerImport.load(item) { change { $0.img = name } } }
-                }
-            case .leak:
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(UIData.leakTypes.indices, id: \.self) { k in
-                            WebPill(title: UIData.leakTypes[k], on: L.type == k, height: 34) { change { $0.type = k } }
-                        }
-                    }
-                }
-                WebSlider(value: bind(\.amt, 100), range: 0...100, origin: 80, label: "Intensidad",
-                          valueText: "\(Int((L.amt * 100).rounded()))%", onEnd: { model.commit() })
-                WebSlider(value: bind(\.hue), range: 0...360, origin: nil, hue: true, label: "Color",
-                          valueText: "\(Int(L.hue.rounded()))°", onEnd: { model.commit() })
-                WebSlider(value: bind(\.angle), range: 0...360, origin: nil, label: "Posición",
-                          valueText: "\(Int(L.angle.rounded()))°", onEnd: { model.commit() })
-                seedRow(L)
-            case .dust:
-                WebSlider(value: bind(\.amt, 100), range: 0...100, origin: 70, label: "Cantidad",
-                          valueText: "\(Int((L.amt * 100).rounded()))%", onEnd: { model.commit() })
-                seedRow(L)
-            }
-        }
-    }
-
-    private func seedRow(_ L: Layer) -> some View {
-        HStack(spacing: 14) {
-            Text("Semilla").font(.system(size: 12.5)).foregroundStyle(Color.mut)
-            Spacer()
-            Button { change { $0.seed = $0.seed - 1 < 0 ? 9999 : $0.seed - 1 } } label: { Icon("i-minus", size: 20) }
-            Text("\(L.seed)").font(.system(size: 15, weight: .semibold)).monospacedDigit().frame(minWidth: 44)
-            Button { change { $0.seed = $0.seed + 1 > 9999 ? 0 : $0.seed + 1 } } label: { Icon("i-plus", size: 20) }
-            Button { change { $0.seed = Layer.randomSeed() } } label: { Icon("i-dice", size: 22) }
-        }
-        .foregroundStyle(Color.soft)
-        .frame(height: 44)
     }
 }
 

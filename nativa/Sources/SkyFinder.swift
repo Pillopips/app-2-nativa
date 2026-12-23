@@ -8,6 +8,7 @@ enum SkyFinder {
         var loc: [Float]        // w × h × 4: color del cielo en esa zona (Lab) y cielo seguro (0…1)
         var reach: [Float]      // w × h: hasta dónde puede llegar el cielo
         var horizon: Float      // 0…1 desde arriba
+        var moon: [Float]       // w × h × 4: dónde hay luna, sol o estrellas (0…1) y cuánto destacan del cielo (L)
     }
 
     private static func sstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
@@ -95,6 +96,92 @@ enum SkyFinder {
             out.append(q)
         }
         return out
+    }
+
+    // MARK: luna, sol y estrellas
+
+    /// Lo claro, compacto y de borde nítido rodeado de cielo: no es cielo, y el cielo pintado no debe taparlo. Va de lo más claro a lo
+    /// menos, para no tomar por luna su resplandor; las nubes no cuentan (bordes blandos y forma irregular). Devuelve la zona (0/1) y el
+    /// cielo de alrededor, que en la foto queda mordido por el resplandor.
+    private static func moons(_ L0: [Float], _ Lw: [Float], _ m: [Float], _ pm: [Float], _ w: Int, _ h: Int, _ yh: Int) -> (ob: [Float], around: [Float]) {
+        let n = w * h
+        var ob = [Float](repeating: 0, count: n), around = ob, grad = ob
+        let near = dilate(m, w, h, max(2, Int(0.055 * Float(w)))), sky2 = dilate(m, w, h, 2)
+        for y in 0..<h { for x in 0..<w {
+            let x0 = max(0, x - 1), x1 = min(w - 1, x + 1), a = max(0, y - 1) * w, b = y * w, c = min(h - 1, y + 1) * w
+            let gx = L0[a + x1] - L0[a + x0] + 2 * (L0[b + x1] - L0[b + x0]) + L0[c + x1] - L0[c + x0]
+            let gy = L0[c + x0] - L0[a + x0] + 2 * (L0[c + x] - L0[a + x]) + L0[c + x1] - L0[a + x1]
+            grad[b + x] = (gx * gx + gy * gy).squareRoot() / 8
+        } }
+        func pct(_ v: [Float], _ q: Float) -> Float { let s = v.sorted(); return s.isEmpty ? 0 : s[Int(q * Float(s.count - 1))] }
+        var stamp = [Int32](repeating: 0, count: n), id: Int32 = 0       // 3k+1 dentro, 3k+2 pegado, 3k+3 a dos píxeles
+        let steps: [Float] = [45, 30, 20, 13, 9]
+        for th in steps {
+            let taken = dilate(ob, w, h, 1)
+            var on = [Bool](repeating: false, count: n)
+            for i in 0..<min(n, (yh + 1) * w) where near[i] > 0.5 && pm[i] < 0.5 && taken[i] < 0.5 {
+                on[i] = L0[i] - Lw[i] > max(th, 0.15 * Lw[i])
+            }
+            for c in components(on, w, h) where c.count * 10 <= n {
+                let ar = Float(c.count), inside = id + 1, touch = id + 2, ring2 = id + 3
+                id += 3
+                for p in c { stamp[p] = inside }
+                func grow(_ from: [Int], _ mark: Int32) -> [Int] {
+                    var out: [Int] = []
+                    for p in from {
+                        let x = p % w, y = p / w
+                        for yy in max(0, y - 1)...min(h - 1, y + 1) { for xx in max(0, x - 1)...min(w - 1, x + 1) {
+                            let q = yy * w + xx
+                            if stamp[q] < inside { stamp[q] = mark; out.append(q) }
+                        } }
+                    }
+                    return out
+                }
+                let beside = grow(c, touch), ring = grow(beside, ring2)
+                guard !ring.isEmpty else { continue }
+                // borde = lo pegado por fuera y la última fila por dentro
+                var edge = beside
+                for p in c {
+                    let x = p % w, y = p / w
+                    var rim = false
+                    for yy in max(0, y - 1)...min(h - 1, y + 1) { for xx in max(0, x - 1)...min(w - 1, x + 1) where stamp[yy * w + xx] != inside { rim = true } }
+                    if rim { edge.append(p) }
+                }
+                // forma: redonda (Q = 1), en cuarto (algo menos) o alargada
+                var cx: Float = 0, cy: Float = 0
+                for p in c { cx += Float(p % w); cy += Float(p / w) }
+                cx /= ar; cy /= ar
+                var sxx: Float = 0, syy: Float = 0, sxy: Float = 0, far2: Float = 0, lw: Float = 0
+                for p in c {
+                    let dx = Float(p % w) - cx, dy = Float(p / w) - cy
+                    sxx += dx * dx; syy += dy * dy; sxy += dx * dy
+                    far2 = max(far2, dx * dx + dy * dy)
+                    lw += Lw[p]
+                }
+                let q = ar * ar / (2 * Float.pi * (sxx + syy + ar / 6))
+                var asp: Float = 1
+                if c.count > 2 {
+                    let k = 1 / (ar - 1), a = sxx * k + 1 / 12, b = syy * k + 1 / 12, d = sxy * k
+                    let half = (a + b) / 2, root = max(0, half * half - (a * b - d * d)).squareRoot()
+                    asp = ((half + root) / max(half - root, 1e-4)).squareRoot()
+                }
+                let out = pct(ring.map { L0[$0] }, 0.5), d = pct(c.map { L0[$0] }, 0.8) - out
+                let inSky = ring.reduce(Float(0)) { $0 + (sky2[$1] > 0.5 ? 1 : 0) } / Float(ring.count)
+                let sharp = pct(edge.map { grad[$0] }, 0.6) / max(d, 1)
+                guard inSky > 0.7, out > 0.55 * lw / ar else { continue }
+                let big = ar > 0.006 * Float(n), tiny = c.count < 12
+                let ok = big ? (q > 0.88 && d > 11 && sharp > 0.16)
+                    : (tiny ? (asp < 2.6 && d > 14) : (q > 0.30 && asp < 3.2 && d > 15 && sharp > 0.20))
+                guard ok else { continue }
+                for p in c { ob[p] = 1 }
+                let rr = far2.squareRoot() * 1.25 + 2.5
+                for y in max(0, Int(cy - rr))...min(h - 1, Int(cy + rr) + 1) { for x in max(0, Int(cx - rr))...min(w - 1, Int(cx + rr) + 1) {
+                    let dx = Float(x) - cx, dy = Float(y) - cy, i = y * w + x
+                    if dx * dx + dy * dy < rr * rr && L0[i] > 0.55 * Lw[i] { around[i] = 1 }
+                } }
+            }
+        }
+        return (ob, around)
     }
 
     // MARK: búsqueda
@@ -235,10 +322,17 @@ enum SkyFinder {
         guard t >= 0.1, area > 0.03, !(area < 0.1 && Lt < 0.6 * med) else { return nil }
         let yh = max(yhI, Int(0.18 * Float(h)))
 
-        // 4. color del cielo en cada zona (cerca, y más lejos donde no hay cielo) y hasta dónde puede llegar
-        func masked(_ v: [Float], _ s: Float) -> [Float] { blur((0..<n).map { v[$0] * m[$0] }, w, h, s) }
+        // 3c. la luna, el sol y las estrellas: su zona pasa a ser cielo (se pinta por debajo) y ellos se apartan, para ponerlos después
         let s1 = 0.045 * W, s2 = 0.18 * W
-        let d1 = blur(m, w, h, s1), d2 = blur(m, w, h, s2)
+        let wm = blur((0..<n).map { L[$0] * m[$0] }, w, h, s2), wd = blur(m, w, h, s2)
+        let (ob, around) = moons(lab0, (0..<n).map { wm[$0] / max(wd[$0], 1e-4) }, m, pm, w, h, yh)
+        let grown = dilate(ob, w, h, 1), hasMoon = ob.contains { $0 > 0.5 }
+        var clean = m                                      // cielo sin la luna ni su resplandor: de ahí sale el color del cielo
+        if hasMoon { for i in 0..<n { m[i] = max(m[i], around[i]); clean[i] = m[i] * (1 - around[i]) * (1 - grown[i]) } }
+
+        // 4. color del cielo en cada zona (cerca, y más lejos donde no hay cielo) y hasta dónde puede llegar
+        func masked(_ v: [Float], _ s: Float) -> [Float] { blur((0..<n).map { v[$0] * clean[$0] }, w, h, s) }
+        let d1 = blur(clean, w, h, s1), d2 = blur(clean, w, h, s2)
         let near1 = [masked(L, s1), masked(A, s1), masked(B, s1)], far = [masked(L, s2), masked(A, s2), masked(B, s2)]
         var loc = [Float](repeating: 0, count: n * 4)
         for i in 0..<n {
@@ -250,6 +344,20 @@ enum SkyFinder {
             for yy in max(0, y - 1)...min(h - 1, y + 1) { for xx in max(0, x - 1)...min(w - 1, x + 1) { v = min(v, m[yy * w + xx]) } }
             loc[(y * w + x) * 4 + 3] = v
         } }
+        var moon = [Float](repeating: 0, count: n * 4)
+        if hasMoon {
+            let soft = blur(around, w, h, 0.7), where1 = blur(grown, w, h, 0.8)
+            for i in 0..<n {
+                loc[i * 4 + 3] = max(loc[i * 4 + 3], soft[i])
+                moon[i * 4] = min(1, 1.6 * where1[i])
+                guard ob[i] > 0.5 else { continue }
+                let x = i % w, y = i / w, d = lab0[i] - loc[i * 4]
+                for yy in max(0, y - 4)...min(h - 1, y + 4) { for xx in max(0, x - 4)...min(w - 1, x + 4) {
+                    let j = (yy * w + xx) * 4 + 1
+                    moon[j] = max(moon[j], d)
+                } }
+            }
+        }
         var reach = blur(dilate(m, w, h, max(1, Int(0.035 * W))), w, h, 0.01 * W)
         if limit < 1 {
             for y in 0..<h {
@@ -257,6 +365,6 @@ enum SkyFinder {
                 if k < 1 { for x in 0..<w { reach[y * w + x] *= k } }
             }
         }
-        return Sky(loc: loc, reach: reach, horizon: (Float(yh) + 0.5) / Float(h))
+        return Sky(loc: loc, reach: reach, horizon: (Float(yh) + 0.5) / Float(h), moon: moon)
     }
 }

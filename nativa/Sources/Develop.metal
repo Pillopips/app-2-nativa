@@ -410,6 +410,10 @@ inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, f
             float3 L = leakLightV(fuvDown, outSize, Cp.x, Bp.y, Bp.w, Bp.z, Bp.x);
             S = clamp(toSrgb22(L), float3(0.0f), float3(1.0f));
             a = clamp(max(S.r, max(S.g, S.b)) * 2.5f, 0.0f, 1.0f);
+        } else if (kind == 3) {                           // La misma foto con otro preajuste: ya viene revelada a este encuadre
+            S = lyTex(i, t0, t1, t2, t3, sLin, fuvDown, 0.0f).rgb;
+            a = 1.0f;
+            if (mode == 0) { c = mix(c, S, clamp(op, 0.0f, 1.0f)); continue; }      // en Normal se conservan los colores vivos (P3)
         } else {                                          // Polvo y arañazos: las motas claras usan el modo; las oscuras siempre oscurecen
             float4 D = lyTex(i, t0, t1, t2, t3, sDust, fuv * outSize / max(outSize.x, outSize.y), dustLod);
             float amt = Bp.x;
@@ -820,5 +824,50 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         if (X.r5 > 0.5f) b = srgb2p3(b);
         outBase.write(float4(b, 1.0f), gid);
         outHDR.write(float4(hdr, 1.0f), gid);
+    }
+}
+
+// ---------- Capas ----------
+// Van encima del resultado ya terminado (filtro, look y grano incluidos): la misma foto con otro preajuste, otra foto, una fuga de luz o
+// polvo, cada una con su mezcla y su opacidad. El marco no se toca. En HDR se mezcla sobre la versión normal y cada punto conserva el
+// brillo extra que ya tenía. (La doble exposición es otra cosa: se expone antes del filtro, en `develop`.)
+struct Stack {              // mismo orden que `StackUniforms` en ImageEngine.swift (todo Float)
+    float outW, outH, canvasW, canvasH;
+    float frOn, frEdge, hdr, p3;
+    float ftw0, ftw1, ftw2, dustLod;
+    float ftc0, ftc1, ftc2, r0;
+};
+kernel void capas(texture2d<float, access::read> inT [[texture(0)]],
+                  texture2d<float, access::read> hdrInT [[texture(1)]],
+                  texture2d<float, access::write> outT [[texture(2)]],
+                  texture2d<float, access::write> hdrOutT [[texture(3)]],
+                  texture2d<float> ly0 [[texture(4)]],
+                  texture2d<float> ly1 [[texture(5)]],
+                  texture2d<float> ly2 [[texture(6)]],
+                  texture2d<float> ly3 [[texture(7)]],
+                  texture2d<float> frTex [[texture(8)]],
+                  constant float *P [[buffer(0)]],
+                  constant Stack &X [[buffer(1)]],
+                  constant float4 *LY [[buffer(2)]],
+                  uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 outSize = float2(X.outW, X.outH);
+    FrameGeo fg = frGeometry(outSize, float2(X.canvasW, X.canvasH), P, X.frOn > 0.5f);
+    float2 cvSize = fg.cv;
+    float2 dO = float2(float(gid.x) + 0.5f - 0.5f * cvSize.x, 0.5f * cvSize.y - float(gid.y) - 0.5f);  // y hacia arriba
+    float2 dU = fg.on ? (dO - fg.cen) / fg.sc : dO;
+    float2 fuv = float2(dU.x, -dU.y) / outSize + 0.5f;                                                 // y hacia abajo, en el encuadre
+    float3 b = inT.read(gid).rgb, r = b;
+    if (fuv.x >= 0.0f && fuv.x <= 1.0f && fuv.y >= 0.0f && fuv.y <= 1.0f) {
+        float keep = 0.0f;                                // lo que tapa el marco
+        if (fg.on) keep = clamp(frameLayerG(dO, fg, P, outSize, 1.0f, frTex, float4(X.ftw0, X.ftw1, X.ftw2, 1.0f), float3(X.ftc0, X.ftc1, X.ftc2)).a, 0.0f, 1.0f);
+        r = mix(applyLayers(b, fuv, 1, outSize, X.dustLod, 0.0f, LY, ly0, ly1, ly2, ly3), b, keep);
+    }
+    outT.write(float4(X.p3 > 0.5f ? srgb2p3(r) : r, 1.0f), gid);
+    if (X.hdr > 0.5f) {
+        float3 h = hdrInT.read(gid).rgb;
+        float yb = dot(s2lx(b), LUMA), yh = dot(h, LUMA);
+        float gain = yb > 1e-4f ? clamp(yh / yb, 0.5f, 16.0f) : 1.0f;
+        hdrOutT.write(float4(s2lx(r) * gain, 1.0f), gid);
     }
 }

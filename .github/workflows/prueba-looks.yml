@@ -30,6 +30,16 @@ jobs:
           corredor 34730429
           noche 19273036
           mesa 17195397
+          luna1 6827274
+          luna2 10606108
+          luna3 34657592
+          luna4 17130081
+          luna5 16471898
+          fiesta1 40156707
+          fiesta2 8551080
+          coche 11152631
+          feria 8939982
+          silueta 12851476
           EOF
           ls -la fotos
       - name: Compilar el motor de la app para Mac (Catalyst)

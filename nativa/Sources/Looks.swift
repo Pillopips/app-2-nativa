@@ -6,7 +6,10 @@ struct LookDef: Codable, Identifiable {
     let name: String
     let c: [String]
     let d: [String: Float]
+    var t: String? = nil            // nombre que se ve, si no es el mismo (versión nueva de un look que ya existía)
+    var old: Bool? = nil            // versión anterior: no sale en la lista, pero las fotos que ya la usan no cambian
     var id: String { name }
+    var title: String { t ?? name }
 }
 
 /// Look guardado por el usuario: al aplicarlo carga sus ajustes en los deslizadores.
@@ -39,9 +42,22 @@ enum LookLibrary {
         return all[parts[1]]?.first { $0.name == parts[2] }
     }
 
+    /// Con qué se elige hoy un look: el mismo, su versión nueva o ninguno si ya no está en la lista (los Dream antiguos). Las fotos que
+    /// llevan uno retirado lo conservan tal cual.
+    static func current(_ filterId: String) -> String? {
+        if let n = StyleFXKind.renewed[filterId] { return n }
+        guard filterId.hasPrefix("look:") else { return filterId }
+        let parts = filterId.split(separator: ":", maxSplits: 2).map(String.init)
+        guard parts.count == 3 else { return filterId }
+        if parts[1] == "dream" { return nil }
+        guard let l = all[parts[1]]?.first(where: { $0.name == parts[2] }) else { return nil }
+        guard l.old == true else { return filterId }
+        return all[parts[1]]?.first { $0.t == l.name }.map { id(parts[1], $0.name) }
+    }
+
     static func displayName(_ filterId: String) -> String {
         if let n = StyleFXKind.name(filterId) { return n }
-        if let l = look(for: filterId) { return l.name }
+        if let l = look(for: filterId) { return l.title }
         return FilterLibrary.shared.filters.first { $0.id == filterId }?.name ?? filterId
     }
 

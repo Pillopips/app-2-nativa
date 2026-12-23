@@ -302,7 +302,6 @@ struct CameraScreen: View {
     @State private var flash = false
     @State private var slideStart: Float = 0
     @State private var focusTask = 0
-    @State private var pick: PhotosPickerItem?
     @State private var askThird = false
 
     var body: some View {
@@ -367,16 +366,6 @@ struct CameraScreen: View {
         .preferredColorScheme(.dark)
         .onAppear { cam.start(); level.start() }
         .onDisappear { cam.stop(); level.stop() }
-        .onChange(of: pick) { p in
-            guard let p else { return }
-            pick = nil
-            Task {
-                guard let d = try? await p.loadTransferable(type: Data.self) else { return }
-                var t: UTType = .jpeg
-                if let src = CGImageSourceCreateWithData(d as CFData, nil), let ty = CGImageSourceGetType(src), let u = UTType(ty as String) { t = u }
-                addTake(d, t)
-            }
-        }
         .confirmationDialog("¿Una tercera toma?", isPresented: $askThird, titleVisibility: .visible) {
             Button("Hacer la 3.ª toma") {}
             Button("Terminar con 2") { finishDouble() }
@@ -490,9 +479,14 @@ struct CameraScreen: View {
                 Group {
                     if double {
                         if takes.isEmpty {
-                            PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
-                                sideIcon("i-open")
-                            }
+                            PhotosButton(picked: { p in
+                                Task {
+                                    guard let d = await p.first?.load()?.data else { return }
+                                    var t: UTType = .jpeg
+                                    if let src = CGImageSourceCreateWithData(d as CFData, nil), let ty = CGImageSourceGetType(src), let u = UTType(ty as String) { t = u }
+                                    addTake(d, t)
+                                }
+                            }) { sideIcon("i-open") }
                         } else {
                             Button { undoTake() } label: { sideIcon("i-undo") }
                         }

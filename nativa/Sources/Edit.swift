@@ -47,6 +47,7 @@ struct Edit: Codable, Equatable {
     var fxBlur: Float = 1          // Dream nuevo / Impreso 70: cuánto desenfocan (0…1)
     var fxSharp: Float = 0         // Dream nuevo / Impreso 70: el sujeto nítido (0…1)
     var fxPal = 0                  // Dream nuevo / Impreso 70 arcoíris: paleta elegida (0 = la original)
+    var fxGrain: Float = 1         // Dream nuevo / Impreso 70: el ruido que traen (0 = nada, 1 = el suyo, hasta 2)
     var curves = CurveSet()
     var geo = Geometry()
     var fGrain: Float = 1          // grano propio del look: 0 = quitado (p. ej. al elegir un tipo de grano), 1 = el suyo, hasta 1,5
@@ -67,7 +68,7 @@ struct Edit: Codable, Equatable {
 // MARK: - Lectura tolerante: una versión nueva de la app nunca pierde ediciones guardadas por otra anterior
 
 extension Edit {
-    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, fxSil, fxBlur, fxSharp, fxPal, curves, geo, fGrain, layers }
+    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, fxSil, fxBlur, fxSharp, fxPal, fxGrain, curves, geo, fGrain, layers }
 
     /// Los ajustes se guardan por nombre ({"exposure": 0.3, …}), así que añadir o reordenar ajustes no rompe nada.
     init(from decoder: Decoder) throws {
@@ -87,6 +88,7 @@ extension Edit {
         fxBlur = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxBlur)) ?? 1))
         fxSharp = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxSharp)) ?? 0))
         fxPal = min(max((try? c.decodeIfPresent(Int.self, forKey: .fxPal)) ?? 0, 0), 15)
+        fxGrain = min(2, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxGrain)) ?? 1))
         curves = (try? c.decodeIfPresent(CurveSet.self, forKey: .curves)) ?? CurveSet()
         geo = (try? c.decodeIfPresent(Geometry.self, forKey: .geo)) ?? Geometry()
         fGrain = (try? c.decodeIfPresent(Float.self, forKey: .fGrain)) ?? 1
@@ -106,6 +108,7 @@ extension Edit {
         if fxBlur != 1 { try c.encode(fxBlur, forKey: .fxBlur) }
         if fxSharp != 0 { try c.encode(fxSharp, forKey: .fxSharp) }
         if fxPal != 0 { try c.encode(fxPal, forKey: .fxPal) }
+        if fxGrain != 1 { try c.encode(fxGrain, forKey: .fxGrain) }
         try c.encode(curves, forKey: .curves)
         try c.encode(geo, forKey: .geo)
         try c.encode(fGrain, forKey: .fGrain)

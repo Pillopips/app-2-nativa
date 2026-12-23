@@ -117,10 +117,15 @@ final class EditorModel: ObservableObject {
     // MARK: abrir y cerrar
 
     /// Importa fotos de la fototeca a la galería de la app. Con una sola, la abre; con varias, las deja en el Estudio.
-    func importPhotos(_ picks: [PhotosPickerItem]) async {
-        guard !picks.isEmpty else { return }
-        if picks.count == 1 { await importPhoto(picks[0]); return }
+    func importPhotos(_ picks: [PickedPhoto]) async {
+        guard !picks.isEmpty, !busy else { return }
         busy = true
+        if picks.count == 1 {
+            let id = await addPicked(picks[0])
+            busy = false
+            if let id { await open(id) }
+            return
+        }
         var ok = 0
         for (n, p) in picks.enumerated() {
             batchMsg = "Importando… \(n + 1) de \(picks.count)"
@@ -152,29 +157,13 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    /// Importa una foto de la fototeca a la galería de la app y la abre.
-    func importPhoto(_ pick: PhotosPickerItem) async {
-        busy = true
-        defer { busy = false }
-        guard let id = await addPicked(pick) else { return }
-        await open(id)
-    }
-
-    /// Copia una foto del selector a la galería de la app (sin abrirla).
-    private func addPicked(_ pick: PhotosPickerItem) async -> UUID? {
-        guard let data = try? await pick.loadTransferable(type: Data.self) else { info = "No se pudo leer la foto"; return nil }
-        // el tipo se saca de los bytes que de verdad han llegado (no de lo que anuncia el selector)
+    /// Copia una foto elegida a la galería de la app (sin abrirla).
+    private func addPicked(_ pick: PickedPhoto) async -> UUID? {
+        guard let p = await pick.load() else { info = "No se pudo leer la foto (si está en iCloud, hace falta conexión)"; return nil }
+        // el tipo se saca de los bytes que de verdad han llegado (no de lo que se anuncia)
         var type: UTType? = nil
-        if let src = CGImageSourceCreateWithData(data as CFData, nil), let t = CGImageSourceGetType(src) { type = UTType(t as String) }
-        if type == nil { type = pick.supportedContentTypes.first }
-        var name: String? = nil
-        let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        if let aid = pick.itemIdentifier, st == .authorized || st == .limited,
-           let a = PHAsset.fetchAssets(withLocalIdentifiers: [aid], options: nil).firstObject,
-           let fn = PHAssetResource.assetResources(for: a).first?.originalFilename {
-            name = (fn as NSString).deletingPathExtension
-        }
-        guard let it = library.add(data: data, type: type, assetId: pick.itemIdentifier, name: name) else { info = "No hay espacio para copiar la foto"; return nil }
+        if let src = CGImageSourceCreateWithData(p.data as CFData, nil), let t = CGImageSourceGetType(src) { type = UTType(t as String) }
+        guard let it = library.add(data: p.data, type: type, assetId: p.id, name: p.name) else { info = "No hay espacio para copiar la foto"; return nil }
         return it.id
     }
 
@@ -367,7 +356,7 @@ final class EditorModel: ObservableObject {
         e.filterId = fid
         e.strength = 1                    // un filtro nuevo empieza al 100 %
         e.fChar = 0; e.fWarm = 0          // y sin Carácter ni Calidez
-        e.fxSil = 0; e.fxBlur = 1; e.fxPal = 0
+        e.fxSil = 0; e.fxBlur = 1; e.fxPal = 0; e.fxGrain = 1
         e.fxSharp = StyleFXKind.startSharp(fid)           // «Dream · sujeto nítido» e Impreso 70 empiezan con el sujeto enfocado
         // tus ajustes no cambian al elegir filtro: si ya has puesto grano, se queda el tuyo y el del look no se suma
         // (se puede subir luego en el panel del look); si no has puesto grano, entra el del look
@@ -507,15 +496,23 @@ final class EditorModel: ObservableObject {
         didSet { UserDefaults.standard.set(exportQuality, forKey: "export.q") }
     }
 
-    func export(hdr: Bool) async {
+    /// Formato elegido la última vez al guardar desde el Estudio.
+    @Published var studioFormat = ExportFormat(rawValue: UserDefaults.standard.integer(forKey: "export.studio")) ?? .hdr {
+        didSet { UserDefaults.standard.set(studioFormat.rawValue, forKey: "export.studio") }
+    }
+
+    /// Recuerda si lo último fue JPG o PNG (el HDR depende de cómo estés viendo la foto).
+    func remember(_ f: ExportFormat) { if f != .hdr { exportPNG = f == .png } }
+
+    func export(_ f: ExportFormat) async {
         guard let s = session else { return }
         busy = true
         defer { busy = false }
+        let hdr = f == .hdr, png = f == .png, q = exportQuality
         info = hdr ? "Exportando HDR…" : "Exportando…"
         let e = edit
         let props = photoProps
         let t0 = Date()
-        let png = exportPNG, q = exportQuality
         let result: Result<Data, Error> = await Task.detached(priority: .userInitiated) {
             do {
                 defer { ImageEngine.shared.trim() }
@@ -527,28 +524,28 @@ final class EditorModel: ObservableObject {
         case .failure(let err):
             info = "Error al exportar: \(err.localizedDescription)"
         case .success(let data):
-            let ok = await Library.saveToPhotos(data, type: hdr ? .heic : (png ? .png : .jpeg))
+            let ok = await Library.saveToPhotos(data, type: f.type)
             let mb = Double(data.count) / 1_000_000
-            info = ok ? String(format: "Guardada en «%@» (%@) · %.1f MB · %.1f s", Library.albumName, hdr ? "HDR" : (png ? "PNG" : "SDR"), mb, Date().timeIntervalSince(t0))
+            info = ok ? String(format: "Guardada en «%@» (%@) · %.1f MB · %.1f s", Library.albumName, f.title, mb, Date().timeIntervalSince(t0))
                       : "No se pudo guardar en Fotos (revisa el permiso)"
         }
     }
 
     /// Comparte la foto abierta (revelada a tamaño completo con la máscara del pincel tal como está ahora).
-    func shareCurrent(hdr: Bool) async {
+    func shareCurrent(_ f: ExportFormat) async {
         guard let s = session else { return }
         commit()
         busy = true
         defer { busy = false }
         info = "Preparando…"
-        let e = edit, props = photoProps, png = exportPNG, q = exportQuality
+        let e = edit, props = photoProps, hdr = f == .hdr, png = f == .png, q = exportQuality
         let out: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
             defer { ImageEngine.shared.trim() }
             if hdr { return try? s.exportHDR(e, props: props, quality: q) }
             return try? s.exportSDR(e, props: props, png: png, quality: q)
         }.value
         guard let d = out else { info = "No se pudo preparar la foto\(hdr ? " en HDR" : "")"; return }
-        let ext = hdr ? "heic" : (png ? "png" : "jpg")
+        let ext = f.ext
         let base = ((photoName as NSString).deletingPathExtension.isEmpty ? "Editor2" : (photoName as NSString).deletingPathExtension) + "-editada"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(Self.safeName(base)).\(ext)")
         try? d.write(to: url, options: .atomic)
@@ -562,58 +559,64 @@ final class EditorModel: ObservableObject {
 
     // MARK: acciones de la galería
 
-    /// Revela una foto de la galería a tamaño completo (SDR o HDR) sin abrirla.
-    private func renderFull(_ id: UUID, hdr: Bool) async -> (data: Data, item: LibraryItem)? {
+    /// Revela una foto de la galería a tamaño completo sin abrirla. Si se pide HDR y la foto no lo es, sale en JPG (`format` = el que ha salido).
+    private func renderFull(_ id: UUID, _ f: ExportFormat) async -> (data: Data, item: LibraryItem, format: ExportFormat)? {
         guard let it = library.item(id), let data = library.originalData(it) else { return nil }
         let typeId = it.typeId, e = it.edit, name = it.name, mk = library.maskData(id)
-        let png = exportPNG, q = exportQuality
-        let out: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
+        let q = exportQuality
+        let out: (Data, ExportFormat)? = await Task.detached(priority: .userInitiated) { () -> (Data, ExportFormat)? in
             defer { ImageEngine.shared.trim() }
             guard let o = PhotoOpener.open(data: data, typeId: typeId) else { return nil }
             o.session.fileName = name
             o.session.mask = mk.flatMap { BrushMask.unpack($0, photoW: o.session.width, photoH: o.session.height) }
-            if hdr {
-                guard #available(iOS 18.0, *), o.isHDR else { return nil }
-                return try? o.session.exportHDR(e, props: o.props, quality: q)
+            if f == .hdr, o.isHDR, #available(iOS 18.0, *) {
+                return (try? o.session.exportHDR(e, props: o.props, quality: q)).map { ($0, ExportFormat.hdr) }
             }
-            return try? o.session.exportSDR(e, props: o.props, png: png, quality: q)
+            return (try? o.session.exportSDR(e, props: o.props, png: f == .png, quality: q)).map { ($0, f == .png ? ExportFormat.png : .jpg) }
         }.value
-        guard let d = out else { return nil }
-        return (d, it)
+        guard let r = out else { return nil }
+        return (r.0, it, r.1)
     }
 
     /// Revela fotos de la galería a tamaño completo y abre la hoja de compartir.
-    func share(_ ids: [UUID], hdr: Bool) async {
+    func share(_ ids: [UUID], _ f: ExportFormat) async {
         busy = true
         defer { busy = false; batchMsg = "" }
         var urls: [URL] = []
-        var failed = 0
-        let png = exportPNG
+        var failed = 0, plain = 0
         for (n, id) in ids.enumerated() {
             batchMsg = "Preparando… \(n + 1) de \(ids.count)"
-            guard let r = await renderFull(id, hdr: hdr) else { failed += 1; continue }
-            let ext = hdr ? "heic" : (png ? "png" : "jpg")
+            guard let r = await renderFull(id, f) else { failed += 1; continue }
+            if r.format != f { plain += 1 }
+            let ext = r.format.ext
             let base = (r.item.name.map { ($0 as NSString).deletingPathExtension } ?? "Editor2-\(id.uuidString.prefix(8))") + "-editada"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(Self.safeName(base)).\(ext)")
             try? r.data.write(to: url, options: .atomic)
             urls.append(url)
         }
-        info = failed > 0 ? "\(failed) foto(s) no se pudieron preparar\(hdr ? " en HDR" : "")" : ""
+        info = failed > 0 ? "\(failed) foto\(failed == 1 ? " no se pudo preparar" : "s no se pudieron preparar")" : Self.plainNote(plain)
         shareURLs = urls
     }
 
     /// Guarda fotos de la galería en Fotos (álbum «Editor de fotos»). Devuelve cuántas se guardaron.
-    func saveToPhotos(_ ids: [UUID], hdr: Bool) async -> Int {
+    func saveToPhotos(_ ids: [UUID], _ f: ExportFormat) async -> (saved: Int, plain: Int) {
         busy = true
         defer { busy = false; batchMsg = "" }
-        var ok = 0
-        let png = exportPNG
+        var ok = 0, plain = 0
         for (n, id) in ids.enumerated() {
             batchMsg = "Guardando… \(n + 1) de \(ids.count)"
-            guard let r = await renderFull(id, hdr: hdr) else { continue }
-            if await Library.saveToPhotos(r.data, type: hdr ? .heic : (png ? .png : .jpeg)) { ok += 1 }
+            guard let r = await renderFull(id, f) else { continue }
+            if await Library.saveToPhotos(r.data, type: r.format.type) {
+                ok += 1
+                if r.format != f { plain += 1 }
+            }
         }
-        return ok
+        return (ok, plain)
+    }
+
+    /// Aviso cuando alguna foto no era HDR y ha salido en JPG.
+    static func plainNote(_ n: Int) -> String {
+        n == 0 ? "" : (n == 1 ? "1 no era HDR: va en JPG" : "\(n) no eran HDR: van en JPG")
     }
 
     func copyEdit(_ id: UUID) {
@@ -665,7 +668,7 @@ final class EditorModel: ObservableObject {
             e.strength = l.edit.strength
             e.fChar = l.edit.fChar
             e.fWarm = l.edit.fWarm
-            e.fxSil = l.edit.fxSil; e.fxBlur = l.edit.fxBlur; e.fxSharp = l.edit.fxSharp; e.fxPal = l.edit.fxPal
+            e.fxSil = l.edit.fxSil; e.fxBlur = l.edit.fxBlur; e.fxSharp = l.edit.fxSharp; e.fxPal = l.edit.fxPal; e.fxGrain = l.edit.fxGrain
             e.fGrain = l.edit.fGrain
             if !l.edit.curves.isIdentity { e.curves = l.edit.curves }
             e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }

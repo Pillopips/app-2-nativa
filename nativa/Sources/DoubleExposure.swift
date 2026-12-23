@@ -1,5 +1,4 @@
 import Foundation
-import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -46,11 +45,11 @@ extension EditorModel {
     var takes: [Layer] { edit.layers.filter { $0.isTake } }
 
     /// Añade otra toma desde la galería a la foto abierta (hasta 3 tomas en total contando la foto).
-    func addTake(_ pick: PhotosPickerItem) async {
+    func addTake(_ pick: PickedPhoto) async {
         guard takes.count < 2 else { info = "Como mucho 3 tomas"; return }
         busy = true
         defer { busy = false }
-        guard let data = try? await pick.loadTransferable(type: Data.self) else { info = "No se pudo leer la foto"; return }
+        guard let data = await pick.load()?.data else { info = "No se pudo leer la foto"; return }
         let name: String? = await Task.detached(priority: .userInitiated) { LayerImages.shared.store(data, maxSide: 4096, quality: 0.95) }.value
         guard let n = name else { info = "No se pudo usar esa foto"; return }
         let mode = takes.first?.blend ?? 15
@@ -92,7 +91,6 @@ extension EditorModel {
 struct DoubleExposurePanel: View {
     @ObservedObject var model: EditorModel
     @Binding var idx: Int
-    @State private var pick: PhotosPickerItem?
 
     var body: some View {
         let tk = model.takes
@@ -152,11 +150,6 @@ struct DoubleExposurePanel: View {
                     .font(.system(size: 11.5)).foregroundStyle(Color.dim).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onChange(of: pick) { p in
-            guard let p else { return }
-            pick = nil
-            Task { await model.addTake(p); idx = max(0, model.takes.count - 1) }
-        }
     }
 
     private func evSlider(_ title: String, get: @escaping () -> Float, set: @escaping (Float) -> Void) -> some View {
@@ -165,7 +158,10 @@ struct DoubleExposurePanel: View {
     }
 
     private func addButton(title: String) -> some View {
-        PhotosPicker(selection: $pick, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
+        PhotosButton(picked: { p in
+            guard let f = p.first else { return }
+            Task { await model.addTake(f); idx = max(0, model.takes.count - 1) }
+        }) {
             HStack(spacing: 8) {
                 Icon("i-plus", size: 18, lw: 1.8)
                 Text(title).font(.system(size: 13.5, weight: .semibold))

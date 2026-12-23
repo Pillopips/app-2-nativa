@@ -46,38 +46,79 @@ var fails = 0
 func run(_ s: DevelopSession, _ e: Edit) -> CGImage? {
     do { return cg(try s.preview(e)) } catch { print("ERROR", error.localizedDescription); fails += 1; return nil }
 }
-let levels: [Float] = [0, 0.25, 0.5, 0.75, 1]
 let only = { (n: [String]) in sessions.filter { n.contains($0.0) } }
-
-// 1. Desenfoque de Dream (antes del look) a 0, 25, 50, 75 y 100 con Impreso arcoíris y rosa
-sheet(sessions.map { _, s in (levels.map { l in run(s, edit("fx:impreso-arcoiris") { $0[P.dzBlur] = l }) } + [0.5, 1].map { l in run(s, edit("fx:impreso-rosa") { $0[P.dzBlur] = l }) }).compactMap { $0 } }, "A-previo")
-// 2. Desenfoque del propio look, silueta y miniaturas
-sheet(sessions.map { _, s in ([0, 0.5].map { l in run(s, edit("fx:impreso-arcoiris") { $0.fxBlur = l }) } + [0, 0.5].map { l in run(s, edit("fx:dream") { $0.fxBlur = l }) }
-    + [0.5, 1].map { l in run(s, edit("fx:dream") { $0.fxSil = l }) } + [run(s, edit("fx:dream-sujeto")), s.filterThumb("fx:impreso-rosa")]).compactMap { $0 } }, "B-look")
-// 3. Los Dream antiguos con luz expansiva, a varios desenfoques
-let neon = ["Neón"] + UIData.dreamLooks.filter { ($0.d["dzBloom"] ?? 0) > 0.6 && $0.name != "Neón" }.prefix(2).map { $0.name }
-print("Dream con luz:", neon)
-sheet(only(["callejon", "noche", "retrato", "mesa"]).map { _, s in neon.flatMap { n in [0.14, 0.5, 1].map { l in run(s, edit(LookLibrary.id("dream", n)) { $0.fxBlur = l }) } }.compactMap { $0 } }, "C-neon")
-// 4. Detalle del pelo a tamaño completo
-var hair: [CGImage] = []
-for (n, s) in only(["noche", "retrato", "mesa"]) {
-    for e in [edit("fx:impreso-arcoiris"), edit("fx:impreso-rosa"), edit("fx:dream") { $0.fxSil = 1 }] {
-        if let c = try? s.preview(e) {
-            let r = CGRect(x: c.extent.width * 0.2, y: c.extent.height * 0.5, width: c.extent.width * 0.6, height: c.extent.height * 0.42)
-            let cr = c.cropped(to: r).transformed(by: CGAffineTransform(translationX: -r.minX.rounded(), y: -r.minY.rounded()))
-            if let g = eng.context.createCGImage(cr.transformed(by: CGAffineTransform(scaleX: 660 / r.height, y: 660 / r.height)), from: CGRect(x: 2, y: 2, width: (r.width * 660 / r.height).rounded(.down) - 4, height: 656), format: .RGBA8, colorSpace: srgb) { hair.append(g) }
-        }
+func check(_ t: String, _ ok: Bool) { print(ok ? "BIEN" : "MAL", t); if !ok { fails += 1 } }
+/// Diferencia media entre dos resultados (0…255).
+func diff(_ a: CIImage, _ b: CIImage) -> Float {
+    func px(_ c: CIImage) -> [UInt8] {
+        let k = 200 / max(c.extent.width, c.extent.height), w = Int(c.extent.width * k), h = Int(c.extent.height * k)
+        var o = [UInt8](repeating: 0, count: w * h * 4)
+        eng.context.render(c.transformed(by: CGAffineTransform(scaleX: k, y: k)), toBitmap: &o, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: srgb)
+        return o
     }
-    _ = n
+    let x = px(a), y = px(b)
+    guard x.count == y.count, !x.isEmpty else { return 999 }
+    return zip(x, y).reduce(Float(0)) { $0 + abs(Float($1.0) - Float($1.1)) } / Float(x.count)
 }
+func layer(_ L: Layer, _ op: Float, _ mix: Int = 0) -> Layer { var l = L; l.op = op; l.blend = mix; return l }
+
+func row(_ s: DevelopSession, _ es: [Edit]) -> [CGImage] { es.compactMap { run(s, $0) } }
+
+// 1. Dream: normal, sin desenfoque, sin ruido, el doble de ruido, sujeto nítido, silueta y las otras cinco paletas
+var dreams: [Edit] = [Edit(), edit("fx:dream2"), edit("fx:dream2") { $0.fxBlur = 0 }, edit("fx:dream2") { $0.fxGrain = 0 }, edit("fx:dream2") { $0.fxGrain = 2 },
+                      edit("fx:dream2-sujeto"), edit("fx:dream2") { $0.fxSil = 1 }]
+for k in 1...5 { dreams.append(edit("fx:dream2") { $0.fxPal = k }) }
+sheet(sessions.map { row($0.1, dreams) }, "A-dream")
+// 2. Impreso 70: la luna y las estrellas a la vista
+var prints: [Edit] = [Edit(), edit("fx:impreso"), edit("fx:impreso-rosa")]
+for k in [0, 2, 3] { prints.append(edit("fx:impreso-arcoiris") { $0.fxPal = k }) }
+sheet(only(["luna1", "luna2", "luna3", "luna4", "luna5", "atardecer", "sol", "arbol", "corredor", "shibuya"]).map { row($0.1, prints) }, "B-impreso")
+// 3. Looks de cámara: el de antes y el de ahora
+var cams: [(String, LookDef)] = []
+for (k, l) in LookLibrary.all { for d in l where d.t != nil { cams.append((k, d)) } }
+cams.sort { $0.1.name < $1.1.name }
+var pairs: [Edit] = [Edit()]
+for (k, l) in cams { pairs.append(edit(LookLibrary.id(k, l.title))); pairs.append(edit(LookLibrary.id(k, l.name))) }
+sheet(only(["retrato", "mesa", "fiesta1", "fiesta2", "shibuya", "gato", "sol"]).map { row($0.1, pairs) }, "C-camara")
+// 4. Capas: Dream encima al 50 % con cada mezcla, otra foto, fuga, polvo, y dos capas con marco
+let first = FilterLibrary.shared.filters.first?.id
+if let other = only(["luna1", "atardecer"]).first?.1, let jpg = try? other.exportSDR(Edit(), quality: 0.9), let img = LayerImages.shared.store(jpg) {
+    var stacks: [[Layer]] = [[]]
+    for m in Layer.mixes { stacks.append([layer(.filter("fx:dream2"), 0.5, m.0)]) }
+    stacks += [[.photo(img: img)], [.leak()], [.dust()]]
+    var es: [Edit] = stacks.map { l in var e = Edit(); e.filterId = first; e.layers = l; return e }
+    var framed = Edit()
+    framed.filterId = first; framed.layers = [layer(.filter("fx:impreso-arcoiris"), 0.4), .leak()]
+    framed[P.frStyle] = 1; framed[P.frFit] = 2; framed[P.frLum] = 1
+    es.append(framed)
+    sheet(only(["retrato", "sol", "shibuya", "gato"]).map { row($0.1, es) }, "D-capas")
+}
+for (n, s) in only(["retrato", "shibuya"]) {
+    var direct = edit("fx:dream2"); direct.fxGrain = 1
+    var cap = Edit(); cap.layers = [layer(.filter("fx:dream2"), 1)]
+    if let a = try? s.preview(direct), let b = try? s.preview(cap) { check("\(n): una capa al 100 % es igual que elegir ese preajuste (\(diff(a, b)))", diff(a, b) < 1.2) }
+    var hidden = Edit(); hidden.layers = [layer(.filter("fx:dream2"), 0.7)]; hidden.layers[0].vis = false
+    if let a = try? s.preview(Edit()), let b = try? s.preview(hidden) { check("\(n): una capa oculta no cambia nada (\(diff(a, b)))", diff(a, b) < 0.6) }
+    var full = edit("fx:dream2"); full.layers = [layer(.filter(first), 0.5), .leak()]
+    let t0 = Date()
+    let j = try? s.exportSDR(full), t1 = Date(), h = try? s.exportHDR(full)
+    check(String(format: "%@: exporta con capas · JPG %.1f MB en %.1f s · HDR %.1f MB en %.1f s", n, Double(j?.count ?? 0) / 1e6, t1.timeIntervalSince(t0), Double(h?.count ?? 0) / 1e6, Date().timeIntervalSince(t1)), j != nil && h != nil)
+    // tiempo de la vista previa: con la capa ya revelada, mover la opacidad tiene que ir suelto
+    var m = full
+    _ = try? s.preview(m)
+    let t2 = Date()
+    for k in 0..<10 { m.layers[0].op = Float(k) / 10; _ = try? s.preview(m) }
+    print(String(format: "%@: mover la opacidad, %.0f ms por imagen", n, Date().timeIntervalSince(t2) * 100))
+}
+// 5. Lo guardado no se pierde: capas, ruido y looks retirados
 do {
-    let W = max(1, hair.prefix(3).reduce(0) { $0 + $1.width + 4 }) + 200, H = (hair.count + 2) / 3 * 660
-    let c = CGContext(data: nil, width: W, height: max(1, H), bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-    var x = 0
-    for (i, im) in hair.enumerated() { if i % 3 == 0 { x = 0 }; c.draw(im, in: CGRect(x: x, y: H - (i / 3 + 1) * 660, width: im.width, height: im.height)); x += im.width + 4 }
-    let d = CGImageDestinationCreateWithURL(outDir.appendingPathComponent("D-pelo.jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(d, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
-    CGImageDestinationFinalize(d)
+    var e = edit("fx:dream2"); e.fxGrain = 0.4; e.layers = [layer(.filter("look:film:Portra 400"), 0.3, 4), .leak(), .dust()]
+    let back = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(e))
+    check("una edición con capas y ruido se guarda y se lee igual", back == e)
+    check("los Dream antiguos ya no se ofrecen", LookLibrary.current("look:dream:Neón") == nil && !PresetCatalog.groups("dream").flatMap { $0.entries }.contains { ($0.fid ?? "").hasPrefix("look:dream:") })
+    check("pero una foto que lleva uno lo conserva", LookLibrary.look(for: "look:dream:Neón") != nil && StyleFXKind.from("fx:dream") == .dreamOld)
+    check("el Dream de antes pasa al nuevo en favoritos", LookLibrary.current("fx:dream") == "fx:dream2" && LookLibrary.displayName("fx:dream") == "Dream")
+    for (k, l) in cams { check("«\(l.title)» de antes sigue estando", LookLibrary.look(for: LookLibrary.id(k, l.title))?.old == true && LookLibrary.current(LookLibrary.id(k, l.title)) == LookLibrary.id(k, l.name)) }
 }
 print("orden:", sessions.map { $0.0 }.joined(separator: ", "))
 print("fallos:", fails)

@@ -48,7 +48,9 @@ jobs:
           ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b
           xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/Editor2.app
-          for m in galeria elegir editar; do
+          xcrun simctl addmedia $ID fotos/*.jpg || true                                   # para la pantalla de importar
+          xcrun simctl privacy $ID grant photos com.pillopips.editor2 || true
+          for m in galeria elegir guardar importar editar siguiente dream capas capa; do
             xcrun simctl terminate $ID com.pillopips.editor2 2>/dev/null || true
             SIMCTL_CHILD_PRUEBA_FOTOS=$PWD/fotos SIMCTL_CHILD_PRUEBA_MODO=$m xcrun simctl launch --stdout=$PWD/salida/$m.log --stderr=$PWD/salida/$m.err $ID com.pillopips.editor2
             sleep 35

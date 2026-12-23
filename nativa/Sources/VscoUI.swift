@@ -18,7 +18,7 @@ final class EditorPrefs: ObservableObject {
             uses = u
             UserDefaults.standard.set(u, forKey: "ed.uses")
         }
-        favorites = UserDefaults.standard.stringArray(forKey: "ed.favs") ?? []
+        favorites = Self.renew(UserDefaults.standard.stringArray(forKey: "ed.favs") ?? [])
         var saved = UserDefaults.standard.stringArray(forKey: "ed.tools2") ?? []
         // Tono se separó en 4 herramientas: van donde estaba Tono en la barra del usuario
         if let i = saved.firstIndex(of: "tone") { saved.replaceSubrange(i...i, with: ["highlights", "shadows", "whites", "blacks"]) }
@@ -38,7 +38,13 @@ final class EditorPrefs: ObservableObject {
     /// Los filtros que más se usan, de más a menos (como mucho 20).
     var mostUsed: [String] {
         let order = uses.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-        return order.prefix(20).map { $0.key }
+        return Array(Self.renew(order.map { $0.key }).prefix(20))
+    }
+
+    /// Los looks retirados salen de las listas y los renovados pasan a su versión nueva (sin repetir).
+    private static func renew(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids.compactMap { LookLibrary.current($0) }.filter { seen.insert($0).inserted }
     }
 
     func countUse(_ id: String) {
@@ -367,7 +373,7 @@ enum PresetCatalog {
     }
 
     private static func looks(_ key: String) -> [Entry] {
-        (LookLibrary.all[key] ?? []).map { Entry(fid: LookLibrary.id(key, $0.name), name: $0.name, colors: $0.c) }
+        (LookLibrary.all[key] ?? []).filter { $0.old != true }.map { Entry(fid: LookLibrary.id(key, $0.name), name: $0.title, colors: $0.c) }
     }
 
     static func groups(_ cat: String) -> [Group] {
@@ -392,21 +398,24 @@ enum PresetCatalog {
         case "vsco": return sub + vsco
         case "every": return sub + [real] + vsco + [film, trend, look]
         case "dream":
-            var gs: [String] = []
-            for l in UIData.dreamLooks where !gs.contains(l.group) { gs.append(l.group) }
-            // los nuevos (Dream estudiado con las referencias e Impreso 70) van los primeros
-            let nuevos = Group(id: "fx", title: "Nuevos", entries: StyleFXKind.entries.map { Entry(fid: $0.0, name: $0.1, colors: $0.2) })
-            return [nuevos] + gs.map { g in
-                Group(id: g, title: g, entries: UIData.dreamLooks.filter { $0.group == g }.map { Entry(fid: LookLibrary.id("dream", $0.name), name: $0.name, colors: $0.c) })
-            }
+            func only(_ p: String) -> [Entry] { StyleFXKind.entries.filter { $0.0.hasPrefix(p) }.map { Entry(fid: $0.0, name: $0.1, colors: $0.2) } }
+            return [Group(id: "fx-dream", title: "Dream", entries: only("fx:dream")), Group(id: "fx-imp", title: "Impreso", entries: only("fx:impreso"))]
         default: return sub + [real, film, trend, look]
         }
     }
 
+    /// En qué categoría sale un look retirado cuando la foto abierta lo lleva puesto.
+    static func home(_ fid: String) -> String? {
+        if fid.hasPrefix("fx:") || fid.hasPrefix("look:dream:") { return "dream" }
+        if fid.hasPrefix("look:looks:") { return "look" }
+        return fid.hasPrefix("look:") ? String(fid.dropFirst(5).prefix { $0 != ":" }) : nil
+    }
+
     static func entry(_ fid: String) -> Entry? {
         for g in groups("every") { if let e = g.entries.first(where: { $0.fid == fid }) { return e } }
-        if let l = LookLibrary.look(for: fid) { return Entry(fid: fid, name: l.name, colors: l.c) }
-        if let f = StyleFXKind.entries.first(where: { $0.0 == fid }) { return Entry(fid: f.0, name: f.1, colors: f.2) }
+        if let l = LookLibrary.look(for: fid) { return Entry(fid: fid, name: l.title, colors: l.c) }
+        let now = StyleFXKind.renewed[fid] ?? fid
+        if let f = StyleFXKind.entries.first(where: { $0.0 == now }) { return Entry(fid: fid, name: f.1, colors: f.2) }
         return nil
     }
 }

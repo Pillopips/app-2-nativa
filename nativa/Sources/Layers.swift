@@ -4,11 +4,14 @@ import Metal
 import MetalKit
 import UIKit
 
-/// Capa sobre la foto base (como en la web): otra foto (doble exposición, texturas), una fuga de luz o polvo.
-/// Cada una con opacidad, modo de mezcla y posición en la cadena: «bajo el filtro» (se funde antes del filtro, la exposición,
-/// las curvas y el grano) o «sobre el filtro». Van ancladas al encuadre, así que siguen el recorte y salen en la exportación.
+/// Capa sobre la foto. Hay dos clases:
+/// · las de «Capas» (`over`): van encima del resultado ya terminado; la misma foto con otro preajuste, otra foto, una fuga de luz o polvo,
+///   cada una con su mezcla y su opacidad;
+/// · las tomas de la doble exposición (`isTake`): se exponen antes del filtro, como en un carrete.
+/// Todas van ancladas al encuadre, así que siguen el recorte y salen en la exportación. (Las que no son ni una cosa ni la otra son de las
+/// capas de antes de la 0.39, que estaban escondidas: se guardan, pero no se ven.)
 struct Layer: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case photo, leak, dust }
+    enum Kind: String, Codable { case look, photo, leak, dust }
 
     var id = UUID()
     var kind: Kind
@@ -32,11 +35,13 @@ struct Layer: Codable, Equatable, Identifiable {
     // doble exposición (modos 15…21): exposición de esta toma y, en la primera toma, la de la foto base (en pasos)
     var ev: Float = 0
     var bev: Float = 0
+    // capas (0.39)
+    var over = false                // va encima del resultado
+    var look: String? = nil         // preajuste de una capa de filtro (nil = todavía sin elegir)
 
     static let maxCount = 4
-    static let blends = ["Normal", "Multiplicar", "Trama (Screen)", "Superponer", "Luz suave", "Luz intensa", "Oscurecer", "Aclarar",
-                         "Sobreexponer color", "Subexponer color", "Diferencia", "Exclusión", "Sumar", "Color", "Luminosidad",
-                         "Negativo", "Diapositiva", "Sándwich", "Laboratorio", "Media", "Aclarar", "Oscurecer", "Relleno"]
+    /// Mezclas de las capas, con nombres que se entienden (modo del sombreador, nombre).
+    static let mixes: [(Int, String)] = [(0, "Normal"), (2, "Aclarar"), (1, "Oscurecer"), (3, "Contraste"), (4, "Suave"), (13, "Color")]
 
     /// Modos de la doble exposición, como los sistemas analógicos (se mezclan en luz, antes del filtro y del grano).
     static let deModes: [(Int, String)] = [(15, "Negativo"), (16, "Diapositiva"), (22, "Relleno"), (17, "Sándwich"), (18, "Laboratorio"),
@@ -55,24 +60,38 @@ struct Layer: Codable, Equatable, Identifiable {
 
     static func randomSeed() -> Int { Int.random(in: 1...9999) }
 
-    static func photo(img: String, name: String) -> Layer {
-        Layer(kind: .photo, name: name, op: 0.8, blend: 2, img: img)
+    /// La misma foto con otro preajuste: entra a la mitad, para que se vea la mezcla desde el principio.
+    static func filter(_ look: String? = nil) -> Layer {
+        var L = Layer(kind: .look, name: "Filtro", op: 0.5, blend: 0)
+        L.over = true
+        L.look = look
+        return L
+    }
+    static func photo(img: String) -> Layer {
+        var L = Layer(kind: .photo, name: "Foto", op: 0.7, blend: 2, img: img)
+        L.over = true
+        return L
     }
     static func leak() -> Layer {
         let d = { (id: String) -> Float in ParamTable.index[id].map { ParamTable.defs[$0].def } ?? 0 }
-        return Layer(kind: .leak, name: "Fuga de luz", op: 1, blend: 2, type: 6, hue: d("leakHue"), angle: d("leakAngle"), amt: 0.8, seed: randomSeed())
+        var L = Layer(kind: .leak, name: "Fuga de luz", op: 0.8, blend: 2, type: 6, hue: d("leakHue"), angle: d("leakAngle"), amt: 0.8, seed: randomSeed())
+        L.over = true
+        return L
     }
     static func dust() -> Layer {
-        Layer(kind: .dust, name: "Polvo y arañazos", op: 1, blend: 0, top: true, amt: 0.7, seed: randomSeed())
+        var L = Layer(kind: .dust, name: "Polvo", op: 0.8, blend: 2, amt: 0.6, seed: randomSeed())
+        L.over = true
+        return L
     }
 
-    var summary: String {
-        Layer.blends[min(max(blend, 0), Layer.blends.count - 1)] + " · \(Int((op * 100).rounded()))%" + (top ? " · sobre el filtro" : "")
-    }
+    /// Nombre que se ve: en una capa de filtro, el del preajuste.
+    var title: String { kind == .look ? (look.map { LookLibrary.displayName($0) } ?? "Filtro") : name }
+    /// ¿Hay algo que pintar?
+    var shows: Bool { over && vis && op > 0.001 && (kind != .look || look != nil) }
 }
 
 extension Layer {
-    private enum K: String, CodingKey { case id, kind, name, vis, op, blend, top, img, s, rot, x, y, fx, fy, mono, type, hue, angle, amt, seed, ev, bev }
+    private enum K: String, CodingKey { case id, kind, name, vis, op, blend, top, img, s, rot, x, y, fx, fy, mono, type, hue, angle, amt, seed, ev, bev, over, look }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
@@ -97,6 +116,8 @@ extension Layer {
         seed = (try? c.decodeIfPresent(Int.self, forKey: .seed)) ?? 1
         ev = (try? c.decodeIfPresent(Float.self, forKey: .ev)) ?? 0
         bev = (try? c.decodeIfPresent(Float.self, forKey: .bev)) ?? 0
+        over = (try? c.decodeIfPresent(Bool.self, forKey: .over)) ?? false
+        look = (try? c.decodeIfPresent(String.self, forKey: .look)) ?? nil
     }
 }
 
@@ -175,13 +196,17 @@ struct LayerRun {
     var u = [Float](repeating: 0, count: 68)
     var tex: [MTLTexture?] = [nil, nil, nil, nil]
 
-    static func make(_ layers: [Layer], device: MTLDevice, queue: MTLCommandQueue) -> LayerRun? {
+    /// `looks` = la foto ya revelada para cada capa de filtro.
+    static func make(_ layers: [Layer], device: MTLDevice, queue: MTLCommandQueue, looks: [UUID: MTLTexture] = [:]) -> LayerRun? {
         var r = LayerRun()
         var n = 0
         var baseDone = false
         for L in layers where n < Layer.maxCount && L.vis && L.op > 0.001 {
             var t: MTLTexture?
             switch L.kind {
+            case .look:
+                guard let p = looks[L.id] else { continue }
+                t = p
             case .photo:
                 guard let name = L.img, let pt = LayerImages.shared.texture(name, device: device) else { continue }
                 t = pt
@@ -191,9 +216,10 @@ struct LayerRun {
             case .leak: t = nil
             }
             let A = 4 + n * 4, B = 4 + 16 + n * 4, C = 4 + 32 + n * 4, D = 4 + 48 + n * 4
-            r.u[A] = L.kind == .photo ? 0 : L.kind == .leak ? 1 : 2
-            r.u[A + 1] = L.op; r.u[A + 2] = Float(L.blend); r.u[A + 3] = L.top ? 1 : 0
+            switch L.kind { case .photo: r.u[A] = 0; case .leak: r.u[A] = 1; case .dust: r.u[A] = 2; case .look: r.u[A] = 3 }
+            r.u[A + 1] = L.op; r.u[A + 2] = Float(L.blend); r.u[A + 3] = L.top || L.over ? 1 : 0
             switch L.kind {
+            case .look: break
             case .photo:
                 r.u[B] = pow(2, L.s); r.u[B + 1] = L.rot * .pi / 180; r.u[B + 2] = L.x; r.u[B + 3] = L.y
                 r.u[C] = L.fx ? -1 : 1; r.u[C + 1] = L.fy ? -1 : 1

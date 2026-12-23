@@ -1,8 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.38** (ver `nativa/project.yml`).
-
-El usuario la dejó en pausa el 22-12-2026 y la retomó ese mismo día para hacer la sección Mejoras de `PENDIENTES.md`.
+Última versión publicada: **0.38**. En preparación: **0.39** (rama `dev`). Cambia el código Swift: habrá que reinstalar.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -21,6 +19,23 @@ El usuario la dejó en pausa el 22-12-2026 y la retomó ese mismo día para hace
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar con imágenes propias, no con fotos del usuario.
 
+## 0.39 (en preparación)
+Escrita y comprobada solo en el procesador (`tools/procesador/`) y en la escritura de Swift. **Falta**: compilarla en GitHub, mirar las láminas, las capturas y la prueba de RAW, y que el usuario diga si el Dream nuevo le vale.
+
+- **Dream rehecho** (`fx:dream2`, `fx:dream2-sujeto`): sale de los 14 ejemplos del usuario. La foto se separa en luz cálida (farolas, atardecer, piel) y ambiente frío (cielo, sombras, gris); cada parte se desenfoca y se revela con la escala de color medida en los ejemplos (`D2_*` en el .metal) y las dos se suman como luz. `StyleFX.sense` mira la foto en pequeño: exposición, balance, desde dónde algo es cálido y cuánto levantar un ambiente muy oscuro.
+  - El de antes (`fx:dream`, `.dreamOld`) no sale en la lista, pero las fotos que lo llevan no cambian. `StyleFXKind.renewed` dice cuál es el nuevo de cada uno.
+- **Ruido** (`fxGrain`, 0 a 200; 100 = el del look) en Dream e Impreso. El Desenfoque ya bajaba a 0.
+- **Fuera de la lista los 11 Dream antiguos** (`look:dream:…`). Siguen en `ui.json` para las fotos que los usan; si la foto abierta lleva uno, sale en «En esta foto».
+- **Impreso:** `SkyFinder.moons` busca la luna o el sol y `impSpeck` las estrellas; se apartan del cielo, se pinta y se vuelven a poner quietas, nítidas y con su halo (`impMoon`, `impFar`, `impJoin`). Las nubes tienen más relieve.
+- **Capas** (`Layers.swift`, `LayersUI.swift`, kernel `capas`): tercera pestaña de Efectos. Hasta 4: otro preajuste, otra foto, fuga de luz o polvo. Van encima del resultado terminado, sin tocar el marco, y conservan el brillo del HDR. La doble exposición sigue aparte, antes del filtro. Las capas de antes de la 0.39 (escondidas) no reaparecen (`over`).
+- **Guardar y compartir** (`SaveSheet.swift`): la misma hoja en el editor y en el Estudio, con una foto o varias; formato y calidad. Si se pide HDR y una foto no lo es, sale en JPG y se avisa.
+- **Estudio:** dos toques abren el editor.
+- **Importar** (`PhotoImport.swift`): pantalla propia con las fotos enteras. Pide permiso para ver las fotos; sin él, abre el selector de iOS.
+- **Looks de cámara:** Polaroid, Instax, Desechable, Digicam 2000 y Lomo 400 rehechos. En `looks.json` los nuevos se llaman «… 2» con `t` = el nombre que se ve, y los de antes llevan `old`. Flash, Flash sucio y Flash noche, igual.
+- **RAW** (`tools/raw/`, workflow «Prueba de RAW»): 17 cámaras de raw.pixls.us (libres) con el cargador de la app. Límite conocido de Apple: no abre los RAW «High Efficiency» de Nikon.
+
+Qué mirar en las pruebas: capas con marco, memoria con fotos de 48 MP y capas, Dream e Impreso a tamaño completo y en HDR.
+
 ## 0.38
 - **Galería 3x3** (`GalleryView`): `LazyVGrid` de 3 columnas, huecos 3:4 recortados por el centro, de lado a lado. Ajustes abajo a la izquierda y «R» abajo a la derecha. Foto elegida: oscurecida, con marco y ✓ (`selectedMark`).
 - **Miniaturas a 720 px** (antes 480). Las antiguas se rehacen solas una vez (`sharpenOldThumbnails`), casi siempre desde la vista previa guardada.
@@ -28,7 +43,7 @@ El usuario la dejó en pausa el 22-12-2026 y la retomó ese mismo día para hace
 - **Colores vivos (P3)** (`Develop.metal`, `wide`): el revelado y las tablas de VSCO siguen en sRGB; la parte del color que no cabe se guarda al principio y vuelve al final según cuánto color conserve la edición. No actúa con desenfoques de Dream ni en los looks nuevos. La base del HEIC HDR sale en P3 (`baseP3`).
 
 ## Looks nuevos (StyleFX.swift / StyleFX.metal / SkyFinder.swift)
-Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplican después del revelado.
+Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplican después del revelado. Lo de Dream en 0.36 y 0.37 es del antiguo, salvo la silueta y el sujeto, que son los mismos.
 
 0.37 (arreglos de lo que vio el usuario en el iPhone):
 - El cielo se busca en la foto ORIGINAL (`photo`), no en el revelado: con el Desenfoque de Dream alto todo parecía cielo. El cielo y el borde del sujeto se desenfocan lo mismo que la foto (`softened`).
@@ -50,15 +65,15 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 
 ## Cómo probar looks sin el iPhone
 - `tools/looks/`: prototipos en Python y `prueba/main.swift`, que pasa fotos por el motor COMPLETO de la app, con todos los deslizadores, en el Mac de GitHub (workflow «Prueba de los looks», rama `dev`). Las láminas salen en el registro en base64, entre «LAMINA nombre.jpg» y LAMINA-FIN. Si el trabajo sale «cancelled» es que GitHub no tenía Macs libres: relanzarlo.
-- `imp2.py` y `dream3.py` son de la 0.36: lo de la 0.37 está solo en el código de la app.
+- `dream12.py` e `imp3.py`: los de la 0.39. `imp2.py` y `dream3.py` son de la 0.36.
+- `tools/procesador/`: los sombreadores y el buscador de cielo de verdad, sin Mac (rápido; ver su LEEME). `tools/looks/escenas/`: escenas propias, varias con luna.
 - Fotos de prueba: gratuitas de Pexels. Nunca las del usuario. Enseñar solo el resultado.
 
-- `tools/color/`: mide los colores vivos con el motor de la app. `tools/pantallas/`: abre la app en un iPhone simulado y saca capturas. Las dos van en el workflow «Prueba de pantallas y colores», rama `dev`.
+- `tools/color/`: mide los colores vivos con el motor de la app. `tools/pantallas/`: abre la app en un iPhone simulado y saca capturas. Las dos van en el workflow «Prueba de pantallas y colores», rama `dev`. `tools/raw/`: RAW de varias cámaras.
 
 ## Por comprobar en el iPhone (de la 0.37)
 - Impreso 70 en atardeceres, fondos lisos y de noche; las 7 paletas del arcoíris.
 - Silueta a 50 y a 100: ¿el pelo ya no da un salto? Paletas de Dream.
-- Neón, Autopista y Brasas con el Desenfoque bajo y alto: ¿sin bolitas en la cara?
 - El grano de Impreso al ampliar mucho: al usuario se le veía basto en una captura; no se ha tocado.
 - HDR con Dream: ¿brillan bien las luces o demasiado?
 - Peso del HDR en Media, Alta y Máxima. Poner grano y cambiar de filtro: ¿se mantiene?
@@ -66,10 +81,9 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 ## Pendientes
 La lista completa y ordenada está en `PENDIENTES.md`, junto a este archivo. Aquí quedan los detalles técnicos.
 
-- Límites conocidos de la 0.37: Autopista a 100 deja franjas en la cara; en fotos casi negras la silueta a 100 se pierde; los postes finos casi desaparecen con mucho desenfoque; algún mechón grisáceo en el borde del pelo.
-- Ajuste de Dream (sin meter): el «ejemplo 5» (negros más claros y cálidos, más grano) está cerca pero no le convence; se le enseñaron las pruebas B y C (`dream3.py`, `ref=2` y `3`). Falta que elija. En Dream Original queda un cerco verde cuando un cielo amarillo pasa a azul (en las paletas nuevas ya no).
+- Límites conocidos de la 0.37: en fotos casi negras la silueta a 100 se pierde; los postes finos casi desaparecen con mucho desenfoque; algún mechón grisáceo en el borde del pelo.
 - Filtros: KP5, KP7 y KU1 dan un salto al mover Carácter; hace falta la carta de VSCO con KP5 en Carácter 0 y +3 para saber si VSCO también lo hace.
 - La rama `dev` de GitHub no se puede borrar desde Claude; la puede borrar el usuario en https://github.com/Pillopips/app-2-nativa/branches (no afecta).
 - Símbolos del ejecutable: se quedan (decidido el 23-12-2026; quitarlos solo ahorraba 2,8 MB).
 - Pincel para corregir el sujeto si la detección falla. Al usuario le parece complicar las cosas; de momento no.
-- Lista antigua: pincel en cielos, revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, grano, RAW, curvas HDR, Capas, Looks de cámara, vídeo, Android/PC.
+- Lista antigua: pincel en cielos, revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, Android/PC.

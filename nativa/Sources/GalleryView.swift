@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -21,19 +20,20 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 /// Galería de la app (como el «Estudio» de VSCO): ☰ · Estudio · + arriba y las fotos en dos columnas.
-/// Tocar una foto la selecciona (otro toque la quita; al quitar la última se sale solo) → abajo ✕ · Compartir · Guardar · ⋯
-/// y, flotando, «Fórmulas» (y «Editar» con una sola foto). Mantener pulsada una foto la muestra a pantalla completa.
+/// Tocar una foto la selecciona (otro toque la quita; al quitar la última se sale solo) → abajo ✕ · Guardar y compartir · Eliminar
+/// y, flotando, «Fórmulas» (y «Editar» con una sola foto). Dos toques seguidos la abren en el editor. Mantener pulsada una foto la muestra a pantalla completa.
 /// Las fotos editadas llevan un botón que abre el editor directamente.
 struct GalleryView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var library = Library.shared
     @ObservedObject var looks = OwnLookStore.shared
-    @State private var picks: [PhotosPickerItem] = []
     @State private var selecting = false
     @State private var autoSel = false           // se entró tocando una foto: al quitar la última se sale solo
     @State private var selected: [UUID] = []
     @State private var askDelete = false
     @State private var showFormulas = false
+    @State private var showSave = false
+    @State private var lastTap: (id: UUID, at: Date)?
     @State private var askFormula = false
     @State private var formulaName = ""
     @State private var backupURL: URL?
@@ -97,8 +97,7 @@ struct GalleryView: View {
                             .background(Color(hex: "#2c2c31"), in: Circle())
                             .shadow(color: .black.opacity(0.6), radius: 13, y: 8)
                     }
-                    PhotosPicker(selection: $picks, maxSelectionCount: 50, matching: .images,
-                                 preferredItemEncoding: .current, photoLibrary: .shared()) {
+                    PhotosButton(limit: 50, picked: { p in Task { await model.importPhotos(p) } }) {
                         Icon("i-plus", size: 30, lw: 1.5)
                             .foregroundStyle(Color.white)
                             .frame(width: 64, height: 64)
@@ -108,6 +107,12 @@ struct GalleryView: View {
                     }
                     .padding(.trailing, 20).padding(.bottom, 24)
                 }
+                if !model.batchMsg.isEmpty {        // «Importando… 2 de 5»
+                    Text(model.batchMsg).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Color.soft)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(Color(hex: "#28282c").opacity(0.96), in: Capsule())
+                        .padding(.bottom, 40)
+                }
             }
             if let id = pvId { previewOverlay(id) }
         }
@@ -116,16 +121,12 @@ struct GalleryView: View {
         .onChange(of: held) { h in
             if let h { openPreview(h) } else { closePreview() }
         }
-        .onChange(of: picks) { items in
-            guard !items.isEmpty else { return }
-            picks = []
-            Task { await model.importPhotos(items) }
-        }
         .onChange(of: library.items) { _ in
             selected.removeAll { id in library.item(id) == nil }
             if selecting && autoSel && selected.isEmpty { exitSelection() }
         }
         .sheet(isPresented: $showFormulas) { formulaSheet }
+        .sheet(isPresented: $showSave) { saveSheet }
         .fullScreenCover(isPresented: $showCamera) { CameraScreen(model: model) { showCamera = false } }
         .sheet(isPresented: Binding(get: { !model.shareURLs.isEmpty }, set: { if !$0 { model.shareURLs = [] } })) {
             ShareSheet(items: model.shareURLs)
@@ -283,6 +284,14 @@ struct GalleryView: View {
     private func tap(_ id: UUID) {
         if swallowTap { swallowTap = false; return }
         if model.busy { return }
+        // dos toques seguidos en la misma foto: al editor (con otras elegidas no, que se perdería la selección)
+        if let l = lastTap, l.id == id, Date().timeIntervalSince(l.at) < 0.4, selected.allSatisfy({ $0 == id }) {
+            lastTap = nil
+            exitSelection()
+            Task { await model.open(id) }
+            return
+        }
+        lastTap = (id, Date())
         if !selecting { selecting = true; autoSel = true; model.info = "" }
         if let i = selected.firstIndex(of: id) { selected.remove(at: i) } else { selected.append(id) }
         if autoSel && selected.isEmpty { exitSelection() }
@@ -348,16 +357,7 @@ struct GalleryView: View {
             .disabled(model.busy).opacity(model.busy ? 0.4 : 1)
             HStack(spacing: 0) {
                 Button { exitSelection() } label: { barIcon("i-x") }
-                Menu {
-                    Section("Guardar en Fotos") {
-                        if hdrOK { Button("HDR (HEIC)") { saveSelected(hdr: true) } }
-                        Button("SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { saveSelected(hdr: false) }
-                    }
-                    Section("Compartir") {
-                        if hdrOK { Button("HDR (HEIC)") { let s = selected; Task { await model.share(s, hdr: true); exitSelection() } } }
-                        Button("SDR (\(model.exportPNG ? "PNG" : "JPEG"))") { let s = selected; Task { await model.share(s, hdr: false); exitSelection() } }
-                    }
-                } label: { barIcon("i-export") }
+                Button { showSave = true } label: { barIcon("i-export") }
                 .disabled(selected.isEmpty)
                 Button { askDelete = true } label: { barIcon("i-trash") }
                     .disabled(selected.isEmpty)
@@ -406,13 +406,28 @@ struct GalleryView: View {
         model.info = n == 1 ? "Foto eliminada" : "\(n) fotos eliminadas"
     }
 
-    private func saveSelected(hdr: Bool) {
+    /// Guardar o compartir las fotos elegidas: el mismo panel que en el editor.
+    private var saveSheet: some View {
+        SaveSheet(model: model, title: selected.count == 1 ? "Guardar y compartir" : "Guardar y compartir \(selected.count) fotos", hdr: hdrOK,
+                  note: selected.count == 1 ? "Si la foto no es HDR, se guarda en JPG." : "Las que no sean HDR se guardan en JPG.",
+                  format: !hdrOK && model.studioFormat == .hdr ? .jpg : model.studioFormat, draft: nil,
+                  save: { saveSelected($0) },
+                  share: { f in
+                      let s = selected
+                      model.studioFormat = f
+                      Task { await model.share(s, f); exitSelection() }
+                  })
+    }
+
+    private func saveSelected(_ f: ExportFormat) {
         let ids = selected
+        model.studioFormat = f
         Task {
-            let ok = await model.saveToPhotos(ids, hdr: hdr)
+            let r = await model.saveToPhotos(ids, f)
             exitSelection()
-            model.info = ok == ids.count ? "Guardada\(ok == 1 ? "" : "s") en «\(Library.albumName)» (\(ok))"
-                                         : "\(ok) de \(ids.count) guardadas\(hdr ? " (solo las fotos HDR se pueden guardar en HDR)" : "")"
+            let note = EditorModel.plainNote(r.plain)
+            model.info = (r.saved == ids.count ? "Guardada\(r.saved == 1 ? "" : "s") en «\(Library.albumName)» (\(r.saved))" : "\(r.saved) de \(ids.count) guardadas")
+                + (note.isEmpty ? "" : " · " + note)
         }
     }
 

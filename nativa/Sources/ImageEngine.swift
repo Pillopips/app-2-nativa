@@ -111,8 +111,9 @@ final class ImageEngine {
     let extLinearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
     private(set) var cache: CVMetalTextureCache?
     private(set) var pipeline: MTLComputePipelineState?
+    private(set) var stackPipe: MTLComputePipelineState?      // capas (nil con un contenido descargado anterior a la 0.39: no se pintan)
     private(set) var initError: String?
-    private var dummy2D: MTLTexture?
+    fileprivate var dummy2D: MTLTexture?
     private var dummy3D: MTLTexture?
     private var dummyArr: MTLTexture?
     private(set) var identityCurve = [Float](repeating: 0, count: 768)
@@ -133,6 +134,7 @@ final class ImageEngine {
         if let lib = AppContent.library("develop", device: dev), let fn = lib.makeFunction(name: "develop") {
             do { pipeline = try dev.makeComputePipelineState(function: fn) }
             catch { initError = "Sombreador: \(error.localizedDescription)" }
+            if let f2 = lib.makeFunction(name: "capas") { stackPipe = try? dev.makeComputePipelineState(function: f2) }
         } else { initError = "No se encontró el sombreador Metal" }
         let d2 = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
         d2.usage = [.shaderRead, .shaderWrite]
@@ -242,6 +244,45 @@ final class ImageEngine {
     }
 }
 
+/// Mismo orden que `Stack` en Develop.metal (todo Float).
+struct StackUniforms {
+    var outW: Float = 1, outH: Float = 1, canvasW: Float = 1, canvasH: Float = 1
+    var frOn: Float = 0, frEdge: Float = 0, hdr: Float = 0, p3: Float = 0
+    var ftw0: Float = 0, ftw1: Float = 0, ftw2: Float = 0, dustLod: Float = 0
+    var ftc0: Float = 0, ftc1: Float = 0, ftc2: Float = 0, r0: Float = 0
+}
+
+extension ImageEngine {
+    /// Pone las capas encima de un resultado ya terminado (`inp`, y `hdrIn` si es HDR). `p3`: la salida va en P3 (la base del HEIC).
+    func stack(_ run: LayerRun, edit: Edit, place: Placement, extras: RunExtras, inp: GPUImage, hdrIn: GPUImage?, out: GPUImage, hdrOut: GPUImage?, p3: Bool) throws {
+        guard let pipe = stackPipe, let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder() else { throw EngineError.msg("Motor no disponible") }
+        var x = StackUniforms()
+        x.outW = Float(place.w); x.outH = Float(place.h)
+        x.canvasW = Float(place.cw); x.canvasH = Float(place.ch)
+        x.hdr = hdrIn != nil && hdrOut != nil ? 1 : 0
+        x.p3 = p3 ? 1 : 0
+        x.dustLod = max(0, log2(Float(DustMap.size) / Float(max(place.w, place.h))))
+        if extras.frameOn {
+            x.frOn = 1
+            if let ft = extras.frameText {
+                x.ftw0 = ft.widths.x; x.ftw1 = ft.widths.y; x.ftw2 = ft.widths.z
+                x.ftc0 = ft.color.x; x.ftc1 = ft.color.y; x.ftc2 = ft.color.z
+            }
+        }
+        enc.setComputePipelineState(pipe)
+        let ts: [MTLTexture?] = [inp.texture, hdrIn?.texture, out.texture, hdrOut?.texture, run.tex[0], run.tex[1], run.tex[2], run.tex[3], extras.frameText?.texture]
+        for (i, t) in ts.enumerated() { enc.setTexture(t ?? dummy2D, index: i) }
+        edit.v.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 0) }
+        enc.setBytes(&x, length: MemoryLayout<StackUniforms>.stride, index: 1)
+        run.u.withUnsafeBufferPointer { enc.setBytes($0.baseAddress!, length: $0.count * MemoryLayout<Float>.stride, index: 2) }
+        enc.dispatchThreads(MTLSize(width: out.width, height: out.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        enc.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        if let e = cb.error { throw EngineError.msg("Metal: \(e.localizedDescription)") }
+    }
+}
+
 /// Una foto abierta: original de Core Image, copia reducida para la vista previa y textura de desenfoque.
 final class DevelopSession {
     let engine = ImageEngine.shared
@@ -255,6 +296,9 @@ final class DevelopSession {
     private var outKey = ""
     private var outIdx = 0
     private let grainBaker = GrainBaker()
+    private let capGrainBaker = GrainBaker()        // el grano de las capas de filtro (no pisa el de la foto)
+    private var capLooks: [UUID: (edit: Edit, w: Int, h: Int, img: GPUImage)] = [:]      // capas de filtro ya reveladas (vista previa)
+    private var capTemps: [GPUImage?] = [nil, nil]                                       // lo que hay debajo de las capas (vista previa)
     private let lock = NSRecursiveLock()          // la vista previa, las miniaturas y la exportación no se pisan
     private var thumbIn: GPUImage?
     private let dzGrainBaker = GrainBaker(seed: 7, mMin: 0.12)
@@ -296,15 +340,15 @@ final class DevelopSession {
     /// Aplica el look nuevo sobre `pre` (el revelado) y lo escribe en `dst` (y en `hdr`, en lineal).
     private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace,
                          scale: Double) throws {
-        let sil: Float = kind == .dream ? edit.fxSil : 0
-        let person: MTLTexture? = (kind != .dream || sil > 0 || edit.fxSharp > 0) ? personMask() : nil       // Impreso lo usa para no pintar cielo encima de nadie
+        let sil: Float = kind.isDream ? edit.fxSil : 0
+        let person: MTLTexture? = (!kind.isDream || sil > 0 || edit.fxSharp > 0) ? personMask() : nil       // Impreso lo usa para no pintar cielo encima de nadie
         var ug: FXUserGrain?
         if let g = grain(for: edit, scale: scale) {
             ug = FXUserGrain(texture: g.texture, amt: edit[P.grain], color: edit[P.grainColor], sh: edit[P.grainShadow], mid: edit[P.grainMid],
                              hi: edit[P.grainHigh], lod: g.lod, gain: g.gain, scale: Float(1 / max(scale, 1e-6)),
                              ampL: min(2.5, max(0.5, pow(cropLong(edit) / 4032, -0.33))))
         }
-        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, person: person, photo: proxyIn.texture, softened: softened(edit), indoor: indoor,
+        try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, noise: edit.fxGrain, person: person, photo: proxyIn.texture, softened: softened(edit), indoor: indoor,
                           place: place, pre: pre.texture, dst: dst, hdr: hdr, userGrain: ug)
     }
 
@@ -393,10 +437,11 @@ final class DevelopSession {
     }
 
     /// Textura de grano para esta edición (nil si no hay grano). `scale` = tamaño de la vista / tamaño de la foto.
-    private func grain(for edit: Edit, scale: Double) -> GrainParams? {
-        guard edit[P.grain] > 0, let t = grainBaker.ensure(size: edit[P.grainSize], rough: edit[P.grainRough], soft: edit[P.grainSoft],
-                                                          clump: edit[P.grainClump], outlier: edit[P.grainOutlier], long: cropLong(edit)) else { return nil }
-        let lg = grainBaker.lodGain(scale: scale)
+    private func grain(for edit: Edit, scale: Double, cap: Bool = false) -> GrainParams? {
+        let baker = cap ? capGrainBaker : grainBaker
+        guard edit[P.grain] > 0, let t = baker.ensure(size: edit[P.grainSize], rough: edit[P.grainRough], soft: edit[P.grainSoft],
+                                                      clump: edit[P.grainClump], outlier: edit[P.grainOutlier], long: cropLong(edit)) else { return nil }
+        let lg = baker.lodGain(scale: scale)
         return GrainParams(texture: t, lod: lg.lod, gain: lg.gain)
     }
 
@@ -418,8 +463,8 @@ final class DevelopSession {
         }
         r.skinGain = skinGain
         if edit.layers.contains(where: { $0.isTake && $0.blend == 22 && $0.vis }) { r.person = personMask() }
-        // las tomas de la doble exposición siempre; el resto de capas solo con Capas activado
-        let lys = Features.layers ? edit.layers : edit.layers.filter { $0.isTake }
+        // aquí entran solo las tomas de la doble exposición: las capas se ponen después, encima del resultado (`addCaps`)
+        let lys = edit.layers.filter { $0.isTake }
         if !lys.isEmpty && !showAll { r.layers = LayerRun.make(lys, device: engine.device, queue: engine.queue) }
         r.dream = (forThumb ? thumbDreamBaker : dreamBaker).ensure(edit: edit, source: blurTex, fullW: width, fullH: height)
         if edit[P.dzGrain] > 0 {
@@ -479,30 +524,87 @@ final class DevelopSession {
         let pl = placement(edit, scale: sc, showAll: showAll, noFrame: previewNoFrame)
         guard let (o1, o2opt) = previewOuts(pl.cw, pl.ch, hdr: hdr) else { throw EngineError.msg("Sin memoria para la vista previa") }
         let zs = Double(max(proxyIn.width, proxyIn.height)) / Double(max(width, height))
+        let caps = showAll || engine.stackPipe == nil ? [] : edit0.layers.filter { $0.shows }
+        let framed = FrameCanvas.isOn(edit, enabled: !showAll && !previewNoFrame)
+        // con capas, lo de debajo se revela aparte y ellas lo escriben en la salida
+        let d1 = caps.isEmpty ? o1 : (capTemp(0, pl.cw, pl.ch) ?? o1), d2 = hdr ? (caps.isEmpty ? o2opt : (capTemp(1, pl.cw, pl.ch) ?? o2opt)) : nil
+        let ex = extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true, wide: fxKind(edit) == nil)
         if let kind = fxKind(edit), let pre = previewPre(pl.cw, pl.ch) {
             try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
-                           grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true))
-            let fp = fxPlace(pl, src: proxyIn, edit: edit, frame: FrameCanvas.isOn(edit, enabled: !showAll && !previewNoFrame))
-            if hdr, let o2 = o2opt {
-                try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: o2.texture, place: fp, scale: zs)
-                if hdrBase { return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB]) }
-                return CIImage(cvPixelBuffer: o2.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
-            }
-            try applyFX(kind, edit: edit, pre: pre, dst: o1.texture, hdr: nil, place: fp, scale: zs)
-            return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+                           grain: nil, fullLong: fullLong, place: pl, cap: ef.cap, extras: ex)
+            try applyFX(kind, edit: edit, pre: pre, dst: d1.texture, hdr: d2?.texture, place: fxPlace(pl, src: proxyIn, edit: edit, frame: framed), scale: zs)
+        } else {
+            try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: hdr ? nil : d1, base: hdr ? d1 : nil, hdrOut: d2, hdr: hdr,
+                           grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap, extras: ex)
         }
-        if hdr, let o2 = o2opt {
-            try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: o1, hdrOut: o2, hdr: true,
-                           grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true, wide: true))
-            if hdrBase { return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB]) }
-            return CIImage(cvPixelBuffer: o2.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB])
-        }
-        try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: o1, base: nil, hdrOut: nil, hdr: false,
-                       grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap,
-                           extras: extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true, wide: true))
+        if d1 !== o1 {
+            try addCaps(caps, over: edit0, effective: edit, src: proxyIn, scale: zs, place: pl, extras: ex, inp: d1, hdrIn: d2, out: o1, hdrOut: hdr ? o2opt : nil, p3: false, keep: true)
+        } else if capLooks.count > 0 && caps.isEmpty { capLooks = [:] }
+        if hdr && !hdrBase, let h = o2opt { return CIImage(cvPixelBuffer: h.pixelBuffer, options: [.colorSpace: engine.extLinearSRGB]) }
         return CIImage(cvPixelBuffer: o1.pixelBuffer, options: [.colorSpace: engine.extSRGB])
+    }
+
+    // MARK: capas
+
+    /// Imagen de paso de la vista previa (se reutiliza mientras no cambie el tamaño).
+    private func capTemp(_ k: Int, _ w: Int, _ h: Int) -> GPUImage? {
+        if let t = capTemps[k], t.width == w, t.height == h { return t }
+        capTemps[k] = engine.makeImage(w, h)
+        return capTemps[k]
+    }
+
+    /// Lo que se ve en una capa de filtro: la misma foto, con tus ajustes, tu recorte y otro preajuste. Sin marco ni capas.
+    private func capEdit(_ L: Layer, _ e: Edit) -> Edit {
+        var x = e
+        x.filterId = L.look
+        x.strength = 1; x.fChar = 0; x.fWarm = 0
+        x.fxSil = 0; x.fxBlur = 1; x.fxPal = 0; x.fxGrain = 1; x.fxSharp = StyleFXKind.startSharp(L.look)
+        if LookLibrary.lookHasGrain(x) { x.fGrain = x[P.grain] > 0 ? 0 : 1 }
+        x.layers = e.layers.filter { $0.isTake }
+        x[P.frStyle] = 0
+        return x
+    }
+
+    /// Pone las capas encima de un resultado ya terminado. `keep`: guarda las capas de filtro ya reveladas (mover la opacidad o la mezcla no
+    /// las vuelve a revelar).
+    private func addCaps(_ caps: [Layer], over e0: Edit, effective: Edit, src: GPUImage, scale: Double, place: Placement, extras ex: RunExtras,
+                         inp: GPUImage, hdrIn: GPUImage?, out: GPUImage, hdrOut: GPUImage?, p3: Bool, keep: Bool) throws {
+        var looks: [UUID: MTLTexture] = [:]
+        var used: [UUID: (edit: Edit, w: Int, h: Int, img: GPUImage)] = [:]
+        for L in caps where L.kind == .look {
+            let e = capEdit(L, e0)
+            if keep, let c = capLooks[L.id], c.edit == e, c.w == place.w, c.h == place.h {
+                looks[L.id] = c.img.texture
+                used[L.id] = c
+                continue
+            }
+            // a tamaño completo, en 8 bits si la foto es enorme (una de 48 MP son 390 MB por imagen)
+            guard let img = engine.makeImage(place.w, place.h, eightBit: place.w * place.h > 30_000_000) else { throw EngineError.msg("Sin memoria para las capas") }
+            try renderCap(e, src: src, scale: scale, out: img, preview: keep)
+            looks[L.id] = img.texture
+            used[L.id] = (e, place.w, place.h, img)
+        }
+        capLooks = keep ? used : [:]
+        let run = LayerRun.make(caps, device: engine.device, queue: engine.queue, looks: looks) ?? LayerRun()
+        try engine.stack(run, edit: effective, place: place, extras: ex, inp: inp, hdrIn: hdrIn, out: out, hdrOut: hdrOut, p3: p3)
+        withExtendedLifetime(used) {}
+    }
+
+    /// Revela una capa de filtro.
+    private func renderCap(_ e0: Edit, src: GPUImage, scale: Double, out: GPUImage, preview: Bool) throws {
+        let ef = LookLibrary.render(e0)
+        let e = ef.edit
+        let pl = placement(e, scale: Float(src.width) / Float(width), showAll: false, noFrame: true)
+        let ex = extras(for: e, scale: scale, preview: preview, wide: fxKind(e) == nil)
+        if let kind = fxKind(e) {
+            guard let pre = engine.makeImage(pl.w, pl.h) else { throw EngineError.msg("Sin memoria para las capas") }
+            try engine.run(src: src, blur: blurTex, lut: lut(for: e), edit: noGrain(e), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
+                           grain: nil, fullLong: fullLong, place: pl, cap: ef.cap, extras: ex)
+            try applyFX(kind, edit: e, pre: pre, dst: out.texture, hdr: nil, place: fxPlace(pl, src: src, edit: e, frame: false), scale: scale)
+        } else {
+            try engine.run(src: src, blur: blurTex, lut: lut(for: e), edit: e, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
+                           grain: grain(for: e, scale: scale, cap: true), fullLong: fullLong, place: pl, cap: ef.cap, extras: ex)
+        }
     }
 
     /// Miniatura de un filtro o look sobre esta foto (lado largo 200 px) para la tira de filtros.
@@ -559,7 +661,8 @@ final class DevelopSession {
         let ef = LookLibrary.render(edit0)
         let edit = ef.edit
         let pl = placement(edit, scale: 1, showAll: false)
-        guard let out = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
+        let caps = engine.stackPipe == nil ? [] : edit0.layers.filter { $0.shows }
+        guard var out = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
         do {
             guard var full = engine.makeImage(width, height) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
             engine.render(source, into: full)
@@ -570,12 +673,19 @@ final class DevelopSession {
                                grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: 1, props: props))
                 let place = fxPlace(pl, src: full, edit: edit, frame: FrameCanvas.isOn(edit))
-                if let one = engine.makeImage(1, 1) { full = one }      // el original a tamaño completo ya no hace falta (48 MP ≈ 390 MB)
+                // el original a tamaño completo ya no hace falta (48 MP ≈ 390 MB), salvo para una capa de filtro
+                if !caps.contains(where: { $0.kind == .look }), let one = engine.makeImage(1, 1) { full = one }
                 try applyFX(kind, edit: edit, pre: pre, dst: out.texture, hdr: nil, place: place, scale: 1)
             } else {
                 try engine.run(src: full, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: out, base: nil, hdrOut: nil, hdr: false,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: 1, props: props, wide: true))
+            }
+            if !caps.isEmpty {
+                guard let done = engine.makeImage(pl.cw, pl.ch) else { throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo") }
+                try addCaps(caps, over: edit0, effective: edit, src: full, scale: 1, place: pl, extras: extras(for: edit, scale: 1, props: props),
+                            inp: out, hdrIn: nil, out: done, hdrOut: nil, p3: false, keep: false)
+                out = done
             }
         }
         let ci = CIImage(cvPixelBuffer: out.pixelBuffer, options: [.colorSpace: engine.extSRGB])
@@ -603,7 +713,9 @@ final class DevelopSession {
         let edit = ef.edit
         guard #available(iOS 18.0, *) else { throw EngineError.msg("El HDR en HEIC necesita iOS 18 o superior") }
         let pl = placement(edit, scale: 1, showAll: false)
-        guard let base = engine.makeImage(pl.cw, pl.ch, eightBit: true), let hdr = engine.makeImage(pl.cw, pl.ch) else {
+        let caps = engine.stackPipe == nil ? [] : edit0.layers.filter { $0.shows }
+        // con capas, la base se revela primero en sRGB de 16 bits y pasa a su formato final (P3 de 8 bits) al ponerlas
+        guard var base = engine.makeImage(pl.cw, pl.ch, eightBit: caps.isEmpty), var hdr = engine.makeImage(pl.cw, pl.ch) else {
             throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
         }
         var baseSpace = engine.srgb          // los looks nuevos escriben la base en sRGB; el revelado normal, en P3
@@ -619,13 +731,22 @@ final class DevelopSession {
                                grain: nil, fullLong: fullLong, place: pl, cap: ef.cap,
                                extras: extras(for: edit, scale: 1, props: props))
                 let place = fxPlace(pl, src: src, edit: edit, frame: FrameCanvas.isOn(edit))
-                if let one = engine.makeImage(1, 1) { src = one }
+                if !caps.contains(where: { $0.kind == .look }), let one = engine.makeImage(1, 1) { src = one }
                 try applyFX(kind, edit: edit, pre: pre, dst: base.texture, hdr: hdr.texture, place: place, scale: 1)
             } else {
                 baseSpace = engine.displayP3
                 try engine.run(src: src, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: nil, base: base, hdrOut: hdr, hdr: true,
                                grain: grain(for: edit, scale: 1), fullLong: fullLong, place: pl, cap: ef.cap,
-                               extras: extras(for: edit, scale: 1, props: props, wide: true, baseP3: true))
+                               extras: extras(for: edit, scale: 1, props: props, wide: true, baseP3: caps.isEmpty))
+            }
+            if !caps.isEmpty {
+                guard let b2 = engine.makeImage(pl.cw, pl.ch, eightBit: true), let h2 = engine.makeImage(pl.cw, pl.ch) else {
+                    throw EngineError.msg("No hay memoria para procesar la foto a tamaño completo")
+                }
+                try addCaps(caps, over: edit0, effective: edit, src: src, scale: 1, place: pl, extras: extras(for: edit, scale: 1, props: props),
+                            inp: base, hdrIn: hdr, out: b2, hdrOut: h2, p3: true, keep: false)
+                base = b2; hdr = h2
+                baseSpace = engine.displayP3
             }
         }
         let baseCI = CIImage(cvPixelBuffer: base.pixelBuffer, options: [.colorSpace: baseSpace])
