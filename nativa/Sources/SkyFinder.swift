@@ -232,7 +232,7 @@ enum SkyFinder {
         let steps: [Float] = [45, 30, 20, 13, 9]
         // Se apuntan primero y se decide al final: varios trozos claros sueltos en un cielo de día son claros de las nubes (o letreros),
         // no la luna, y entonces tampoco cuentan los círculos pequeños poco marcados.
-        var wires = 0, small: [Int] = []
+        var wires = 0, small: [Int] = [], sun = false
         var finds: [(ob: [Int], around: [Int], day: Bool, weak: Bool, scrap: Bool)] = []
         func add(_ o: [Int], _ a: [Int], day: Bool = false, weak: Bool = false, scrap: Bool = false) {
             for i in o { ob[i] = 1 }
@@ -273,6 +273,7 @@ enum SkyFinder {
             let bw = Float(xs.max()! - xs.min()! + 1), bh = Float(ys.max()! - ys.min()! + 1)
             guard !ring.isEmpty, pct(ring.map { L0[$0] }, 0.7) < 90, max(bw, bh) / min(bw, bh) < 2.2, Float(c.count) > 0.35 * bw * bh else { continue }
             add(c, (0..<n).filter { far[$0] > 0.5 && L0[$0] > 50 })
+            sun = true
         }
         for th in steps {
             let taken = dilate(ob, w, h, 1)
@@ -355,7 +356,7 @@ enum SkyFinder {
                 if tiny { small.append(finds.count - 1) }
             }
         }
-        let cloudy = finds.reduce(0) { $0 + ($1.scrap && $1.day ? 1 : 0) } >= 3
+        let cloudy = finds.reduce(0) { $0 + ($1.scrap && $1.day ? 1 : 0) } >= (sun ? 1 : 3)       // con el sol en la foto, basta uno
         ob = [Float](repeating: 0, count: n)
         if wires >= 5 { for i in small { finds[i].weak = true } }          // lo que queda suelto de un cable tampoco es una estrella
         for f in finds where !(f.scrap && f.weak) && !(cloudy && f.day && (f.scrap || f.weak)) {

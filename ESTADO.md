@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.39** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift.
+Última versión publicada: **0.40** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -18,6 +18,19 @@
   - Cada versión sube `MARKETING_VERSION`.
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
+
+## 0.40 (fallos conocidos)
+Probado con fotos de verdad en el procesador y con el motor de la app en el Mac de GitHub. Dream no se ha tocado.
+
+- **Pincel** (`BrushMask.stamp`): al rellenar un cielo en zigzag quedaban franjas de luz entre pasada y pasada, porque cada píxel se quedaba con la pasada más cercana. Ahora se suma lo que llega por lados opuestos (`Stroke.side`, 8 lados por píxel). Una pasada recta y repasar sobre lo mismo quedan igual que antes.
+- **Impreso, pelo** (`hairLike`, `hairEdge`, `hairPut`): lo que es del color del fondo, cerca del borde y en trozos finos se quita de la máscara del sujeto y se pinta como fondo. No actúa si el sujeto y el fondo comparten color (`SkyFinder.shared`): camiseta blanca y cielo gris, cara con la misma luz que la pared.
+- **Impreso, cielo** (`SkyFinder`): no baja al agua que lo refleja (`shore`: el corte está a la misma altura en casi todas las columnas); los claros de las nubes, los letreros y los cables con luz ya no se toman por lunas o estrellas (`finds`, `wires`, y `impMoon` para las estrellas).
+- **Impreso, postes** (`impMove`, `pole`): de lo oscuro y fino con claro a los dos lados queda más foto quieta.
+- **Impreso, grano** (`fxPaperGrain`): estirado sin aristas y con otro más fino encima cuando la salida es grande. En Dream 2 e Impreso va por el lado corto: igual en vertical que en apaisado.
+- **Silueta en Dream 2** (`ghostPut`): sobre un fondo casi negro sale un poco de luz detrás. En Dream sigue como estaba.
+- **Granos:** «Cámara desechable» más basta y con más color (solo al elegirla de nuevo). En la pieza Grano de Dream, Fino, Medio y Grueso ponen cada uno su tamaño (`setOption`); las fotos guardadas no cambian.
+
+Sigue pendiente: entre las ramas de un árbol muy tupido el cielo se queda sin pintar.
 
 ## 0.39
 Láminas, capturas en iPhone simulado y RAW vistos y bien. **Falta comprobar en el iPhone de verdad**: los toques (dos toques en el Estudio y al importar, mover una capa de foto con el dedo), la fluidez con muchas fotos y las capas en fotos de 48 MP.
@@ -66,7 +79,7 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 
 ## Cómo probar looks sin el iPhone
 - `tools/looks/`: prototipos en Python y `prueba/main.swift`, que pasa fotos por el motor COMPLETO de la app, con todos los deslizadores, en el Mac de GitHub (workflow «Prueba de los looks», rama `dev`). Las láminas salen en el registro en base64, entre «LAMINA nombre.jpg» y LAMINA-FIN. Si el trabajo sale «cancelled» es que GitHub no tenía Macs libres: relanzarlo.
-- `dream12.py` e `imp3.py`: los de la 0.39. `imp2.py` y `dream3.py` son de la 0.36.
+- `dream12.py` e `imp3.py`: los de la 0.39 (los arreglos de la 0.40 están solo en el .metal). `imp2.py` y `dream3.py` son de la 0.36.
 - `tools/procesador/`: los sombreadores y el buscador de cielo de verdad, sin Mac (rápido; ver su LEEME). `tools/looks/escenas/`: escenas propias, varias con luna.
 - Fotos de prueba: gratuitas de Pexels. Nunca las del usuario. Enseñar solo el resultado.
 
@@ -75,16 +88,14 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 ## Por comprobar en el iPhone (de la 0.37)
 - Impreso 70 en atardeceres, fondos lisos y de noche; las 7 paletas del arcoíris.
 - Silueta a 50 y a 100: ¿el pelo ya no da un salto? Paletas de Dream.
-- El grano de Impreso al ampliar mucho: al usuario se le veía basto en una captura; no se ha tocado.
 - HDR con Dream: ¿brillan bien las luces o demasiado?
 - Peso del HDR en Media, Alta y Máxima. Poner grano y cambiar de filtro: ¿se mantiene?
 
 ## Pendientes
 La lista completa y ordenada está en `PENDIENTES.md`, junto a este archivo. Aquí quedan los detalles técnicos.
 
-- Límites conocidos de la 0.37: en fotos casi negras la silueta a 100 se pierde; los postes finos casi desaparecen con mucho desenfoque; algún mechón grisáceo en el borde del pelo.
 - Filtros: KP5, KP7 y KU1 dan un salto al mover Carácter; hace falta la carta de VSCO con KP5 en Carácter 0 y +3 para saber si VSCO también lo hace.
 - La rama `dev` de GitHub no se puede borrar desde Claude; la puede borrar el usuario en https://github.com/Pillopips/app-2-nativa/branches (no afecta).
 - Símbolos del ejecutable: se quedan (decidido el 23-12-2026; quitarlos solo ahorraba 2,8 MB).
 - Pincel para corregir el sujeto si la detección falla. Al usuario le parece complicar las cosas; de momento no.
-- Lista antigua: pincel en cielos, revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, Android/PC.
+- Lista antigua: revisar exportaciones de FA1, Carácter + Calidez, Intensidad 3/6, KA3X, Android/PC.

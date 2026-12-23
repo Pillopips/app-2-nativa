@@ -544,7 +544,7 @@ kernel void ghostPut(texture2d<float, access::read> colT [[texture(0)]],
         float3 c = max(fxL2S(d2Ramp(46.0f, D2_COOL[fxPal(U)])), float3(0.0f));
         h = mix(h / max(max(h.x, max(h.y, h.z)), 1e-3f), c / max(max(c.x, max(c.y, c.z)), 1e-3f), 0.85f);
         float dark = 1.0f - fxSstep(0.08f, 0.26f, dot(w, FXW));
-        r += (1.0f - r) * h * (0.19f * dark * fxSstep(0.05f, 0.60f, backT.sample(fxLin, uv).r) * clamp(U.sil, 0.0f, 1.0f));
+        r += (1.0f - r) * h * h * (0.26f * dark * fxSstep(0.02f, 0.42f, backT.sample(fxLin, uv).r) * clamp(U.sil, 0.0f, 1.0f));
     }
     float v = clamp((uv.y - U.ghostY0) / max(U.ghostY1 - U.ghostY0, 1e-3f), 0.0f, 1.0f);
     float k = 0.45f + 0.45f * v * v;

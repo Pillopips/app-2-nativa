@@ -442,7 +442,7 @@ final class StyleFX {
         let gs = min(1, max(0.25, (u.ghostY1 - u.ghostY0) / 0.55))
         let gh1 = blur(cb, m, sigma: 0.010 * gs * fw, tag: "ghD1", same: true)
         let gh2 = blur(cb, m, sigma: 0.030 * gs * fw, tag: "ghA", same: true).flatMap { box(cb, $0, kw: StyleFX.odd(0.03 * fw), kh: 1, tag: "ghD2") }
-        let gh3 = u.kind > 1.5 ? blur(cb, m, sigma: 0.075 * gs * fw, tag: "ghD3") : nil       // la luz de detrás (solo en Dream 2)
+        let gh3 = u.kind > 1.5 ? blur(cb, m, sigma: 0.13 * gs * fw, tag: "ghD3") : nil       // la luz de detrás (solo en Dream 2)
         return (filled, gh1, gh2, gh3)
     }
 

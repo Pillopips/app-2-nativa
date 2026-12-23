@@ -78,7 +78,7 @@ def dream(img,pal=0,strength=1.,mask=None,sharp=0.,sil=0.,noise=1.,blurAmt=1.,ou
         gs=min(1,max(.25,(u.ghostY1-u.ghostY0)/.55)); g1=blur(gm,.010*gs*fw,True); t=blur(gm,.030*gs*fw,True); g2=T(1); FX('fxBoxRow',[t,g2],wh,1,[int_(odd(.03*fw)//2)])
     br=T(); FX('d2Bright',[lin,br],ww,wh,[u]); X,Y,Z=T(),T(),T(); FX('d2Split',[lin,blur(br,.05*fw),X,Y,Z],ww,wh,[u])
     R=T(); FX('d2Color',[blur(X,.0085*fw*bk),blur(Y,.0190*fw*bk),blur(Z,.030*fw),blur(Z,.070*fw),blur(Z,.17*fw),blur(X,.0016*fw,True),m,R],ww,wh,[u])
-    if u.sil>0: S=T(); FX('ghostPut',[R,blur(R,.05*fw),g1,g2,S,blur(gm,.075*gs*fw),blur(R,.17*fw)],ww,wh,[u]); R=S
+    if u.sil>0: S=T(); FX('ghostPut',[R,blur(R,.05*fw),g1,g2,S,blur(gm,.13*gs*fw),blur(R,.17*fw)],ww,wh,[u]); R=S
     dst=Tex(w=W,h=H); FX('fxFinal',[R,pre,grain('dream2'),dst,None,work,m,None],W,H,[u,flt(0.)]); return dst.a[...,:3]
 def lee(p): return cv2.imread(p)[...,::-1].astype(np.float32)/255
 def guarda(p,ims,h=480):
