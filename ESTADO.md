@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.41** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift.
+Última versión publicada en iPhone: **0.42** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.3**.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -32,7 +32,23 @@ El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere A
 - **`compose/`** (la misma interfaz para los dos): el código común va en `app/src/shared`; lo propio de cada uno, en `Sistema.kt`. La edición se guarda con el mismo JSON que en el iPhone. `app/firma.jks` es una firma de pruebas, a la vista a propósito: sirve para que una versión nueva se instale encima de la anterior.
 - **Workflow «Editor 2 para Android y PC»**: compila, abre la app en un Android simulado y en Windows y saca capturas en el registro (base64). En `main` además publica los enlaces. Aquí no se puede compilar Kotlin (Maven no deja conectar): los errores se ven en GitHub.
 
+- **Sujeto** (`red.rs`, `redes/`, `Sesion::sujeto`): dos redes U²-Net (Apache 2.0) que corren en la gráfica con un ejecutor propio (`shaders/red.wgsl`), una vez por foto y sin internet. Primero las personas (44 MB, pesos en 8 bits); si no hay, un objeto que destaque sin dudas (2 MB, 16 bits). Si la red duda (calles, paisajes), la foto se queda sin sujeto. Los `.bin` salen de `redes/prepara.py`.
+- **Cielo** (`cielo.rs`): es `SkyFinder.swift` paso a paso; `motor/pruebas/cielo.py` los compara y dan lo mismo. No hay «interior / exterior» como en el iPhone (Vision).
+- `motor/pruebas/sujeto.py`: sujeto nítido, Silueta e Impreso con cielo frente al código del iPhone.
+
+Hecho en la 0.3: Dream y Dream 2 · sujeto nítido, Silueta, Impreso 70 rosa y arcoíris con sus 7 paletas.
+Hecho en la 0.2: la luna (ver 0.42).
 Hecho en la 0.1: Estudio, los 217 filtros con Carácter y Calidez, Película, Tendencia y Looks, todas las herramientas menos Doble exposición y Pincel, efectos, piezas de Dream, Dream, Dream 2, Impreso 70 (sin cielo), recorte con el dedo, marcos (sin texto), fórmulas, favoritos, más usados, JPG y PNG.
+
+## 0.42 (la luna)
+Los filtros la aclaraban hasta borrarle los mares. Va sola, sin botón, en iPhone, Android y PC.
+
+- **Encontrarla** (`Luna.swift`, `motor/src/luna.rs`, `tools/procesador/luna.py`: la misma cuenta tres veces; si cambia una, las tres): un disco claro con relieve sobre cielo liso, en la foto a 768 px. Se busca una vez por foto.
+- **Dejarla en su sitio** (`Moon.fit`): para la tabla de ESE filtro (con su Carácter y Calidez) calcula qué brillo y contraste necesita antes del filtro para no salir más clara que en la foto ni perder el relieve, y sin confundirse con el cielo. Lo aplica `develop` («LUNA»), solo dentro del disco y según la intensidad.
+- No actúa en Dream, Impreso, looks de película ni doble exposición, ni con lunas crecientes, quemadas o de menos de un 0,75 % del lado largo de radio. Con un cielo muy claro corrige menos.
+- Probado en el Mac de GitHub con el motor de la app: la ve en las 5 fotos de luna; de los 217 filtros, entre 0 y 11 la dejan más clara que en la foto y 2 le quitan más de la mitad del relieve. Corregidos por el camino: un cerco oscuro si la luna tenía resplandor y un letrero de Shibuya tomado por luna.
+- `python3 tools/procesador/luna.py --escenas …` fabrica escenas de prueba con el mapa real de la luna.
+- Los Macs de GitHub a veces no aparecen en 15 minutos y el trabajo sale «failure» («not acquired by Runner»): no es un fallo de la app, se relanza.
 
 ## 0.41 (cuatro parches pedidos por el usuario)
 Probados con números y con el código de los filtros en el procesador; el HDR en pantalla y el marco solo se pueden ver de verdad en un iPhone.

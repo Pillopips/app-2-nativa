@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 23-12-2026, con la 0.41. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 24-12-2026, con la 0.42 de iPhone y la 0.3 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -29,6 +29,7 @@ Sin hacer nada más:
 - Curvas HDR: ya se compararon sin filtro, P5 y F2. No hace falta que el usuario mande nada.
 
 ## Por comprobar en el iPhone
+- 0.42: fotos suyas con luna y varios filtros, también en HDR.
 - 0.41: el marco de Ajustar contra los bordes, una luna en HDR en la app frente a Fotos, y cuánto pesa una foto en Máxima.
 - 0.40: pintar un cielo con el pincel sin levantar el dedo (que vaya fluido y no deje franjas) y el pelo en Impreso rosa y arcoíris.
 - 0.39: dos toques en el Estudio, importar viendo las fotos enteras, mover una capa de foto con el dedo, guardar varias a la vez y capas en fotos de 48 MP.
@@ -39,14 +40,15 @@ Sin hacer nada más:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Funciones grandes
-- **Android y PC:** primera versión publicada (0.1). Los detalles están en `ESTADO.md`. Falta, por orden:
-  1. Probarla en el Redmi y en el PC del usuario (Más → Medir la velocidad).
-  2. Sujeto nítido y Silueta (buscar a la persona sin Vision) y el cielo de Impreso rosa y arcoíris (`SkyFinder`).
+- **Android y PC:** publicada la 0.3. Los detalles están en `ESTADO.md`. Falta, por orden:
+  1. Probarla en el Redmi y en el PC del usuario (Más → Medir la velocidad). En la 0.3, mirar cuánto tarda en encontrar a la persona la primera vez.
+  2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. Capas, Doble exposición y Pincel.
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. En PC: aprovechar mejor la columna de la derecha.
-- **Luna (propuesto por el usuario, con prototipo; falta su visto bueno para meterlo en la app):** `tools/procesador/luna.py`. Encuentra sola la luna (un disco claro con relieve sobre cielo liso) y, antes del filtro, la baja lo justo para que ESE filtro no la aclare más que la foto ni le borre los mares. Medido con los 216 filtros en una foto real: los que la aclaran de más pasan de 41 a 0; los que le quitan más de la mitad del relieve, de 59 a 1. Fuera de la luna no cambia nada, y no salta con nubes, cascadas, nieve, espuma ni farolas. No actúa con eclipses, lunas crecientes, lunas quemadas del todo ni muy pequeñas (menos de un 0,75 % del lado largo de radio).
+- **Luna:** hecha (0.42 de iPhone, 0.2 de Android y PC).
+- **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
 ## Baúl de secundarias

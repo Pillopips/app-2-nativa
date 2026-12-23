@@ -13,5 +13,5 @@ t=sys.stdin.read()
 for m in re.finditer(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',t):
     if m[1]=='$1': print((int(m[2])+int(m[4]))//2,(int(m[3])+int(m[5]))//2); break"; }
 T() { X=$(B "$1"); echo "tocar $1: $X"; [ -n "$X" ] && adb shell input tap $X; }
-T AU5; C filtro 6; T Efectos; sleep 2; T Dream; C efectos 6; T "Dream 2"; C dream2 10; T Herramientas; C herramientas 3; T Bordes; C bordes 6; T Siguiente; C guardar 3
+T AGA2; C filtro 6; T Efectos; sleep 2; T Dream; C efectos 6; T "Dream 2"; C dream2 10; T Herramientas; C herramientas 3; T Bordes; C bordes 6; T Siguiente; C guardar 3
 cat sal/medida.txt; adb logcat -d | grep -vE 'androidemu' | grep -E "AndroidRuntime|FATAL|DEBUG  :|editor2|EDITOR2|GPU:" | tail -60

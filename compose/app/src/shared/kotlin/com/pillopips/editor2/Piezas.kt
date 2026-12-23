@@ -44,8 +44,8 @@ object C {
     val apagado = Color(0xff8e8e95); val tenue = Color(0xff5f5f66); val barra = Color(0xff6b6b72); val puesto = Color(0xfff2f2f3); val puestoTxt = Color(0xff0b0b0c); val pista = Color(0xff2d2d31); val rojo = Color(0xffff7b72)
 }
 
-@Composable fun Texto(t: String, tam: Float = 13f, color: Color = C.texto, peso: FontWeight = FontWeight.Normal, m: Modifier = Modifier, lineas: Int = 1, centro: Boolean = false) =
-    BasicText(t, m, TextStyle(color = color, fontSize = tam.sp, fontWeight = peso, textAlign = if (centro) TextAlign.Center else TextAlign.Start), overflow = TextOverflow.Ellipsis, maxLines = lineas)
+@Composable fun Texto(t: String, tam: Float = 13f, color: Color = C.texto, peso: FontWeight = FontWeight.Normal, m: Modifier = Modifier, lineas: Int = 1, centro: Boolean = false, renglon: Float = 0f) =
+    BasicText(t, m, TextStyle(color = color, fontSize = tam.sp, fontWeight = peso, lineHeight = if (renglon > 0f) renglon.sp else androidx.compose.ui.unit.TextUnit.Unspecified, textAlign = if (centro) TextAlign.Center else TextAlign.Start), overflow = TextOverflow.Ellipsis, maxLines = lineas)
 
 fun Modifier.toca(si: Boolean = true, f: () -> Unit) = composed { clickable(remember { MutableInteractionSource() }, null, si, onClick = f) }
 
