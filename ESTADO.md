@@ -20,11 +20,11 @@
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
 ## 0.39 (en preparación)
-Escrita y comprobada solo en el procesador (`tools/procesador/`) y en la escritura de Swift. **Falta**: compilarla en GitHub, mirar las láminas, las capturas y la prueba de RAW, y que el usuario diga si el Dream nuevo le vale.
+Subida a `dev` el 23-12-2026. **Falta**: mirar las láminas, las capturas y la prueba de RAW, y que el usuario diga si quiere el Dream 2.
 
-- **Dream rehecho** (`fx:dream2`, `fx:dream2-sujeto`): sale de los 14 ejemplos del usuario. La foto se separa en luz cálida (farolas, atardecer, piel) y ambiente frío (cielo, sombras, gris); cada parte se desenfoca y se revela con la escala de color medida en los ejemplos (`D2_*` en el .metal) y las dos se suman como luz. `StyleFX.sense` mira la foto en pequeño: exposición, balance, desde dónde algo es cálido y cuánto levantar un ambiente muy oscuro.
-  - Corregido al probarlo en fotos de verdad (23-12): la piel ya no sale azul (`d2Warm` mira también el color sin corregir), las luces quemadas toman el color de su alrededor (`burnt`), lo grande y claro no es una lámpara (`lamp`), y desenfoca un tercio menos. Desenfoque llega a 200 en Dream. `dream12.py` es el punto de partida y no lleva estos ajustes: manda el .metal.
-  - El de antes (`fx:dream`, `.dreamOld`) no sale en la lista, pero las fotos que lo llevan no cambian. `StyleFXKind.renewed` dice cuál es el nuevo de cada uno.
+- **Dream y Dream · sujeto nítido NO se tocan** (`fx:dream`, `fx:dream-sujeto`): al usuario le gustan como están y van los primeros de la lista.
+- **Dream 2** (`fx:dream2`, `fx:dream2-sujeto`): look nuevo aparte, sacado de los 14 ejemplos del usuario; ocupa el hueco de los 11 antiguos. Falta que el usuario diga si lo quiere. La foto se separa en luz cálida (farolas, atardecer, piel) y ambiente frío (cielo, sombras, gris); cada parte se desenfoca y se revela con la escala de color medida en los ejemplos (`D2_*` en el .metal) y las dos se suman como luz. `StyleFX.sense` mira la foto en pequeño: exposición, balance, desde dónde algo es cálido y cuánto levantar un ambiente muy oscuro.
+  - Corregido al probarlo en fotos de verdad (23-12): la piel ya no sale azul (`d2Warm` mira también el color sin corregir), las luces quemadas toman el color de su alrededor (`burnt`), lo grande y claro no es una lámpara (`lamp`), y desenfoca un tercio menos. Desenfoque llega a 200 en Dream 2. `dream12.py` es el punto de partida y no lleva estos ajustes: manda el .metal.
 - **Ruido** (`fxGrain`, 0 a 200; 100 = el del look) en Dream e Impreso. El Desenfoque ya bajaba a 0.
 - **Fuera de la lista los 11 Dream antiguos** (`look:dream:…`). Siguen en `ui.json` para las fotos que los usan; si la foto abierta lleva uno, sale en «En esta foto».
 - **Impreso:** `SkyFinder.discs` busca las lunas grandes por su borde redondo (aunque las cruce una rama o una nube) y `moons` lo demás y `impSpeck` las estrellas; se apartan del cielo, se pinta y se vuelven a poner quietas, nítidas y con su halo (`impMoon`, `impFar`, `impJoin`). Las nubes tienen más relieve.
@@ -44,7 +44,7 @@ Qué mirar en las pruebas: capas con marco, memoria con fotos de 48 MP y capas, 
 - **Colores vivos (P3)** (`Develop.metal`, `wide`): el revelado y las tablas de VSCO siguen en sRGB; la parte del color que no cabe se guarda al principio y vuelve al final según cuánto color conserve la edición. No actúa con desenfoques de Dream ni en los looks nuevos. La base del HEIC HDR sale en P3 (`baseP3`).
 
 ## Looks nuevos (StyleFX.swift / StyleFX.metal / SkyFinder.swift)
-Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplican después del revelado. Lo de Dream en 0.36 y 0.37 es del antiguo, salvo la silueta y el sujeto, que son los mismos.
+Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplican después del revelado. Dream 2 es aparte (ver 0.39).
 
 0.37 (arreglos de lo que vio el usuario en el iPhone):
 - El cielo se busca en la foto ORIGINAL (`photo`), no en el revelado: con el Desenfoque de Dream alto todo parecía cielo. El cielo y el borde del sujeto se desenfocan lo mismo que la foto (`softened`).

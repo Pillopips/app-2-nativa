@@ -23,7 +23,7 @@ struct FXU {
     float ghostY0, ghostY1;    // de la cabeza a los pies del sujeto (silueta)
     float hdrGain;             // brillo extra de las luces en HDR (pasos; 0 = igual que en SDR)
     float grainRef, grainAmt, vig, ca;
-    float kind;                // 0 = Dream hasta la 0.38, 1 = Impreso, 2 = Dream
+    float kind;                // 0 = Dream, 1 = Impreso, 2 = Dream 2
     float dstW, dstH;          // tamaño de la salida final
     float blurAmt;             // Desenfoque (0 = nada, 1 = el del look)
     float sharp;               // Sujeto nítido (0…1)
@@ -367,7 +367,7 @@ kernel void dreamColor(texture2d<float, access::read> sT [[texture(0)]],
     outT.write(float4(r, 1.0f), gid);
 }
 
-// ======================= DREAM (0.39, medido sobre los 14 ejemplos) =======================
+// ======================= DREAM 2 (0.39, medido sobre los 14 ejemplos) =======================
 // La foto se separa en dos luces: la cálida (faros, lámparas, piel, sol) y la del ambiente (cielo, sombras). Cada una se desenfoca, pasa
 // por su escala de color (la cálida sube de rojo oscuro a rojo, naranja, amarillo y menta; la del ambiente, de azul noche a azul claro) y
 // las dos se SUMAN como luz: los violetas y magentas salen solos donde se cruzan. El negro queda levantado y algo cálido, y las luces más

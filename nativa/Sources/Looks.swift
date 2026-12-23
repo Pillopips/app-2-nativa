@@ -45,7 +45,6 @@ enum LookLibrary {
     /// Con qué se elige hoy un look: el mismo, su versión nueva o ninguno si ya no está en la lista (los Dream antiguos). Las fotos que
     /// llevan uno retirado lo conservan tal cual.
     static func current(_ filterId: String) -> String? {
-        if let n = StyleFXKind.renewed[filterId] { return n }
         guard filterId.hasPrefix("look:") else { return filterId }
         let parts = filterId.split(separator: ":", maxSplits: 2).map(String.init)
         guard parts.count == 3 else { return filterId }

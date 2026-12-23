@@ -44,7 +44,7 @@ struct Edit: Codable, Equatable {
     var fChar: Float = 0           // Carácter del filtro (−6…+6, como en VSCO)
     var fWarm: Float = 0           // Calidez del filtro (−6…+6)
     var fxSil: Float = 0           // Dream nuevo: personas en silueta (0…1)
-    var fxBlur: Float = 1          // Dream nuevo / Impreso 70: cuánto desenfocan (0…1; en Dream, hasta 2)
+    var fxBlur: Float = 1          // Dream nuevo / Impreso 70: cuánto desenfocan (0…1; en Dream 2, hasta 2)
     var fxSharp: Float = 0         // Dream nuevo / Impreso 70: el sujeto nítido (0…1)
     var fxPal = 0                  // Dream nuevo / Impreso 70 arcoíris: paleta elegida (0 = la original)
     var fxGrain: Float = 1         // Dream nuevo / Impreso 70: el ruido que traen (0 = nada, 1 = el suyo, hasta 2)

@@ -7,16 +7,16 @@ import Vision
 /// cielo. Se eligen como un filtro (`filterId` = "fx:…") y su intensidad es la del filtro. Los desenfoques y las estelas
 /// se calculan a una resolución reducida (son más blandos que eso) y el grano se pone a tamaño completo.
 enum StyleFXKind: Equatable {
-    case dream
-    case dreamOld                 // el Dream hasta la 0.38: ya no se elige, pero las fotos que lo llevan no cambian
+    case dream                    // Dream y Dream · sujeto nítido: al usuario le gustan como están, no se tocan
+    case dream2                   // Dream 2 (0.39): otro look, sacado de sus 14 ejemplos
     case impreso(sky: Int)        // 0 sin cielo, 1 rosa, 2 arcoíris
 
-    var isDream: Bool { self == .dream || self == .dreamOld }
+    var isDream: Bool { self == .dream || self == .dream2 }
 
     static func from(_ filterId: String?) -> StyleFXKind? {
         switch filterId {
-        case "fx:dream2", "fx:dream2-sujeto": return .dream
-        case "fx:dream", "fx:dream-sujeto": return .dreamOld
+        case "fx:dream", "fx:dream-sujeto": return .dream
+        case "fx:dream2", "fx:dream2-sujeto": return .dream2
         case "fx:impreso": return .impreso(sky: 0)
         case "fx:impreso-rosa": return .impreso(sky: 1)
         case "fx:impreso-arcoiris": return .impreso(sky: 2)
@@ -26,18 +26,22 @@ enum StyleFXKind: Equatable {
 
     /// Lo que se ve en la tira de Dream (id, nombre, colores de la ficha).
     static let entries: [(String, String, [String])] = [
-        ("fx:dream2", "Dream", ["#26336a", "#b23b2b", "#e39640"]),
-        ("fx:dream2-sujeto", "Dream · sujeto nítido", ["#26336a", "#c2443a", "#f0c48a"]),
+        ("fx:dream", "Dream", ["#1b2a4a", "#c2443a", "#e7c39a"]),
+        ("fx:dream-sujeto", "Dream · sujeto nítido", ["#1b2a4a", "#c2443a", "#f2e2c8"]),
+        ("fx:dream2", "Dream 2", ["#26336a", "#b23b2b", "#e39640"]),
+        ("fx:dream2-sujeto", "Dream 2 · sujeto nítido", ["#26336a", "#c2443a", "#f0c48a"]),
         ("fx:impreso", "Impreso 70", ["#2a2220", "#3f7f86", "#e9c98a"]),
         ("fx:impreso-rosa", "Impreso 70 · rosa", ["#2a2220", "#d9687a", "#f0b48c"]),
         ("fx:impreso-arcoiris", "Impreso 70 · arcoíris", ["#4f8c9c", "#c7a04a", "#f08a86"])
     ]
-    /// Versiones anteriores de un look (siguen funcionando en las fotos que ya las usan) y con cuál se eligen ahora.
-    static let renewed = ["fx:dream": "fx:dream2", "fx:dream-sujeto": "fx:dream2-sujeto"]
-    static func name(_ fid: String) -> String? { let f = renewed[fid] ?? fid; return entries.first { $0.0 == f }?.1 }
+    static func name(_ fid: String) -> String? { entries.first { $0.0 == fid }?.1 }
 
     /// Paletas que se pueden elegir (nombre y colores de la ficha). El orden es el del sombreador.
     static let dreamPalettes: [(String, [String])] = [
+        ("Original", ["#1b4a7a", "#b01c14", "#ffcc94"]), ("Petróleo", ["#125c58", "#b01c14", "#ffd699"]), ("Violeta", ["#3a1c8a", "#c22a50", "#ffc7b8"]),
+        ("Brasa", ["#5a0f22", "#d0480e", "#ffc26b"]), ("Esmeralda", ["#0f5a34", "#b8300e", "#ffe08f"]), ("Térmico", ["#c8200e", "#f0c020", "#86e6d0"])
+    ]
+    static let dream2Palettes: [(String, [String])] = [
         ("Original", ["#3b4a86", "#b23b2b", "#e39640"]), ("Petróleo", ["#265474", "#b4382f", "#de924e"]), ("Violeta", ["#46488d", "#b53630", "#ec846a"]),
         ("Brasa", ["#3e4e5e", "#aa4224", "#d89248"]), ("Esmeralda", ["#2e5652", "#ba3419", "#c49a22"]), ("Térmico", ["#b83321", "#d88a2a", "#88ce96"])
     ]
@@ -49,7 +53,8 @@ enum StyleFXKind: Equatable {
     ]
     static func palettes(_ filterId: String?) -> [(String, [String])] {
         switch from(filterId) {
-        case .dream, .dreamOld: return dreamPalettes
+        case .dream: return dreamPalettes
+        case .dream2: return dream2Palettes
         case .impreso(let sky): return sky == 2 ? rainbowPalettes : []
         case nil: return []
         }
@@ -58,7 +63,7 @@ enum StyleFXKind: Equatable {
     /// Con qué «Sujeto nítido» empieza cada look: en Impreso 70 el sujeto queda quieto mientras la escena se mueve.
     static func startSharp(_ filterId: String?) -> Float {
         switch from(filterId) {
-        case .dream, .dreamOld: return filterId?.hasSuffix("-sujeto") == true ? 1 : 0
+        case .dream, .dream2: return filterId?.hasSuffix("-sujeto") == true ? 1 : 0
         case .impreso: return 1
         case nil: return 0
         }
@@ -446,7 +451,7 @@ final class StyleFX {
         let noMem = EngineError.msg("Sin memoria para el look")
         var isPrint = false
         if case .impreso = kind { isPrint = true }
-        guard ready, let nz = grainTile(isPrint ? 1 : (kind == .dream ? 2 : 0)) else { throw EngineError.msg("Este iPhone no puede aplicar este look") }
+        guard ready, let nz = grainTile(isPrint ? 1 : (kind == .dream2 ? 2 : 0)) else { throw EngineError.msg("Este iPhone no puede aplicar este look") }
         let W = dst.width, H = dst.height
         let k = min(1, Float(StyleFX.workLong) / Float(max(W, H)))
         let ww = max(8, Int((Float(W) * k).rounded())), wh = max(8, Int((Float(H) * k).rounded()))
@@ -462,7 +467,7 @@ final class StyleFX {
         u.dstW = Float(W); u.dstH = Float(H)
         let mask0: MTLTexture? = place.frame ? nil : person
         u.hasMask = mask0 != nil ? 1 : 0
-        u.blurAmt = min(kind == .dream ? 2 : 1, max(0, blurAmt))       // en Dream se puede subir hasta el doble
+        u.blurAmt = min(kind == .dream2 ? 2 : 1, max(0, blurAmt))       // en Dream 2 se puede subir hasta el doble
         u.sharp = mask0 != nil ? min(1, max(0, sharp)) : 0
         u.pal = Float(pal)
         u.grainAmt = min(2, max(0, noise))           // el ruido del look (se puede quitar o subir)
@@ -508,7 +513,7 @@ final class StyleFX {
         var result = T
 
         switch kind {
-        case .dream:
+        case .dream2:
             let sn = StyleFX.sense(px)
             u.anchor = sn.k; u.wbR = sn.wb.0; u.wbG = sn.wb.1; u.wbB = sn.wb.2; u.warm0 = sn.warm0; u.lift = sn.lift
             u.sil = mask != nil ? min(1, max(0, sil)) : 0
@@ -529,7 +534,7 @@ final class StyleFX {
                 kernel(cb, "ghostPut", tex: [T, wrap, d1, d2, S], u: u, w: ww, h: wh)
                 result = S
             }
-        case .dreamOld:
+        case .dream:
             u.anchor = StyleFX.anchor(px, q: 0.99, v: 0.62)
             u.lowKey = 1.75
             u.sil = mask != nil ? min(1, max(0, sil)) : 0

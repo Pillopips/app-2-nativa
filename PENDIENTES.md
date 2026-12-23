@@ -13,8 +13,8 @@ Hechas en la 0.38 (falta verlas en el iPhone):
 Cerrado sin cambios:
 - Grano: comparado con exportaciones de VSCO (intensidad 5 y 12) y coincide, también en lo oscuro. Los niveles «VSCO» suben intensidad y tamaño a propósito.
 
-Aprobadas por el usuario el 23-12-2026 (son la 0.39; el código está preparado en el chat de Claude, sin subir ni compilar):
-- **Dream rehecho** desde sus 14 imágenes de ejemplo. Se le han enseñado las pruebas: falta que diga si le vale. Las pruebas B y C se descartan; le gusta que los cielos claros sigan azules.
+Aprobadas por el usuario el 23-12-2026 (son la 0.39, en pruebas en la rama `dev`):
+- **Dream y Dream · sujeto nítido se quedan como están**, los primeros de la lista (dicho por el usuario). **Dream 2**: look nuevo aparte, sacado de sus 14 imágenes de ejemplo; falta que diga si lo quiere. Las pruebas B y C se descartan.
 - **Ruido y desenfoque ajustables** en Dream e Impreso (los dos hasta 0).
 - **Quitar de la lista los 11 Dream antiguos** (Autopista, Neón, Brasas…). Los tres Impreso 70 se quedan. Las fotos que ya los llevan no cambian.
 - **Impreso arcoíris:** que la luna, las estrellas y las nubes se vean aunque esté al máximo.

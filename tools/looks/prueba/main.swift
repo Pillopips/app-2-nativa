@@ -66,7 +66,7 @@ func row(_ s: DevelopSession, _ es: [Edit]) -> [CGImage] { es.compactMap { run(s
 
 // 1. Dream: normal, sin desenfoque, sin ruido, el doble de ruido, sujeto nítido, silueta y las otras cinco paletas
 var dreams: [Edit] = [Edit(), edit("fx:dream2"), edit("fx:dream2") { $0.fxBlur = 0 }, edit("fx:dream2") { $0.fxGrain = 0 }, edit("fx:dream2") { $0.fxGrain = 2 },
-                      edit("fx:dream2-sujeto"), edit("fx:dream2") { $0.fxSil = 1 }]
+                      edit("fx:dream2-sujeto"), edit("fx:dream2") { $0.fxSil = 1 }, edit("fx:dream"), edit("fx:dream") { $0.fxBlur = 0 }, edit("fx:dream") { $0.fxGrain = 0 }, edit("fx:dream-sujeto")]
 for k in 1...5 { dreams.append(edit("fx:dream2") { $0.fxPal = k }) }
 sheet(sessions.map { row($0.1, dreams) }, "A-dream")
 // 2. Impreso 70: la luna y las estrellas a la vista
@@ -116,8 +116,8 @@ do {
     let back = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(e))
     check("una edición con capas y ruido se guarda y se lee igual", back == e)
     check("los Dream antiguos ya no se ofrecen", LookLibrary.current("look:dream:Neón") == nil && !PresetCatalog.groups("dream").flatMap { $0.entries }.contains { ($0.fid ?? "").hasPrefix("look:dream:") })
-    check("pero una foto que lleva uno lo conserva", LookLibrary.look(for: "look:dream:Neón") != nil && StyleFXKind.from("fx:dream") == .dreamOld)
-    check("el Dream de antes pasa al nuevo en favoritos", LookLibrary.current("fx:dream") == "fx:dream2" && LookLibrary.displayName("fx:dream") == "Dream")
+    check("pero una foto que lleva uno lo conserva", LookLibrary.look(for: "look:dream:Neón") != nil && LookLibrary.current("look:dream:Neón") == nil)
+    check("Dream sigue siendo el de siempre", StyleFXKind.from("fx:dream") == .dream && LookLibrary.current("fx:dream") == "fx:dream" && LookLibrary.displayName("fx:dream") == "Dream" && StyleFXKind.entries[0].0 == "fx:dream")
     for (k, l) in cams { check("«\(l.title)» de antes sigue estando", LookLibrary.look(for: LookLibrary.id(k, l.title))?.old == true && LookLibrary.current(LookLibrary.id(k, l.title)) == LookLibrary.id(k, l.name)) }
 }
 print("orden:", sessions.map { $0.0 }.joined(separator: ", "))

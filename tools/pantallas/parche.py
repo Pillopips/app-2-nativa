@@ -24,7 +24,7 @@ ed(S + "ContentView.swift", "        .modifier(PhotosFlow(ask: $askLayerPhoto, p
         .task {
             let modo = ProcessInfo.processInfo.environment["PRUEBA_MODO"] ?? ""
             if modo == "siguiente" { sheet = .next }
-            if modo == "dream" { tab = .effects; fxCat = "dream"; model.pickFilter("fx:dream2"); open(Focus(title: "Dream", items: [], special: .strength)) }
+            if modo == "dream" { tab = .effects; fxCat = "dream"; model.pickFilter("fx:dream"); open(Focus(title: "Dream", items: [], special: .strength)) }
             if modo == "capas" || modo == "capa" {
                 tab = .effects; fxCat = "layers"
                 var L = Layer.filter("fx:dream2"); L.op = 0.6

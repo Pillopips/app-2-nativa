@@ -609,7 +609,7 @@ struct FocusPanel: View {
             }
             if StyleFXKind.from(model.edit.filterId) != nil || (model.edit.filterId?.hasPrefix("look:dream:") ?? false) {
                 // cuánto desenfoca el look (a 0, nada): en todos los Dream
-                WebSlider(value: Binding(get: { model.edit.fxBlur * 100 }, set: { model.edit.fxBlur = $0.rounded() / 100 }), range: 0...(StyleFXKind.from(model.edit.filterId) == .dream ? 200 : 100), origin: 100,
+                WebSlider(value: Binding(get: { model.edit.fxBlur * 100 }, set: { model.edit.fxBlur = $0.rounded() / 100 }), range: 0...(StyleFXKind.from(model.edit.filterId) == .dream2 ? 200 : 100), origin: 100,
                           label: "Desenfoque", valueText: "\(Int((model.edit.fxBlur * 100).rounded()))", onEnd: { model.commit() })
             }
             if let fk = StyleFXKind.from(model.edit.filterId) {

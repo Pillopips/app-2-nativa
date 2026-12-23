@@ -414,8 +414,7 @@ enum PresetCatalog {
     static func entry(_ fid: String) -> Entry? {
         for g in groups("every") { if let e = g.entries.first(where: { $0.fid == fid }) { return e } }
         if let l = LookLibrary.look(for: fid) { return Entry(fid: fid, name: l.title, colors: l.c) }
-        let now = StyleFXKind.renewed[fid] ?? fid
-        if let f = StyleFXKind.entries.first(where: { $0.0 == now }) { return Entry(fid: fid, name: f.1, colors: f.2) }
+        if let f = StyleFXKind.entries.first(where: { $0.0 == fid }) { return Entry(fid: fid, name: f.1, colors: f.2) }
         return nil
     }
 }
