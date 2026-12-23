@@ -37,7 +37,9 @@ data class Edicion(
 
     companion object {
         fun de(s: String): Edicion = runCatching {
-            val j = JSONObject(s); fun f(o: JSONObject, k: String, d: Float) = o.optDouble(k, d.toDouble()).toFloat(); val g = j.optJSONObject("geo") ?: JSONObject(); val c = j.optJSONObject("curves")
+            val j = JSONObject(s)
+        fun f(o: JSONObject, k: String, d: Float) = o.optDouble(k, d.toDouble()).toFloat()
+        val g = j.optJSONObject("geo") ?: JSONObject(); val c = j.optJSONObject("curves")
             Edicion((j.optJSONObject("values")?.numeros() ?: emptyMap()).filter { (k, x) -> Datos.porId[k]?.let { a -> kotlin.math.abs(a.def - x) > 1e-6f } ?: false }, if (j.isNull("filterId")) null else j.optString("filterId").ifEmpty { null },
                 f(j, "strength", 1f), f(j, "fChar", 0f), f(j, "fWarm", 0f), f(j, "fxBlur", 1f), j.optInt("fxPal"), f(j, "fxGrain", 1f), f(j, "fGrain", 1f),
                 listOf("m", "r", "g", "b").map { k -> c?.optJSONArray(k)?.mapa { val p = it as JSONArray; p.getDouble(0).toFloat() to p.getDouble(1).toFloat() }?.takeIf { it.size >= 2 } ?: RECTA },

@@ -47,7 +47,9 @@ import kotlin.random.Random
 }
 
 @Composable private fun ColumnScope.Intensidad(m: Modelo) {
-    val e = m.edicion; val id = e.filtro ?: return; val sub = remember(id) { Motor.subajustes(id) }; val fx = id.startsWith("fx:"); fun d(x: Float) = Math.round(x * 10) / 10f; val fija = { m.fija() }
+    val e = m.edicion; val id = e.filtro ?: return; val sub = remember(id) { Motor.subajustes(id) }; val fx = id.startsWith("fx:")
+        fun d(x: Float) = Math.round(x * 10) / 10f
+        val fija = { m.fija() }
     Deslizador("Intensidad", e.fuerza * 12, 0f, 12f, 12f, "%.1f".format(java.util.Locale.ROOT, e.fuerza * 12).replace('.', ','), null, fija) { m.cambia(m.edicion.copy(fuerza = d(it) / 12f)) }
     fun s(x: Float) = if (x == 0f) "0" else "%+.1f".format(java.util.Locale.ROOT, x).replace('.', ',')
     if (sub > 0) Deslizador("Carácter", e.caracter, -6f, 6f, 0f, s(e.caracter), null, fija) { m.cambia(m.edicion.copy(caracter = d(it))) }
@@ -94,7 +96,9 @@ private val coloresMarco = listOf(floatArrayOf(40f, 0f, 1f), floatArrayOf(40f, 0
     val g = m.edicion.geo; val g2 = "%.1f°".format(java.util.Locale.ROOT, g.angulo).replace('.', ',')
     Deslizador("Enderezar", g.angulo, -45f, 45f, 0f, g2, null, { m.fija() }) { a -> m.cambia(m.edicion.copy(geo = m.edicion.geo.copy(angulo = Math.round(a * 10) / 10f, w = 0f, h = 0f, ox = 0f, oy = 0f))) }
     FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { listOf("orig" to "Original", "1:1" to "1:1", "4:5" to "4:5", "3:4" to "3:4", "2:3" to "2:3", "3:2" to "3:2", "16:9" to "16:9", "9:16" to "9:16").forEach { (k, n) -> Pastilla(n, g.aspecto == k) { m.pon(m.edicion.copy(geo = g.copy(aspecto = k, w = 0f, h = 0f, ox = 0f, oy = 0f))) } } }
-    Row(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(26.dp)) { fun p(n: Geo) = m.pon(m.edicion.copy(geo = n.copy(w = 0f, h = 0f, ox = 0f, oy = 0f))); Boton("i-rotl") { p(g.copy(cuarto = (g.cuarto + 3) % 4)) }; Boton("i-rotr") { p(g.copy(cuarto = (g.cuarto + 1) % 4)) }; Boton("i-flip") { p(g.copy(espejo = !g.espejo)) } }
+    Row(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(26.dp)) {
+        fun p(n: Geo) = m.pon(m.edicion.copy(geo = n.copy(w = 0f, h = 0f, ox = 0f, oy = 0f)))
+        Boton("i-rotl") { p(g.copy(cuarto = (g.cuarto + 3) % 4)) }; Boton("i-rotr") { p(g.copy(cuarto = (g.cuarto + 1) % 4)) }; Boton("i-flip") { p(g.copy(espejo = !g.espejo)) } }
 }
 @Composable private fun ColumnScope.Sueltos(m: Modelo, f: Foco) {
     val p = f.pieza; if (p == null) f.ids.forEach { DeAjuste(m, it, if (f.ids.size > 1) Datos.porId.getValue(it).nombre else null) } else {
@@ -109,7 +113,9 @@ private val coloresMarco = listOf(floatArrayOf(40f, 0f, 1f), floatArrayOf(40f, 0
     val col = listOf(Color.White, Color(0xffff6b6b), Color(0xff6bd48a), Color(0xff6ba0ff))[k]
     Pestanas(listOf("0" to "RGB", "1" to "Rojo", "2" to "Verde", "3" to "Azul"), "$k", Modifier.align(Alignment.CenterHorizontally)) { sel(it.toInt()) }
     Canvas(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(230.dp).clip(RoundedCornerShape(6.dp)).background(C.alto).pointerInput(k) { awaitEachGesture {
-        val d = awaitFirstDown(); val w = size.width.toFloat(); fun p(o: Offset) = (o.x / w).coerceIn(0f, 1f) to (1 - o.y / w).coerceIn(0f, 1f); var l = m.edicion.curvas[k].sortedBy { it.first }; val (x, y) = p(d.position)
+        val d = awaitFirstDown(); val w = size.width.toFloat()
+        fun p(o: Offset) = (o.x / w).coerceIn(0f, 1f) to (1 - o.y / w).coerceIn(0f, 1f)
+        var l = m.edicion.curvas[k].sortedBy { it.first }; val (x, y) = p(d.position)
         var i = l.indices.minByOrNull { kotlin.math.hypot(l[it].first - x, l[it].second - y) }!!; if (kotlin.math.hypot(l[i].first - x, l[i].second - y) > 0.1f) { l = (l + (x to y)).sortedBy { it.first }; i = l.indexOf(x to y) }; fun pon(n: Puntos) = m.cambia(m.edicion.copy(curvas = m.edicion.curvas.toMutableList().also { it[k] = n }))
         pon(l); d.consume(); val base = l
         while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; if (!c.pressed) { m.fija(); break }; c.consume(); val ex = i == 0 || i == base.size - 1; val (nx, ny) = p(c.position); val fuera = c.position.y < -w * 0.15f || c.position.y > w * 1.15f
