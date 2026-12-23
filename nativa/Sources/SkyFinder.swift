@@ -264,7 +264,8 @@ enum SkyFinder {
         // el sol: lo quemado, compacto y más claro que su resplandor (que no tiene borde: se funde solo con el cielo pintado)
         let hot = (0..<n).map { $0 < min(n, (yh + 1) * w) && near[$0] > 0.5 && pm[$0] < 0.5 && L0[$0] > 96 }
         let burnt = components(hot, w, h).filter { $0.count > 12 }
-        for c in burnt where burnt.count < 4 && c.count * 33 < n {              // muchas manchas quemadas son nubes, no el sol
+        sun = !burnt.isEmpty
+        for c in burnt.sorted(by: { $0.count > $1.count }) where burnt.count < 4 && c.count * 33 < n {     // muchas manchas quemadas son nubes, no el sol
             var one = [Float](repeating: 0, count: n)
             for p in c { one[p] = 1 }
             let far = dilate(one, w, h, max(3, Int(0.03 * Float(w)))), close = dilate(one, w, h, max(2, Int(0.015 * Float(w))))
@@ -273,7 +274,7 @@ enum SkyFinder {
             let bw = Float(xs.max()! - xs.min()! + 1), bh = Float(ys.max()! - ys.min()! + 1)
             guard !ring.isEmpty, pct(ring.map { L0[$0] }, 0.7) < 90, max(bw, bh) / min(bw, bh) < 2.2, Float(c.count) > 0.35 * bw * bh else { continue }
             add(c, (0..<n).filter { far[$0] > 0.5 && L0[$0] > 50 })
-            sun = true
+            break                                  // sol solo hay uno: el trozo más grande
         }
         for th in steps {
             let taken = dilate(ob, w, h, 1)
