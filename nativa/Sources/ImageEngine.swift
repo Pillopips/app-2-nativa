@@ -84,6 +84,7 @@ struct RunExtras {
     var person: MTLTexture? = nil     // máscara de persona de la foto (doble exposición «Relleno»)
     var wide = false                  // colores vivos (P3): devuelve al final la parte del color que no cabe en sRGB
     var baseP3 = false                // la base del HEIC HDR sale ya en P3 (8 bits)
+    var hdrK: Float = 1               // cuánto del brillo extra del HDR se aplica (en pantalla, lo que ella puede dar; al guardar, todo)
 }
 
 /// Dónde cae la salida dentro de la foto: tamaño del recorte y matriz de giro/volteo (en píxeles de la textura de entrada).
@@ -215,7 +216,7 @@ final class ImageEngine {
         }
         x.r0 = extras.dream != nil ? 1 : 0
         x.r1 = extras.maskOn; x.r2 = extras.skinReg
-        x.r4 = extras.wide ? 1 : 0; x.r5 = extras.baseP3 ? 1 : 0
+        x.r4 = extras.wide ? 1 : 0; x.r5 = extras.baseP3 ? 1 : 0; x.r6 = 1 - extras.hdrK
         enc.setTexture(extras.mask ?? d2, index: 15)
         enc.setTexture(extras.person ?? d2, index: 16)
         x.r3 = extras.person != nil ? 1 : 0
@@ -339,7 +340,7 @@ final class DevelopSession {
 
     /// Aplica el look nuevo sobre `pre` (el revelado) y lo escribe en `dst` (y en `hdr`, en lineal).
     private func applyFX(_ kind: StyleFXKind, edit: Edit, pre: GPUImage, dst: MTLTexture, hdr: MTLTexture?, place: FXPlace,
-                         scale: Double) throws {
+                         scale: Double, hdrK: Float = 1) throws {
         let sil: Float = kind.isDream ? edit.fxSil : 0
         let person: MTLTexture? = (!kind.isDream || sil > 0 || edit.fxSharp > 0) ? personMask() : nil       // Impreso lo usa para no pintar cielo encima de nadie
         var ug: FXUserGrain?
@@ -349,7 +350,7 @@ final class DevelopSession {
                              ampL: min(2.5, max(0.5, pow(cropLong(edit) / 4032, -0.33))))
         }
         try styleFX.apply(kind: kind, strength: edit.strength, sil: sil, blurAmt: edit.fxBlur, sharp: edit.fxSharp, pal: edit.fxPal, noise: edit.fxGrain, person: person, photo: proxyIn.texture, softened: softened(edit), indoor: indoor,
-                          place: place, pre: pre.texture, dst: dst, hdr: hdr, userGrain: ug)
+                          place: place, pre: pre.texture, dst: dst, hdr: hdr, userGrain: ug, hdrK: hdrK)
     }
 
     /// Cuánto desenfoca ya el «Desenfoque» de Dream antes del look (σ en fracción del ancho): el cielo y el borde del sujeto se
@@ -516,7 +517,8 @@ final class DevelopSession {
     }
 
     /// Vista previa rápida (sobre la copia reducida). `showAll` = encuadre completo (Recortar); `hdr` = imagen HDR (lineal extendida).
-    func preview(_ edit0: Edit, showAll: Bool = false, hdr: Bool = false, props: [String: Any] = [:], hdrBase: Bool = false) throws -> CIImage {
+    /// `hdrK`: cuánto del brillo extra puede dar la pantalla ahora mismo (0…1), como hace Fotos.
+    func preview(_ edit0: Edit, showAll: Bool = false, hdr: Bool = false, props: [String: Any] = [:], hdrBase: Bool = false, hdrK: Float = 1) throws -> CIImage {
         lock.lock(); defer { lock.unlock() }
         let ef = LookLibrary.render(edit0)
         let edit = ef.edit
@@ -528,11 +530,12 @@ final class DevelopSession {
         let framed = FrameCanvas.isOn(edit, enabled: !showAll && !previewNoFrame)
         // con capas, lo de debajo se revela aparte y ellas lo escriben en la salida
         let d1 = caps.isEmpty ? o1 : (capTemp(0, pl.cw, pl.ch) ?? o1), d2 = hdr ? (caps.isEmpty ? o2opt : (capTemp(1, pl.cw, pl.ch) ?? o2opt)) : nil
-        let ex = extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true, wide: fxKind(edit) == nil)
+        var ex = extras(for: edit, scale: zs, props: props, showAll: showAll, preview: true, wide: fxKind(edit) == nil)
+        ex.hdrK = hdrK
         if let kind = fxKind(edit), let pre = previewPre(pl.cw, pl.ch) {
             try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: noGrain(edit), stats: stats, out: pre, base: nil, hdrOut: nil, hdr: false,
                            grain: nil, fullLong: fullLong, place: pl, cap: ef.cap, extras: ex)
-            try applyFX(kind, edit: edit, pre: pre, dst: d1.texture, hdr: d2?.texture, place: fxPlace(pl, src: proxyIn, edit: edit, frame: framed), scale: zs)
+            try applyFX(kind, edit: edit, pre: pre, dst: d1.texture, hdr: d2?.texture, place: fxPlace(pl, src: proxyIn, edit: edit, frame: framed), scale: zs, hdrK: hdrK)
         } else {
             try engine.run(src: proxyIn, blur: blurTex, lut: lut(for: edit), edit: edit, stats: stats, out: hdr ? nil : d1, base: hdr ? d1 : nil, hdrOut: d2, hdr: hdr,
                            grain: grain(for: edit, scale: zs), fullLong: fullLong, place: pl, cap: ef.cap, extras: ex)
@@ -702,9 +705,9 @@ final class DevelopSession {
         return d
     }
 
-    /// Calidad real del HEIC HDR: más comprimido que el JPG (Media 0,68 · Alta 0,77 · Máxima 0,82), porque con 0,85–1 una foto
-    /// de 48 MP con grano pesaba 20–50 MB; así la Máxima queda por debajo de unos 15–20 MB y la diferencia apenas se ve.
-    static func hdrQuality(_ q: Double) -> Double { min(0.82, max(0.5, 0.82 - (1 - q) * 0.93)) }
+    /// Calidad real del HEIC HDR. Media (0,68) y Alta (0,77) van más comprimidas que el JPG para que una foto de 48 MP no pese una barbaridad;
+    /// Máxima es máxima: 0,95 (hasta la 0.40 se quedaba en 0,82 y se comía parte del grano fino).
+    static func hdrQuality(_ q: Double) -> Double { q >= 0.999 ? 0.95 : min(0.82, max(0.5, 0.82 - (1 - q) * 0.93)) }
 
     /// Exportación HDR: base SDR con la curva de VSCO + versión HDR; Core Image deriva el mapa de ganancia (HEIC Display P3).
     func exportHDR(_ edit0: Edit, props: [String: Any] = [:], quality: Double = 0.95) throws -> Data {

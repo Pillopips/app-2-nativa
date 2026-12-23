@@ -449,7 +449,7 @@ final class StyleFX {
     /// `photo` = la foto original sin ajustes; `softened` = cuánto la ha desenfocado ya el revelado (σ en fracción del ancho).
     /// Aplica el look. `pre` = revelado sin el look (tamaño de salida); escribe en `dst` (y en `hdr`, lineal, si se pasa).
     func apply(kind: StyleFXKind, strength: Float, sil: Float, blurAmt: Float, sharp: Float, pal: Int, noise: Float = 1, person: MTLTexture?, photo: MTLTexture, softened: Float, indoor: Bool, place: FXPlace,
-               pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?, userGrain: FXUserGrain? = nil) throws {
+               pre: MTLTexture, dst: MTLTexture, hdr: MTLTexture?, userGrain: FXUserGrain? = nil, hdrK: Float = 1) throws {
         let noMem = EngineError.msg("Sin memoria para el look")
         var isPrint = false
         if case .impreso = kind { isPrint = true }
@@ -666,6 +666,7 @@ final class StyleFX {
             kernel(cb, "impJoin", tex: [M, S, h1, h2, mask, G, own, skyS, s022, s006], u: u, w: ww, h: wh)
             kernel(cb, "impPaper", tex: [G, T], w: ww, h: wh)
         }
+        u.hdrGain *= hdrK                // en pantalla, solo el brillo extra que ella puede dar
         var isH: Float = hdr != nil ? 1 : 0
         kernel(cb, "fxFinal", tex: [result, pre, nz, dst, hdr, work, mask, userGrain?.texture], u: u, w: W, h: H) { enc in
             enc.setBytes(&isH, length: MemoryLayout<Float>.stride, index: 1)

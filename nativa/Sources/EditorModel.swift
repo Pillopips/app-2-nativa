@@ -65,7 +65,35 @@ final class EditorModel: ObservableObject {
     }
     /// Vista y exportación HDR (como el interruptor SDR/HDR de VSCO).
     @Published var hdrView = false {
-        didSet { if hdrView != oldValue { requestRender() } }
+        didSet { if hdrView != oldValue { requestRender() }; watchRoom() }
+    }
+    /// Cuánto del brillo extra del HDR puede dar la pantalla ahora mismo (0…1). Con el brillo muy alto o ahorrando batería casi no le queda
+    /// margen: antes todo lo que no cabía salía blanco (la luna, quemada en la app y bien en el archivo). Fotos lo reparte igual.
+    private var hdrRoom: Float = 0.15
+    private var roomTimer: Timer?
+
+    /// Mientras se ve en HDR, mira cuatro veces por segundo el margen de la pantalla y vuelve a pintar solo si ha cambiado.
+    private func watchRoom() {
+        if !hdrView { roomTimer?.invalidate(); roomTimer = nil; return }
+        guard roomTimer == nil else { return }
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkRoom() } }
+        RunLoop.main.add(t, forMode: .common)
+        roomTimer = t
+        checkRoom()
+    }
+
+    private func checkRoom() {
+        let k = Self.roomShare(Float(UIScreen.main.currentEDRHeadroom))
+        guard abs(k - hdrRoom) > 0.03 || (k == 1) != (hdrRoom == 1) else { return }
+        hdrRoom = k
+        if session != nil && hdrView && !cropMode { requestRender() }
+    }
+
+    /// Margen de la pantalla (veces el blanco) → parte del brillo extra que cabe. El HDR de la app sube como mucho 1,3 pasos.
+    /// Nunca baja del todo a cero: así la pantalla sabe que hay HDR y da el margen que tenga.
+    nonisolated static func roomShare(_ headroom: Float) -> Float {
+        let k = log2(max(1, headroom)) / 1.3
+        return k > 0.97 ? 1 : max(0.15, k)
     }
     /// La foto admite HDR (trae mapa de ganancia o es RAW) y el sistema puede escribirlo (iOS 18).
     @Published private(set) var hdrCapable = false
@@ -254,6 +282,7 @@ final class EditorModel: ObservableObject {
         preview = nil
         session = nil
         cropMode = false
+        roomTimer?.invalidate(); roomTimer = nil
     }
 
     private static func dateName(_ props: [String: Any]) -> String? {
@@ -473,12 +502,12 @@ final class EditorModel: ObservableObject {
             pending = nil
             guard let s = session else { break }
             let showAll = cropMode && !comparing
-            let hdr = hdrView && !cropMode
+            let hdr = hdrView && !cropMode, room = hdrRoom
             var e = e0
             if comparing { e = Edit(); e.geo = e0.geo }   // el original con el mismo encuadre
             let props = photoProps
             let result: Result<CIImage, Error> = await Task.detached(priority: .userInitiated) {
-                do { return .success(try s.preview(e, showAll: showAll, hdr: hdr, props: props)) } catch { return .failure(error) }
+                do { return .success(try s.preview(e, showAll: showAll, hdr: hdr, props: props, hdrK: room)) } catch { return .failure(error) }
             }.value
             guard s === session else { continue }        // la foto se cerró o cambió mientras tanto
             switch result {

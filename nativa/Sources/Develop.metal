@@ -33,7 +33,7 @@ struct Extra {
     float canvasW; float canvasH;   // lienzo con marco (0 = lo calcula el sombreador)
     float ftw0; float ftw1; float ftw2; float frOn;   // marco: anchos del texto y si está activo
     float frEdge; float ftc0; float ftc1; float ftc2; // línea del borde (solo en pantalla) y color del texto
-    float r0;                                         // 1 = hay textura de Dream; r4 = 1 colores vivos (P3); r5 = 1 base en P3
+    float r0;                                         // 1 = hay textura de Dream; r4 = 1 colores vivos (P3); r5 = 1 base en P3; r6 = parte del brillo HDR que la pantalla no puede dar
     float r1; float r2; float r3; float r4; float r5; float r6; float r7;
 };
 
@@ -819,7 +819,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         // El brillo fuerte es solo para las luces de verdad: lo que ya está quemado en la foto original (sol, farolas). Lo claro que conserva
         // su detalle (una luna llena, una nube, una pared blanca) se queda en el medio paso que lleva el resto de la foto.
         float lit = smoothstep(0.955f, 0.995f, max(wide0.r, max(wide0.g, wide0.b)));
-        gn = min(gn, 0.5f) + max(gn - 0.5f, 0.0f) * lit;
+        gn = (min(gn, 0.5f) + max(gn - 0.5f, 0.0f) * lit) * (1.0f - X.r6);
         b = clamp(b, float3(0.0f), float3(1.0f)) + wide;
         float3 hdr = s2lx(b) * exp2(gn);
         // El marco se pinta encima al final, sin la curva de la base ni ganancia HDR (como en el editor web y como la parte
