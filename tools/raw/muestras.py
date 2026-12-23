@@ -1,6 +1,7 @@
-# Baja un RAW libre (CC0) por cámara de raw.pixls.us, por rsync (la vía que el propio sitio ofrece para pruebas automáticas).
+# Baja RAW libres de varias cámaras, de dos sitios: las fotos de prueba de Immich (dominio público, en GitHub) y raw.pixls.us (CC0), por
+# rsync (la vía que el propio sitio ofrece).
 # uso: python3 muestras.py <carpeta>
-import subprocess, sys, os, re
+import subprocess, sys, os, re, time, glob, shutil
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True); URL = "rsync://raw.pixls.us/data/"
 # (nombre de la prueba, carpeta del fabricante, modelos por orden de preferencia, extensión)
 CAMS = [("iphone", "Apple", ["iPhone 15 Pro", "iPhone 14 Pro", "iPhone 13 Pro", "iPhone 12 Pro"], "dng"),
@@ -22,13 +23,21 @@ CAMS = [("iphone", "Apple", ["iPhone 15 Pro", "iPhone 14 Pro", "iPhone 13 Pro", 
         ("pentax", "Pentax", ["K-1", "K-3 Mark III", "K-3 II", "K-70", "KP", "K-3"], "pef")]
 
 def ls(path):
-    r = subprocess.run(["rsync", "-L", "--list-only", "--timeout=60", URL + path], capture_output=True, text=True)
+    for k in range(3):
+        r = subprocess.run(["rsync", "-L", "--list-only", "--timeout=120", URL + path], capture_output=True, text=True)
+        if r.stdout.strip(): break
+        print("rsync", path or "/", "código", r.returncode, r.stderr.strip()[-300:]); time.sleep(5)
     out = []
     for l in r.stdout.splitlines():
         m = re.match(r"([dl-])\S+\s+([\d,.]+)\s+\S+\s+\S+\s+(.+?)(?: -> .*)?$", l)
         if m and m[3] != ".": out.append((m[1], int(re.sub(r"\D", "", m[2])), m[3]))
     return out
 
+r = subprocess.run(["git", "clone", "-q", "--depth", "1", "https://github.com/immich-app/test-assets", "/tmp/immich"], capture_output=True, text=True)
+for f in sorted(glob.glob("/tmp/immich/formats/raw/**/*.*", recursive=True)):
+    if os.path.isfile(f) and os.path.getsize(f) > 3_000_000:
+        n = re.sub(r"[^A-Za-z0-9]+", "-", os.path.splitext(os.path.relpath(f, "/tmp/immich/formats/raw"))[0])[:40].strip("-").lower()
+        shutil.copy(f, f"{OUT}/{n}{os.path.splitext(f)[1].lower()}"); print("OK", n)
 makers = {n.lower(): n for t, _, n in ls("") if t == "d"}
 print("fabricantes:", len(makers))
 for name, maker, models, ext in CAMS:
