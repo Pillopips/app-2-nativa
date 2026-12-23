@@ -1,0 +1,21 @@
+name: Prueba de calidad al guardar
+
+on:
+  push:
+    branches: [dev]
+    paths: ["tools/calidad/**", ".github/workflows/prueba-calidad.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Medir
+        run: |
+          for id in 220453 2506923; do curl -sfL -o $id.jpg "https://images.pexels.com/photos/$id/pexels-photo-$id.jpeg?w=3000"; done
+          swiftc -O -o medir tools/calidad/main.swift && ./medir *.jpg
