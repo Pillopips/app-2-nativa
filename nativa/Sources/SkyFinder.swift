@@ -161,6 +161,59 @@ enum SkyFinder {
         return found
     }
 
+    /// Lunas pequeñas, también las de día (apenas más claras que el cielo): un círculo liso, más claro que todo lo que lo rodea y de borde nítido.
+    private static func dots(_ L0: [Float], _ m: [Float], _ pm: [Float], _ w: Int, _ h: Int, _ yh: Int) -> [(x: Int, y: Int, r: Float, out: Float, up: Float)] {
+        let a = blur(L0, w, h, 1.2), b = blur(L0, w, h, 0.025 * Float(w))
+        let top = max(8, Int(0.035 * Float(w)))
+        var found: [(x: Int, y: Int, r: Float, out: Float, up: Float)] = []
+        // lo que rodea a cada punto, en ocho direcciones
+        var around: [(dx: Int, dy: Int, d: Float, k: Int)] = []
+        for dy in -(top + 4)...(top + 4) { for dx in -(top + 4)...(top + 4) {
+            let d = Float(dx * dx + dy * dy).squareRoot()
+            let t: Float = (atan2(Float(dy), Float(dx)) + Float.pi) / (2 * Float.pi)
+            around.append((dx, dy, d, min(7, Int(t * 8))))
+        } }
+        for y in 2..<max(3, min(h - 2, yh)) { for x in 2..<(w - 2) {
+            let i = y * w + x
+            guard a[i] - b[i] > 1.5, pm[i] < 0.5, a[i] >= a[i - 1], a[i] >= a[i + 1], a[i] >= a[i - w], a[i] >= a[i + w] else { continue }
+            var best: (r: Float, out: Float, up: Float, score: Float) = (0, 0, 0, 0)
+            var r: Float = 1.5
+            while r <= Float(top) {
+                var into: Float = 0, ni: Float = 0, sum = [Float](repeating: 0, count: 8), cnt = sum, edge = sum, ne = sum, all: Float = 0, sq: Float = 0, sky: Float = 0
+                for p in around where p.d <= r + 3.5 {
+                    let xx = x + p.dx, yy = y + p.dy
+                    guard xx >= 0, xx < w, yy >= 0, yy < h else { continue }
+                    let q = yy * w + xx, v = L0[q]
+                    if p.d <= max(1, r - 0.7) { into += v; ni += 1 }
+                    if p.d > r + 1.3 { sum[p.k] += v; cnt[p.k] += 1; all += v; sq += v * v; sky += m[q] > 0.5 ? 1 : 0 }
+                    if p.d > r + 0.3, p.d <= r + 1.6 { edge[p.k] += v; ne[p.k] += 1 }
+                }
+                let n = cnt.reduce(0, +)
+                if ni > 0, cnt.allSatisfy({ $0 > 0 }), sky > 0.8 * n {
+                    into /= ni
+                    let out = all / n, dev = max(0, sq / n - out * out).squareRoot(), up = into - out
+                    var worst: Float = 1000, left = [Float](repeating: 0, count: 8)
+                    for k in 0..<8 {
+                        worst = min(worst, into - sum[k] / cnt[k])                 // también es más claro que lo de su lado más claro
+                        if ne[k] > 0 { left[k] = (edge[k] / ne[k] - out) / max(up, 0.001) }        // cuánto queda ya fuera del borde
+                    }
+                    left.sort()
+                    let soft = left[5]
+                    if up > 4, worst > 0.7 * up, dev < 0.22 * up, soft < 0.55, up * (1 - soft) > best.score { best = (r, out, up, up * (1 - soft)) }
+                }
+                r += 0.5
+            }
+            guard best.score > 0 else { continue }
+            var repeated = false
+            for f in found {
+                let dx = f.x - x, dy = f.y - y, near = f.r + 2
+                if Float(dx * dx + dy * dy) < near * near { repeated = true }
+            }
+            if !repeated { found.append((x, y, best.r, best.out, best.up)) }
+        } }
+        return found.sorted { $0.up * $0.r > $1.up * $1.r }.prefix(12).map { $0 }
+    }
+
     /// Lo claro, compacto y de borde nítido rodeado de cielo: no es cielo, y el cielo pintado no debe taparlo. Va de lo más claro a lo
     /// menos, para no tomar por luna su resplandor; las nubes no cuentan (bordes blandos y forma irregular). Devuelve la zona (0/1) y el
     /// cielo de alrededor, que en la foto queda mordido por el resplandor.
@@ -187,9 +240,19 @@ enum SkyFinder {
                 if d < c.r + 0.3 { ob[i] = 1 }
             } }
         }
+        for c in dots(L0, m, pm, w, h, yh) {
+            let rr = Int(c.r * 1.3 + 3)
+            for y in max(0, c.y - rr)...min(h - 1, c.y + rr) { for x in max(0, c.x - rr)...min(w - 1, c.x + rr) {
+                let d = Float((x - c.x) * (x - c.x) + (y - c.y) * (y - c.y)).squareRoot(), i = y * w + x
+                guard d < Float(rr) else { continue }
+                around[i] = 1
+                if d < c.r + 0.8, L0[i] > c.out + 0.4 * c.up { ob[i] = 1 }
+            } }
+        }
         // el sol: lo quemado, compacto y más claro que su resplandor (que no tiene borde: se funde solo con el cielo pintado)
         let hot = (0..<n).map { $0 < min(n, (yh + 1) * w) && near[$0] > 0.5 && pm[$0] < 0.5 && L0[$0] > 96 }
-        for c in components(hot, w, h) where c.count > 12 && c.count * 33 < n {
+        let burnt = components(hot, w, h).filter { $0.count > 12 }
+        for c in burnt where burnt.count < 4 && c.count * 33 < n {              // muchas manchas quemadas son nubes, no el sol
             var one = [Float](repeating: 0, count: n)
             for p in c { one[p] = 1 }
             let far = dilate(one, w, h, max(3, Int(0.03 * Float(w)))), close = dilate(one, w, h, max(2, Int(0.015 * Float(w))))
