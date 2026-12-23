@@ -95,7 +95,7 @@ private val coloresMarco = listOf(floatArrayOf(40f, 0f, 1f), floatArrayOf(40f, 0
 @Composable private fun ColumnScope.Recorte(m: Modelo) {
     val g = m.edicion.geo; val g2 = "%.1f°".format(java.util.Locale.ROOT, g.angulo).replace('.', ',')
     Deslizador("Enderezar", g.angulo, -45f, 45f, 0f, g2, null, { m.fija() }) { a -> m.cambia(m.edicion.copy(geo = m.edicion.geo.copy(angulo = Math.round(a * 10) / 10f, w = 0f, h = 0f, ox = 0f, oy = 0f))) }
-    FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { listOf("orig" to "Original", "1:1" to "1:1", "4:5" to "4:5", "3:4" to "3:4", "2:3" to "2:3", "3:2" to "3:2", "16:9" to "16:9", "9:16" to "9:16").forEach { (k, n) -> Pastilla(n, g.aspecto == k) { m.pon(m.edicion.copy(geo = g.copy(aspecto = k, w = 0f, h = 0f, ox = 0f, oy = 0f))) } } }
+    FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { listOf("free" to "Libre", "orig" to "Original", "1:1" to "1:1", "4:5" to "4:5", "3:4" to "3:4", "2:3" to "2:3", "3:2" to "3:2", "16:9" to "16:9", "9:16" to "9:16").forEach { (k, n) -> Pastilla(n, g.aspecto == k) { m.pon(m.edicion.copy(geo = g.copy(aspecto = k, w = 0f, h = 0f, ox = 0f, oy = 0f))) } } }
     Row(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(26.dp)) {
         fun p(n: Geo) = m.pon(m.edicion.copy(geo = n.copy(w = 0f, h = 0f, ox = 0f, oy = 0f)))
         Boton("i-rotl") { p(g.copy(cuarto = (g.cuarto + 3) % 4)) }; Boton("i-rotr") { p(g.copy(cuarto = (g.cuarto + 1) % 4)) }; Boton("i-flip") { p(g.copy(espejo = !g.espejo)) } }
@@ -135,6 +135,8 @@ private fun curva(p: Puntos): (Float) -> Float {
 object Medida {
     var texto by mutableStateOf("")
     fun empieza(m: Modelo) { texto = ""; m.tarea { s -> texto = runCatching { mide(s, m.ancho, m.alto) }.getOrElse { "Ha fallado: ${it.message}" } } }
+    /** Para las pruebas automáticas (sin tarjeta gráfica): colores y una vista previa. */
+    fun corta(s: Long, w: Int, h: Int): String { val b = java.nio.ByteBuffer.allocateDirect(64 shl 20); val o = StringBuilder("Editor 2 ${Sistema.version} · ${Sistema.aparato}\n${Motor.nombre()}\nFoto $w × $h\n${Motor.comprueba()}\n"); val t0 = System.nanoTime(); Motor.vista(s, Edicion(filtro = "Agfa AU1").json(), false, b); o.append("Vista con filtro: ${(System.nanoTime() - t0) / 1_000_000} ms\nExportar: ${Motor.exporta(s, Edicion(filtro = "Agfa AU1").json(), false, 95).size / 1024} KB\n"); return o.toString().also { println("EDITOR2-MEDIDA\n$it\nEDITOR2-FIN") } }
     fun mide(s: Long, w: Int, h: Int): String {
         val b = java.nio.ByteBuffer.allocateDirect(64 shl 20); val o = StringBuilder("Editor 2 ${Sistema.version} · ${Sistema.aparato}\n${Motor.nombre()}\nFoto $w × $h · vista ${Sistema.ladoVista}\n${Motor.comprueba()}\n\n")
         fun t(f: () -> Unit): Long { val t0 = System.nanoTime(); f(); return (System.nanoTime() - t0) / 1_000_000 }

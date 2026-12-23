@@ -57,7 +57,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - name: Foto de prueba (Pexels, gratuita)
-        run: curl -sfL -o foto.jpg "https://images.pexels.com/photos/14767317/pexels-photo-14767317.jpeg?w=2400" && ls -la foto.jpg
+        run: curl -sfL -o foto.jpg "https://images.pexels.com/photos/14767317/pexels-photo-14767317.jpeg?w=1000" && ls -la foto.jpg && pip install --break-system-packages -q pillow
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

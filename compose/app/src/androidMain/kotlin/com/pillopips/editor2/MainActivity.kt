@@ -26,6 +26,6 @@ class MainActivity : ComponentActivity() {
         val us = when (i.action) { Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)); Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java) ?: emptyList(); else -> emptyList() }
         if (us.isNotEmpty()) Thread { val l = us.mapNotNull { Sistema.lee(it) }; runOnUiThread { llegan.value = l } }.start()
         // solo para la prueba automática de GitHub: mide con una foto que ya está en la carpeta de la app
-        i.getStringExtra("prueba")?.let { n -> Thread { runCatching { val b = File(filesDir, n).readBytes(); val s = Motor.abre(b, Sistema.ladoVista); val m = Motor.medidas(s); Medida.mide(s, m[0].toInt(), m[1].toInt()); Motor.cierra(s); runOnUiThread { llegan.value = listOf(Entrada(n, b)) } }.onFailure { println("EDITOR2-FALLO $it") } }.start() }
+        i.getStringExtra("prueba")?.let { n -> Thread { runCatching { val b = File(filesDir, n).readBytes(); val s = Motor.abre(b, Sistema.ladoVista); val m = Motor.medidas(s); Medida.corta(s, m[0].toInt(), m[1].toInt()); Motor.cierra(s); runOnUiThread { llegan.value = listOf(Entrada(n, b)) } }.onFailure { println("EDITOR2-FALLO $it") } }.start() }
     }
 }

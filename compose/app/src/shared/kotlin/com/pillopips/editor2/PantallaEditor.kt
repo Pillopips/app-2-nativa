@@ -121,7 +121,7 @@ private fun listaDe(c: String): List<Preajuste> = when (c) { "fav" -> Estudio.fa
     var z by remember { mutableStateOf(1f) }; var o by remember { mutableStateOf(Offset.Zero) }; var visible by remember { mutableStateOf(false) }
     LaunchedEffect(m.aviso) { visible = m.aviso.isNotEmpty(); if (visible) { delay(if (m.aviso.startsWith("Prep")) 60000 else 3200); visible = false } }
     LaunchedEffect(m.recortando) { z = 1f; o = Offset.Zero }
-    Box(mod.clipToBounds().padding(8.dp).pointerInput(Unit) { awaitEachGesture {
+    Box(mod.clipToBounds().padding(if (m.recortando) 18.dp else 8.dp).pointerInput(m.recortando) { if (!m.recortando) awaitEachGesture {
         val d = awaitFirstDown(); val t0 = d.uptimeMillis; var movido = false; var comparando = false; var varios = false; val c0 = Offset(size.width / 2f, size.height / 2f)
         while (true) {
             val e = if (!movido && !comparando) withTimeoutOrNull(260) { awaitPointerEvent() } else awaitPointerEvent()
@@ -130,10 +130,24 @@ private fun listaDe(c: String): List<Preajuste> = when (c) { "fav" -> Estudio.fa
             if (e.changes.count { it.pressed } > 1) varios = true; val pan = e.calculatePan(); val zo = e.calculateZoom(); if (!comparando && (varios || pan.getDistance() > 6f || movido)) { movido = true
                 if (varios || z > 1.01f) { val ce = if (varios) e.calculateCentroid() - c0 else Offset.Zero; val n = (z * zo).coerceIn(1f, 8f); o = (o - ce) * (n / z) + ce + pan; z = n; if (z <= 1.01f) o = Offset.Zero }; e.changes.forEach { it.consume() } }
         }
-    } }.pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Scroll) { val c = e.changes.first(); val ce = c.position - Offset(size.width / 2f, size.height / 2f); val n = (z * if (c.scrollDelta.y < 0) 1.15f else 1 / 1.15f).coerceIn(1f, 8f); o = if (n <= 1.01f) Offset.Zero else (o - ce) * (n / z) + ce; z = n; c.consume() } } } }, Alignment.Center) {
-        (if (m.comparando) m.original else m.vista ?: m.original)?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { scaleX = z; scaleY = z; translationX = o.x; translationY = o.y }, contentScale = ContentScale.Fit) }
+    } }.pointerInput(m.recortando) { if (!m.recortando) awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Scroll) { val c = e.changes.first(); val ce = c.position - Offset(size.width / 2f, size.height / 2f); val n = (z * if (c.scrollDelta.y < 0) 1.15f else 1 / 1.15f).coerceIn(1f, 8f); o = if (n <= 1.01f) Offset.Zero else (o - ce) * (n / z) + ce; z = n; c.consume() } } } }, Alignment.Center) {
+        (if (m.comparando) m.original else m.vista ?: if (m.recortando) null else m.original)?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { scaleX = z; scaleY = z; translationX = o.x; translationY = o.y }, contentScale = ContentScale.Fit) }
+        if (m.recortando && !m.ocupado) MarcoRecorte(m)
         m.error?.let { Texto("No se puede abrir la foto.\n$it", 14f, C.suave, lineas = 6, centro = true, m = Modifier.padding(30.dp)) }
         if (m.ocupado) Gira()
         if (visible) Box(Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 7.dp)) { Texto(m.aviso, 12f, C.suave, FontWeight.Medium, lineas = 2) }
     }
+}
+
+/** Marco de recorte: se arrastra por dentro para moverlo y por las esquinas para cambiar su tamaño. */
+@Composable private fun MarcoRecorte(m: Modelo) = androidx.compose.foundation.Canvas(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture {
+    val d = awaitFirstDown(); d.consume(); val fw = m.ancho.toFloat(); val fh = m.alto.toFloat(); val g0 = m.edicion.geo; val (mw, mh) = g0.marco(fw, fh); val k = minOf(size.width / mw, size.height / mh); val a = g0.corte(fw, fh); val c = Offset(size.width / 2f, size.height / 2f)
+    var sx = 0; var sy = 0; var mejor = 40.dp.toPx(); for (x in listOf(-1, 1)) for (y in listOf(-1, 1)) { val q = (c + Offset(a.ox + x * a.w / 2, a.oy + y * a.h / 2) * k - d.position).getDistance(); if (q < mejor) { mejor = q; sx = x; sy = y } }
+    while (true) { val e = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; e.consume(); if (!e.pressed) { m.fija(); break }; val t = (e.position - d.position) / k; val g = m.edicion.geo; m.cambia(m.edicion.copy(geo = g.con(if (sx == 0) g.mueve(fw, fh, a, t.x, t.y) else g.estira(fw, fh, a, sx, sy, t.x, t.y)))) }
+} }) {
+    val g = m.edicion.geo; val fw = m.ancho.toFloat(); val fh = m.alto.toFloat(); val (mw, mh) = g.marco(fw, fh); val k = minOf(size.width / mw, size.height / mh); val r = g.corte(fw, fh); val x0 = size.width / 2 + (r.ox - r.w / 2) * k; val y0 = size.height / 2 + (r.oy - r.h / 2) * k; val w = r.w * k; val h = r.h * k; val s = Color.Black.copy(alpha = 0.55f); val gx = (size.width - mw * k) / 2; val gy = (size.height - mh * k) / 2
+    drawRect(s, Offset(gx, gy), androidx.compose.ui.geometry.Size(mw * k, maxOf(0f, y0 - gy))); drawRect(s, Offset(gx, y0 + h), androidx.compose.ui.geometry.Size(mw * k, maxOf(0f, size.height - gy - y0 - h))); drawRect(s, Offset(gx, y0), androidx.compose.ui.geometry.Size(maxOf(0f, x0 - gx), h)); drawRect(s, Offset(x0 + w, y0), androidx.compose.ui.geometry.Size(maxOf(0f, size.width - gx - x0 - w), h))
+    for (i in 1..2) { drawLine(Color.White.copy(alpha = 0.35f), Offset(x0 + w * i / 3, y0), Offset(x0 + w * i / 3, y0 + h)); drawLine(Color.White.copy(alpha = 0.35f), Offset(x0, y0 + h * i / 3), Offset(x0 + w, y0 + h * i / 3)) }
+    drawRect(Color.White, Offset(x0, y0), androidx.compose.ui.geometry.Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())); val l = 16.dp.toPx(); val b = 3.dp.toPx()
+    for (i in 0..1) for (j in 0..1) { val p = Offset(x0 + w * i, y0 + h * j); drawLine(Color.White, p, p + Offset(if (i == 0) l else -l, 0f), b); drawLine(Color.White, p, p + Offset(0f, if (j == 0) l else -l), b) }
 }

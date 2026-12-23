@@ -24,6 +24,10 @@ pollster = "0.4"
 jni = { version = "0.21", default-features = false }
 log = "0.4"
 
+# DirectX 12 solo se usa si no hay Vulkan; su compilador antiguo (FXC) no puede con el revelado
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["static-dxc"] }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

@@ -5,6 +5,9 @@ use wgpu::*;
 pub type R<T> = Result<T, String>;
 const F16: TextureFormat = TextureFormat::Rgba16Float;
 
+/// Primer fallo de la gráfica (un sombreador que no compila, sin memoria…): se devuelve al leer el resultado, para no enseñar una foto en negro.
+static FALLO: Mutex<Option<String>> = Mutex::new(None);
+
 macro_rules! sombras { ($($n:literal),* $(,)?) => { &[$(($n, include_str!(concat!("../shaders/", $n, ".wgsl")))),*] } }
 static WGSL: &[(&str, &str)] = sombras!["develop", "capas", "grainNoise", "grainBlur", "grainFinal", "dreamPeak", "dreamBake", "fxPhoto", "maskFit", "maskCoef",
     "maskFine", "fxPrep", "fxMask", "ghostMask", "ghostCut", "ghostFill", "dreamLight", "dreamTone", "dreamColor", "d2Light", "d2Bright", "d2Split", "d2Color",
@@ -65,7 +68,7 @@ impl Gpu {
             max_storage_buffer_binding_size: l.max_storage_buffer_binding_size, ..Limits::default()
         };
         let (dev, q) = pollster::block_on(a.request_device(&DeviceDescriptor { required_limits: lim, memory_hints: MemoryHints::MemoryUsage, ..Default::default() })).map_err(|e| e.to_string())?;
-        dev.on_uncaptured_error(Arc::new(|e| log::error!("GPU: {e}")));
+        dev.on_uncaptured_error(Arc::new(|e| { let m = e.to_string(); eprintln!("GPU: {m}"); FALLO.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(m); }));
         let mk = |w, h, n, dim, usage| {
             let t = dev.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: n }, mip_level_count: 1, sample_count: 1, dimension: dim, format: F16, usage, view_formats: &[], texture_binding_view_dimension: None });
             let v = t.create_view(&TextureViewDescriptor { dimension: Some(if dim == TextureDimension::D3 { TextureViewDimension::D3 } else if n > 1 { TextureViewDimension::D2Array } else { TextureViewDimension::D2 }), ..Default::default() });
@@ -247,6 +250,7 @@ impl Gpu {
     fn mapa<T>(&self, b: &Buffer, f: impl FnOnce(&[u8]) -> T) -> R<T> {
         let (tx, rx) = std::sync::mpsc::channel(); b.slice(..).map_async(MapMode::Read, move |r| { let _ = tx.send(r); });
         self.dev.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
+        if let Some(m) = FALLO.lock().unwrap_or_else(|p| p.into_inner()).take() { return Err(m.lines().take(6).collect::<Vec<_>>().join(" ")); }
         rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
         let r = { let m = b.slice(..).get_mapped_range().map_err(|e| e.to_string())?; f(&m) }; b.unmap(); Ok(r)
     }

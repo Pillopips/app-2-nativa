@@ -24,9 +24,9 @@ import java.io.File
 
 fun main(args: Array<String>) {
     // solo para la prueba automática de GitHub: mide con una foto y lo escribe
-    System.getenv("EDITOR2_PRUEBA")?.let { f -> File(System.getenv("EDITOR2_SALIDA") ?: "medida.txt").writeText(runCatching { val s = Motor.abre(File(f).readBytes(), Sistema.ladoVista); val m = Motor.medidas(s); Medida.mide(s, m[0].toInt(), m[1].toInt()).also { Motor.cierra(s) } }.getOrElse { "FALLO ${it.stackTraceToString()}" }) }
+    System.getenv("EDITOR2_PRUEBA")?.let { f -> File(System.getenv("EDITOR2_SALIDA") ?: "medida.txt").writeText(runCatching { val s = Motor.abre(File(f).readBytes(), Sistema.ladoVista); val m = Motor.medidas(s); Medida.corta(s, m[0].toInt(), m[1].toInt()).also { Motor.cierra(s) } }.getOrElse { "FALLO ${it.stackTraceToString()}" }) }
     application {
-        Window(::exitApplication, rememberWindowState(size = DpSize(1360.dp, 860.dp)), title = "Editor 2", onPreviewKeyEvent = { e ->
+        Window(::exitApplication, rememberWindowState(size = DpSize(1360.dp, 860.dp)), title = "Editor 2", icon = remember { runCatching { androidx.compose.ui.graphics.painter.BitmapPainter(Sistema.imagen(Sistema::class.java.getResourceAsStream("/icono.png")!!.readBytes())!!) }.getOrNull() }, onPreviewKeyEvent = { e ->
             val baja = e.type == KeyEventType.KeyDown
             when {
                 e.key == Key.Escape && baja -> { Sistema.atras(); true }

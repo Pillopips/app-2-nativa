@@ -2,10 +2,35 @@ package com.pillopips.editor2
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 
 data class Geo(val angulo: Float = 0f, val cuarto: Int = 0, val espejo: Boolean = false, val aspecto: String = "orig", val w: Float = 0f, val h: Float = 0f, val ox: Float = 0f, val oy: Float = 0f) {
     val recta get() = angulo == 0f && cuarto % 4 == 0 && !espejo && w == 0f && (aspecto == "orig" || aspecto == "free")
+    private val m: FloatArray get() { val a = Math.toRadians((angulo + 90 * cuarto).toDouble()); val c = Math.cos(a).toFloat(); val s = Math.sin(a).toFloat(); val f = if (espejo) -1f else 1f; return floatArrayOf(c * f, s, -s * f, c) }
+    fun marco(fw: Float, fh: Float) = if (cuarto % 2 != 0) fh to fw else fw to fh
+    /** ¿Cabe en la foto girada un recorte de este tamaño y centro? */
+    fun cabe(fw: Float, fh: Float, r: Corte): Boolean { val m = m; return abs(m[0] * r.ox + m[1] * r.oy) + (abs(m[0]) * r.w + abs(m[1]) * r.h) / 2 <= fw / 2 + 0.5f && abs(m[2] * r.ox + m[3] * r.oy) + (abs(m[2]) * r.w + abs(m[3]) * r.h) / 2 <= fh / 2 + 0.5f }
+    fun proporcion(fw: Float, fh: Float): Float? = when (aspecto) { "free" -> null; "orig" -> marco(fw, fh).let { it.first / it.second }; else -> aspecto.split(':').mapNotNull { it.toFloatOrNull() }.let { if (it.size == 2 && it[1] > 0) it[0] / it[1] else null } }
+    fun corte(fw: Float, fh: Float): Corte {
+        val f = marco(fw, fh); if (w > 0 && h > 0) return Corte(w, h, ox, oy); if (angulo == 0f && aspecto == "orig") return Corte(f.first, f.second, 0f, 0f)
+        val ar = proporcion(fw, fh) ?: (f.first / f.second); val m = m; val t = maxOf(1f, minOf(fw / 2 / maxOf(1e-4f, abs(m[0]) * ar + abs(m[1])), fh / 2 / maxOf(1e-4f, abs(m[2]) * ar + abs(m[3])))); return Corte(2 * ar * t, 2 * t, 0f, 0f)
+    }
+    fun con(c: Corte) = copy(w = c.w, h = c.h, ox = c.ox, oy = c.oy)
+    /** Lo más lejos que se puede ir de `a` (que cabe) hacia `b` sin salirse de la foto. */
+    private fun hacia(fw: Float, fh: Float, a: Corte, b: Corte): Corte { if (cabe(fw, fh, b)) return b; var lo = 0f; var hi = 1f; repeat(14) { val k = (lo + hi) / 2; if (cabe(fw, fh, a.mezcla(b, k))) lo = k else hi = k }; return a.mezcla(b, lo) }
+    /** Mover el recorte: primero de lado y luego en vertical, así al tocar un borde sigue resbalando por él. */
+    fun mueve(fw: Float, fh: Float, a: Corte, tx: Float, ty: Float): Corte { var c = a; repeat(3) { c = hacia(fw, fh, c, c.copy(ox = a.ox + tx)); c = hacia(fw, fh, c, c.copy(oy = a.oy + ty)) }; return c }
+    /** Tirar de una esquina (sx, sy = −1 o 1) con la contraria quieta. */
+    fun estira(fw: Float, fh: Float, a: Corte, sx: Int, sy: Int, tx: Float, ty: Float): Corte {
+        val fx = a.ox - sx * a.w / 2; val fy = a.oy - sy * a.h / 2
+        fun de(w: Float, h: Float) = Corte(w, h, fx + sx * w / 2, fy + sy * h / 2)
+        var w = maxOf(64f, a.w + sx * tx); var h = maxOf(64f, a.h + sy * ty); val ar = proporcion(fw, fh)
+        if (ar != null) { if (w / h > ar) w = h * ar else h = w / ar; return hacia(fw, fh, a, de(w, h)) }
+        var c = a; repeat(3) { c = hacia(fw, fh, c, de(w, c.h)); c = hacia(fw, fh, c, de(c.w, h)) }; return c
+    }
 }
+/** Recorte en píxeles de la foto: tamaño y centro. */
+data class Corte(val w: Float, val h: Float, val ox: Float, val oy: Float) { fun mezcla(b: Corte, k: Float) = Corte(w + (b.w - w) * k, h + (b.h - h) * k, ox + (b.ox - ox) * k, oy + (b.oy - oy) * k) }
 typealias Puntos = List<Pair<Float, Float>>
 val RECTA: Puntos = listOf(0f to 0f, 1f to 1f)
 

@@ -50,7 +50,7 @@ class Modelo(val foto: FotoGuardada) {
         var r = f(buf); if (r < 0) { buf = ByteBuffer.allocateDirect((-r).toInt()).order(ByteOrder.nativeOrder()); r = f(buf) }
         val w = (r shr 32).toInt(); val h = (r and 0xffffffffL).toInt(); return if (w > 0 && h > 0) Sistema.imagen(buf, w, h) else null
     }
-    private fun pide() = cerrojo.withLock { pide = (if (recortando) edicion.copy(v = edicion.v - "frStyle") else edicion) to false; hay.signalAll() }
+    private fun pide() = cerrojo.withLock { pide = (if (recortando) edicion.copy(v = edicion.v + ("frStyle" to 0f)) else edicion) to recortando; hay.signalAll() }
     fun mini(id: String) { if (id !in minis) cerrojo.withLock { colaMinis.remove(id); colaMinis.addFirst(id); while (colaMinis.size > 24) colaMinis.removeLast(); hay.signalAll() } }
     /** Un trabajo largo con la sesión del motor (exportar, medir). */
     fun tarea(f: (Long) -> Unit) = cerrojo.withLock { tareas.addLast(f); hay.signalAll() }
@@ -63,7 +63,7 @@ class Modelo(val foto: FotoGuardada) {
     fun marca() = paso
     /** Vuelve a como estaba al abrir una herramienta. */
     fun vuelve(m: Int) { while (historia.size > m + 1) historia.removeAt(historia.size - 1); paso = m; edicion = historia[m]; pide() }
-    fun recorta(si: Boolean) { recortando = si; pide() }
+    fun recorta(si: Boolean) { recortando = si; vista = null; pide() }
 
     fun exporta(png: Boolean, calidad: Int, listo: (ByteArray, String) -> Unit) {
         val e = edicion; ocupado = true; aviso = "Preparando la foto…"
