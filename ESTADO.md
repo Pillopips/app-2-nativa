@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada: **0.38**. En preparación: **0.39** (rama `dev`). Cambia el código Swift: habrá que reinstalar.
+Última versión publicada: **0.39** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,11 +19,11 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-## 0.39 (en preparación)
-En `dev` desde el 23-12-2026. Compila; láminas, capturas en iPhone simulado y RAW vistos y bien. **Falta**: que el usuario diga si quiere el Dream 2 y que dé el visto bueno para pasarla a `main` (publicar). En el iPhone de verdad: los toques (dos toques en el Estudio y al importar, mover una capa de foto con el dedo) y la fluidez con muchas fotos.
+## 0.39
+Láminas, capturas en iPhone simulado y RAW vistos y bien. **Falta comprobar en el iPhone de verdad**: los toques (dos toques en el Estudio y al importar, mover una capa de foto con el dedo), la fluidez con muchas fotos y las capas en fotos de 48 MP.
 
 - **Dream y Dream · sujeto nítido NO se tocan** (`fx:dream`, `fx:dream-sujeto`): al usuario le gustan como están y van los primeros de la lista.
-- **Dream 2** (`fx:dream2`, `fx:dream2-sujeto`): look nuevo aparte, sacado de los 14 ejemplos del usuario; ocupa el hueco de los 11 antiguos. Falta que el usuario diga si lo quiere. La foto se separa en luz cálida (farolas, atardecer, piel) y ambiente frío (cielo, sombras, gris); cada parte se desenfoca y se revela con la escala de color medida en los ejemplos (`D2_*` en el .metal) y las dos se suman como luz. `StyleFX.sense` mira la foto en pequeño: exposición, balance, desde dónde algo es cálido y cuánto levantar un ambiente muy oscuro.
+- **Dream 2** (`fx:dream2`, `fx:dream2-sujeto`): look nuevo aparte, sacado de los 14 ejemplos del usuario; ocupa el hueco de los 11 antiguos. El usuario ha dicho que se quedan los dos. La foto se separa en luz cálida (farolas, atardecer, piel) y ambiente frío (cielo, sombras, gris); cada parte se desenfoca y se revela con la escala de color medida en los ejemplos (`D2_*` en el .metal) y las dos se suman como luz. `StyleFX.sense` mira la foto en pequeño: exposición, balance, desde dónde algo es cálido y cuánto levantar un ambiente muy oscuro.
   - Corregido al probarlo en fotos de verdad (23-12): la piel ya no sale azul (`d2Warm` mira también el color sin corregir), las luces quemadas toman el color de su alrededor (`burnt`), lo grande y claro no es una lámpara (`lamp`), y desenfoca un tercio menos. Desenfoque llega a 200 en Dream 2. `dream12.py` es el punto de partida y no lleva estos ajustes: manda el .metal.
 - **Ruido** (`fxGrain`, 0 a 200; 100 = el del look) en Dream e Impreso. El Desenfoque ya bajaba a 0.
 - **Fuera de la lista los 11 Dream antiguos** (`look:dream:…`). Siguen en `ui.json` para las fotos que los usan; si la foto abierta lleva uno, sale en «En esta foto».
