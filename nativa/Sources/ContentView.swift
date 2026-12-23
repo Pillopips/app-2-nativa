@@ -1002,6 +1002,8 @@ struct FocusPanel: View {
     private func setOption(_ o: OptionRow, _ k: Int) {
         guard let i = ParamTable.index[o.id] else { return }
         model.setShown(i, Float(o.zeroIs > 0 ? k + 1 : k))
+        // Fino, Medio y Grueso solo cambiaban el tamaño un 10 %: cada uno pone el suyo (se ve en «Tamaño», y se puede retocar)
+        if o.id == "dzGrainMode", let z = ParamTable.index["dzGrainSize"], k < 4 { model.setShown(z, [0.6, 1, 1.25, 1][k]) }
         model.commit()
     }
 

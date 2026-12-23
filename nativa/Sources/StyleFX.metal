@@ -30,6 +30,7 @@ struct FXU {
     float ugAmt, ugColor, ugSh, ugMid, ugHi;   // grano del usuario (encima del look, no lo toca el look)
     float ugLod, ugGain, ugScale, ugAmpL;      // nivel de la textura, ganancia, px de la foto completa por px de salida, fuerza por tamaño
     float wbR, wbG, wbB, warm0, lift;          // Dream: balance de la foto, desde dónde cuenta como cálido y cuánto se levanta el ambiente
+    float hair, sweep;                         // Impreso: quitar la pared de entre los pelos (0…1) y media anchura del barrido (0…1 del ancho)
 };
 
 inline float3 fxS2L(float3 c) {
@@ -531,11 +532,20 @@ kernel void ghostPut(texture2d<float, access::read> colT [[texture(0)]],
                      texture2d<float, access::sample> d1T [[texture(2)]],
                      texture2d<float, access::sample> d2T [[texture(3)]],
                      texture2d<float, access::write> outT [[texture(4)]],
+                     texture2d<float, access::sample> backT [[texture(5)]],    // (Dream 2) la silueta muy abierta
+                     texture2d<float, access::sample> hueT [[texture(6)]],     // (Dream 2) el color de la escena, aún más desenfocado
                      constant FXU &U [[buffer(0)]],
                      uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
     float3 r = clamp(colT.read(gid).rgb, float3(0.0f), float3(1.0f));
+    if (U.kind > 1.5f) {      // sobre un fondo casi negro la sombra no se distinguía: un poco de luz detrás, del color de la escena
+        float3 h = max(hueT.sample(fxLin, uv).rgb, float3(0.0f)), w = wrapT.sample(fxLin, uv).rgb;
+        float3 c = max(fxL2S(d2Ramp(46.0f, D2_COOL[fxPal(U)])), float3(0.0f));
+        h = mix(h / max(max(h.x, max(h.y, h.z)), 1e-3f), c / max(max(c.x, max(c.y, c.z)), 1e-3f), 0.85f);
+        float dark = 1.0f - fxSstep(0.08f, 0.26f, dot(w, FXW));
+        r += (1.0f - r) * h * (0.19f * dark * fxSstep(0.05f, 0.60f, backT.sample(fxLin, uv).r) * clamp(U.sil, 0.0f, 1.0f));
+    }
     float v = clamp((uv.y - U.ghostY0) / max(U.ghostY1 - U.ghostY0, 1e-3f), 0.0f, 1.0f);
     float k = 0.45f + 0.45f * v * v;
     float D = clamp(1.08f * mix(d1T.sample(fxLin, uv).r, d2T.sample(fxLin, uv).r, k), 0.0f, 1.0f);
@@ -582,6 +592,7 @@ kernel void impSky(texture2d<float, access::sample> workT [[texture(0)]],
                    texture2d<float, access::sample> locT [[texture(1)]],      // color del cielo en cada zona (Lab) y cielo seguro
                    texture2d<float, access::sample> reachT [[texture(2)]],    // hasta dónde puede llegar
                    texture2d<float, access::write> outT [[texture(3)]],
+                   texture2d<float, access::sample> goneT [[texture(4)]],     // el fondo de entre los pelos
                    constant FXU &U [[buffer(0)]],
                    uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
@@ -594,8 +605,53 @@ kernel void impSky(texture2d<float, access::sample> workT [[texture(0)]],
     float dist = sqrt(df.x * df.x + 0.5f * (df.y * df.y + df.z * df.z));
     float a = max(loc.w * fxSstep(0.45f, 0.68f, rt),
                   (1.0f - fxSstep(13.0f, 24.0f, dist)) * fxSstep(0.6f, 0.8f, rt) * reachT.sample(fxLin, uv).r);
-    a = clamp(a, 0.0f, 1.0f);
+    a = clamp(max(a, goneT.sample(fxLin, uv).r * fxSstep(0.0f, 0.02f, U.hair)), 0.0f, 1.0f);
     outT.write(float4(a, 0.0f, f.x, 0.0f), gid);
+}
+
+// 3a) La pared (o el cielo) que se ve entre los pelos: la máscara del sujeto los lleva dentro, y al pintar el fondo se quedaba ese trozo
+//     del color de antes. Se busca lo que es del color del fondo, cerca del borde y en trozos finos, y se quita de la máscara.
+kernel void hairLike(texture2d<float, access::read> photoT [[texture(0)]],
+                     texture2d<float, access::sample> locT [[texture(1)]],      // color del fondo en cada zona (Lab)
+                     texture2d<float, access::read> maskT [[texture(2)]],
+                     texture2d<float, access::sample> farT [[texture(3)]],      // la máscara, σ 3,5 %
+                     texture2d<float, access::write> outT [[texture(4)]],       // parecido al fondo, máscara
+                     texture2d<float, access::write> wallT [[texture(5)]],      // fondo dentro de la máscara, cerca del borde
+                     constant FXU &U [[buffer(0)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
+    float3 loc = locT.sample(fxLin, uv).xyz, d = fxRgb2Lab(fxClean(photoT.read(gid).rgb)) - loc;
+    // una pared de color se reconoce aunque esté en sombra; en una gris hay que afinar más
+    float v = fxSstep(10.0f, 32.0f, length(loc.yz)), dl = d.x / (d.x < 0.0f ? 5.0f + 15.0f * v : 5.0f + 9.0f * v), dc = length(d.yz) / (4.0f + 13.0f * v);
+    float like = 1.0f - fxSstep(0.7f, 1.25f, sqrt(dl * dl + dc * dc)), m = maskT.read(gid).r;
+    outT.write(float4(like, m, 0.0f, 1.0f), gid);
+    wallT.write(float4(like * m * (1.0f - fxSstep(0.88f, 0.99f, farT.sample(fxLin, uv).r)) * U.hair), gid);
+}
+kernel void hairEdge(texture2d<float, access::read> aT [[texture(0)]],
+                     texture2d<float, access::read> bT [[texture(1)]],          // lo mismo, σ 0,4 %
+                     texture2d<float, access::write> outT [[texture(2)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float4 a = aT.read(gid);
+    outT.write(float4(fabs(a.r - bT.read(gid).r) * a.g, a.g, 0.0f, 1.0f), gid);
+}
+kernel void hairPut(texture2d<float, access::read> maskT [[texture(0)]],
+                    texture2d<float, access::read> wallT [[texture(1)]],
+                    texture2d<float, access::read> thick1T [[texture(2)]],      // los trozos gruesos (no son huecos entre pelos): 2 % y 6 %
+                    texture2d<float, access::read> thick2T [[texture(3)]],
+                    texture2d<float, access::sample> nearT [[texture(4)]],      // la máscara, σ 1 %
+                    texture2d<float, access::sample> edgeT [[texture(5)]],      // cuánto borde fino hay alrededor
+                    texture2d<float, access::write> outT [[texture(6)]],
+                    texture2d<float, access::write> goneT [[texture(7)]],       // lo que se ha quitado: es fondo, y se pinta como él
+                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
+    float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height()), e = edgeT.sample(fxLin, uv).rg;
+    float rim = (1.0f - fxSstep(0.90f, 0.99f, nearT.sample(fxLin, uv).r)) * (1.0f - clamp(thick1T.read(gid).r, 0.0f, 1.0f));
+    float strands = fxSstep(0.05f, 0.11f, e.x / max(e.y, 0.2f)) * (1.0f - clamp(thick2T.read(gid).r, 0.0f, 1.0f));
+    float gone = wallT.read(gid).r * max(rim, strands);
+    outT.write(float4(clamp(maskT.read(gid).r - gone, 0.0f, 1.0f)), gid);
+    goneT.write(float4(clamp(gone, 0.0f, 1.0f)), gid);
 }
 
 // 3b) La luna, el sol y las estrellas: claros, compactos y rodeados de cielo. Se apartan para que el cielo pintado no los tape y
@@ -615,7 +671,7 @@ kernel void impSpeck(texture2d<float, access::read> brightT [[texture(0)]],
 }
 // Salida: cielo, brillo · luna, brillo, luna o estrella.
 kernel void impMoon(texture2d<float, access::read> skyT [[texture(0)]],
-                    texture2d<float, access::read> speckT [[texture(1)]],
+                    texture2d<float, access::sample> speckT [[texture(1)]],
                     texture2d<float, access::sample> noiseT [[texture(2)]],       // lo mismo muy suavizado: lo que pone el ruido de la foto
                     texture2d<float, access::sample> nearT [[texture(3)]],        // el cielo, σ 1,2 %
                     texture2d<float, access::sample> locT [[texture(4)]],
@@ -626,10 +682,21 @@ kernel void impMoon(texture2d<float, access::read> skyT [[texture(0)]],
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
     float4 s = skyT.read(gid);
-    float star = fxSstep(7.0f, 20.0f, speckT.read(gid).r - 2.5f * noiseT.sample(fxLin, uv).r)
-               * fxSstep(0.975f, 0.995f, nearT.sample(fxLin, uv).r) * (1.0f - fxSstep(U.yh - 0.03f, U.yh, uv.y));
+    float sk = speckT.sample(fxLin, uv).r, locL = locT.sample(fxLin, uv).x;
+    float star = fxSstep(7.0f, 20.0f, sk - 2.5f * noiseT.sample(fxLin, uv).r)
+               * fxSstep(0.975f, 0.995f, nearT.sample(fxLin, uv).r) * (1.0f - fxSstep(U.yh - 0.03f, U.yh, uv.y))
+               * (1.0f - fxSstep(44.0f, 56.0f, locL));              // de día no hay estrellas: son claros de las nubes
+    if (star > 0.0f) {                                              // un cable iluminado sigue por los dos lados; una estrella, no
+        float2 px = float2(1.0f, U.workW / U.workH) * 0.0065f;
+        float line = 0.0f;
+        for (int i = 0; i < 12; i++) {
+            float2 d = float2(cos(float(i) * 0.2618f), sin(float(i) * 0.2618f)) * px;
+            line = max(line, min(speckT.sample(fxLin, uv + d).r, speckT.sample(fxLin, uv - d).r));
+        }
+        star *= 1.0f - fxSstep(0.05f, 0.22f, (line - 1.5f * noiseT.sample(fxLin, uv).r) / max(sk, 1.0f));
+    }
     float2 mo = moonT.sample(fxLin, uv).rg;
-    float moon = clamp(mo.x, 0.0f, 1.0f) * fxSstep(0.34f, 0.66f, (s.b - locT.sample(fxLin, uv).x) / max(mo.y, 8.0f));
+    float moon = clamp(mo.x, 0.0f, 1.0f) * fxSstep(0.34f, 0.66f, (s.b - locL) / max(mo.y, 8.0f));
     float a = max(star, moon);
     outT.write(float4(s.r, s.b * a, s.b, a), gid);
 }
@@ -776,7 +843,13 @@ kernel void impMove(texture2d<float, access::read> gT [[texture(0)]],
     float3 wide = wd.rgb / max(wd.a, 1e-3f);
     float3 M = n.a > 0.02f ? n.rgb / n.a : wide;
     M = mix(wide, M, fxSstep(0.0f, 0.25f, n.a));
-    M = 0.86f * M + 0.14f * gT.read(gid).rgb;                 // un poco de la foto quieta: se reconoce la escena
+    // un poco de la foto quieta: se reconoce la escena. Algo oscuro y fino (un poste, una farola) con claro a los dos lados se
+    // borraba entero al barrer: de eso queda más.
+    float3 G = gT.read(gid).rgb;
+    float4 nl = moveT.sample(fxLin, uv - float2(U.sweep, 0.0f)), nr = moveT.sample(fxLin, uv + float2(U.sweep, 0.0f));
+    float side = min(dot(nl.rgb, FXW) / max(nl.a, 0.05f), dot(nr.rgb, FXW) / max(nr.a, 0.05f));
+    float pole = fxSstep(0.50f, 0.88f, 1.0f - dot(G, FXW) / max(side, 1e-3f)) * fxSstep(0.03f, 0.12f, side) * fxSstep(0.004f, 0.012f, U.sweep);
+    M = mix(M, G, 0.14f + 0.34f * pole);
     float gain = min(7.0f, 0.03f / max(meanT.read(uint2(0, 0)).a, 1e-4f));
     float3 lit = (litMoveT.read(gid).rgb * gain + 0.6f * litT.read(gid).rgb) * (1.0f - 0.9f * sp);
     M = max(M + lit, float3(0.0f));
@@ -921,6 +994,20 @@ inline float fxTonalW(float l, float gs, float gm, float gh) {
     return gs * ws + gm * wm + gh * wh;
 }
 
+// Grano del papel: al ampliar mucho se veían manchas con aristas (la textura estirada). Aquí se estira redondeada y, cuando la salida es
+// más grande que el grano, encima va otro más fino: de lejos no cambia, y de cerca sigue siendo grano.
+inline float fxPaperGrain(texture2d<float, access::sample> t, float2 p, float gs, float lod) {
+    float plain = t.sample(fxRep, p / 2048.0f, level(lod)).r;
+    if (gs > 0.95f) return plain;
+    float2 s = p - 0.5f, i = floor(s), f = s - i, r = 1.0f - f;
+    float2 w0 = r * r * r / 6.0f, w3 = f * f * f / 6.0f, w1 = 2.0f / 3.0f - f * f * (1.0f - 0.5f * f), w2 = 1.0f - w0 - w1 - w3;
+    float2 g0 = w0 + w1, g1 = w2 + w3, a = (i - 0.5f + w1 / g0) / 2048.0f, b = (i + 1.5f + w3 / g1) / 2048.0f;
+    float soft = g0.y * (g0.x * t.sample(fxRep, a, level(0.0f)).r + g1.x * t.sample(fxRep, float2(b.x, a.y), level(0.0f)).r)
+               + g1.y * (g0.x * t.sample(fxRep, float2(a.x, b.y), level(0.0f)).r + g1.x * t.sample(fxRep, b, level(0.0f)).r);
+    float fine = t.sample(fxRep, float2(p.y, p.x) * 1.9f / 2048.0f + 0.37f, level(0.0f)).r;
+    return mix(plain, 1.12f * soft, 1.0f - fxSstep(0.7f, 0.95f, gs)) + 0.68f * fine * (1.0f - fxSstep(0.52f, 0.85f, gs));
+}
+
 kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
                     texture2d<float, access::read> origT [[texture(1)]],
                     texture2d<float, access::sample> noiseT [[texture(2)]],
@@ -959,17 +1046,18 @@ kernel void fxFinal(texture2d<float, access::sample> fxT [[texture(0)]],
         r = clamp(r + d * keep * 0.85f, float3(0.0f), float3(1.0f));
     }
     // grano gris, del tamaño medido en las referencias (se genera a su escala y se lleva al tamaño de la salida)
-    float refW = U.grainRef;
-    float2 q = float2(gid) * (refW / sz.x) / 2048.0f;
-    float lod = max(0.0f, log2(refW / sz.x));
-    float n = noiseT.sample(fxRep, q, level(lod)).r;
+    // (Dream lo lleva por el ancho; en Dream 2 e Impreso va por el lado corto: igual en vertical que en apaisado)
+    float refW = U.grainRef, gs = refW / (U.kind < 0.5f ? sz.x : min(sz.x, sz.y));
+    float2 q = float2(gid) * gs / 2048.0f;
+    float lod = max(0.0f, log2(gs));
+    float n = print ? fxPaperGrain(noiseT, float2(gid) * gs, gs, lod) : noiseT.sample(fxRep, q, level(lod)).r;
     float amp;
     if (print) amp = fxInterp(clamp(max(r.x, max(r.y, r.z)), 0.0f, 1.0f), IG_V, IG_S, 8);
     else if (U.kind < 0.5f) amp = fxInterp(clamp(dot(r, FXW), 0.0f, 1.0f) * 255.0f, DG_V, DG_S, 10);
     else amp = fxInterp(clamp(dot(r, FXW), 0.0f, 1.0f) * 255.0f, D2N_V, D2N_S, 10) * D2_GR[fxPal(U)];
     r += n * amp * U.grainAmt / 255.0f;
     if (print) {                                            // motas blancas de la imprenta (unas pocas por foto)
-        float2 pp = (float2(gid) + 0.5f) * (refW / sz.x) / 128.0f, cell = floor(pp);
+        float2 pp = (float2(gid) + 0.5f) * gs / 128.0f, cell = floor(pp);
         float4 h = fract(sin(float4(dot(cell, float2(127.1f, 311.7f)), dot(cell, float2(269.5f, 183.3f)),
                                     dot(cell, float2(419.2f, 371.9f)), dot(cell, float2(83.7f, 229.1f)))) * 43758.5453f);
         if (h.x < 0.13f) {

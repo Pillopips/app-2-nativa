@@ -114,6 +114,8 @@ final class BrushMask {
     final class Stroke {
         var tiles: [Int: Tile] = [:]
         var cov: [Int: [Float]] = [:]          // cobertura del trazo por losa (0…1)
+        var side: [Int: [UInt8]] = [:]         // lo mismo según el lado por el que pasó el pincel (8 lados por píxel, y cuál de ellos es el mayor)
+        var straight: [Float] = []             // lo que una pasada recta deja a los lados, según lo que deja de frente
         var last: (Double, Double)
         var carry = 0.0
         var n = 1
@@ -126,6 +128,17 @@ final class BrushMask {
 
     static func spacing(_ R: Double) -> Double { max(0.6, 0.08 * R) }
     static func alpha(_ R: Double, flow: Double) -> Double { 1 - pow(1 - min(0.97, flow), spacing(R) / (2 * R)) }
+
+    /// Con una pasada recta, un píxel que recibe `i / 255` de frente recibe esto (0…255) en diagonal, por delante y por detrás.
+    private static func straightSides(_ feather: Double) -> [Float] {
+        func w(_ d: Double) -> Double { let t = min(1, max(0, (1 - d) / feather)); return t * t * (3 - 2 * t) }
+        var out = [Float](repeating: 0, count: 256), d = 1.0
+        for i in 0..<256 {
+            while d > 0, w(d) < Double(i) / 255 { d -= 0.002 }
+            out[i] = Float(w(2.55 * max(0, d)) * 255 + 6)
+        }
+        return out
+    }
 
     private func touch(_ S: Stroke, _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) {
         let T = BrushMask.tile
@@ -140,6 +153,7 @@ final class BrushMask {
     /// Un toque del pincel. Cada trazo lleva su «cobertura» (lo más cerca del centro que ha pasado el pincel por cada píxel):
     /// el píxel queda en (valor al empezar el trazo) → (destino) × opacidad × cobertura. Así un trazo es suave y uniforme
     /// (repasar dentro del mismo trazo no lo va oscureciendo a manchas) y los trazos nuevos se suman poco a poco, como en VSCO.
+    /// Al rellenar un cielo en zigzag, entre dos pasadas vecinas se suma lo que llega por cada lado: si no, quedaban franjas de luz.
     func stamp(_ S: Stroke, _ cx: Double, _ cy: Double, _ R: Double, _ a: Double, _ b: Brush) {
         lock.lock(); defer { lock.unlock() }
         let x0 = max(0, Int(floor(cx - R))), x1 = min(w, Int(ceil(cx + R)) + 1)
@@ -149,41 +163,65 @@ final class BrushMask {
         let feather = max(0.02, b.soft * 0.98, 1.2 / R), R2 = R * R
         let op = Float(min(1, max(0, b.op)))
         let T = BrushMask.tile
+        if S.straight.isEmpty { S.straight = BrushMask.straightSides(feather) }
+        let straight = S.straight
         for ty in (y0 / T)...((y1 - 1) / T) {
             for tx in (x0 / T)...((x1 - 1) / T) {
                 let key = ty * 8192 + tx
                 guard let tl = S.tiles[key] else { continue }
                 let tw = tl.x1 - tl.x0, tn = tw * (tl.y1 - tl.y0)
                 var cv = S.cov.removeValue(forKey: key) ?? [Float](repeating: 0, count: tn)
+                var sd = S.side.removeValue(forKey: key) ?? [UInt8](repeating: 0, count: tn * 9)
                 let ya = max(y0, tl.y0), yb = min(y1, tl.y1), xa = max(x0, tl.x0), xb = min(x1, tl.x1)
                 if ya < yb && xa < xb {
-                    for y in ya..<yb {
-                        let dy = Double(y) + 0.5 - cy, dy2 = dy * dy
-                        if dy2 >= R2 { continue }
-                        for x in xa..<xb {
-                            let dx = Double(x) + 0.5 - cx, d2 = dx * dx + dy2
-                            if d2 >= R2 { continue }
-                            var t = (1 - d2.squareRoot() / R) / feather
-                            if t > 1 { t = 1 }
-                            let wg = Float(t * t * (3 - 2 * t))
-                            let q = (y - tl.y0) * tw + (x - tl.x0)
-                            if wg <= cv[q] { continue }
-                            cv[q] = wg
-                            let c = op * wg
-                            let v0 = tl.before[q], k0 = tl.before[tn + q]
-                            let i = y * w + x
-                            var nv = f[i], nk = s[i]
-                            switch b.mode {
-                            case .light: nv = v0 + (1 - v0) * c
-                            case .dark: nv = v0 + (-1 - v0) * c
-                            case .skin: nk = k0 + (1 - k0) * c
-                            case .erase: nv = v0 * (1 - c); nk = k0 * (1 - c)
+                    cv.withUnsafeMutableBufferPointer { cv in sd.withUnsafeMutableBufferPointer { sd in tl.before.withUnsafeBufferPointer { before in
+                        for y in ya..<yb {
+                            let dy = Double(y) + 0.5 - cy, dy2 = dy * dy
+                            if dy2 >= R2 { continue }
+                            for x in xa..<xb {
+                                let dx = Double(x) + 0.5 - cx, d2 = dx * dx + dy2
+                                if d2 >= R2 { continue }
+                                let q = (y - tl.y0) * tw + (x - tl.x0)
+                                if cv[q] >= 1 { continue }
+                                var t = (1 - d2.squareRoot() / R) / feather
+                                if t > 1 { t = 1 }
+                                let wg = Float(t * t * (3 - 2 * t))
+                                // de qué lado queda el píxel: 0 derecha, 2 abajo, 4 izquierda, 6 arriba y las diagonales entre medias
+                                let ax = abs(dx), ay = abs(dy), k: Int
+                                if ay < 0.4142 * ax { k = dx > 0 ? 0 : 4 }
+                                else if ax < 0.4142 * ay { k = dy > 0 ? 2 : 6 }
+                                else if dy > 0 { k = dx > 0 ? 1 : 3 }
+                                else { k = dx > 0 ? 7 : 5 }
+                                let o = q * 9, w8 = UInt8(wg * 255 + 0.5)
+                                if w8 > sd[o + k] {
+                                    sd[o + k] = w8
+                                    if w8 > sd[o + Int(sd[o + 8])] { sd[o + 8] = UInt8(k) }
+                                } else if wg <= cv[q] { continue }
+                                // lo que llega por el lado más cercano, por el de enfrente y, en las esquinas del zigzag, por los otros dos
+                                // (menos lo que ya deja ahí una pasada recta)
+                                let top = Int(sd[o + 8])
+                                let both = Float(sd[o + top]) + Float(sd[o + (top + 4) & 7])
+                                let turn = max(0, Float(min(sd[o + (top + 2) & 7], sd[o + (top + 6) & 7])) - straight[Int(sd[o + top])])
+                                let cw = min(1, max(wg, (both + turn) / 255))
+                                if cw <= cv[q] { continue }
+                                cv[q] = cw
+                                let c = op * cw
+                                let v0 = before[q], k0 = before[tn + q]
+                                let i = y * w + x
+                                var nv = f[i], nk = s[i]
+                                switch b.mode {
+                                case .light: nv = v0 + (1 - v0) * c
+                                case .dark: nv = v0 + (-1 - v0) * c
+                                case .skin: nk = k0 + (1 - k0) * c
+                                case .erase: nv = v0 * (1 - c); nk = k0 * (1 - c)
+                                }
+                                set(i, nv, nk)
                             }
-                            set(i, nv, nk)
                         }
-                    }
+                    } } }
                 }
                 S.cov[key] = cv
+                S.side[key] = sd
             }
         }
         if b.mode != .erase { any = true }

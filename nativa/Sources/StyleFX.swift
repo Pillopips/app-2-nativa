@@ -89,6 +89,7 @@ struct FXUniforms {
     var ugAmt: Float = 0, ugColor: Float = 0, ugSh: Float = 1, ugMid: Float = 1, ugHi: Float = 1
     var ugLod: Float = 0, ugGain: Float = 1, ugScale: Float = 1, ugAmpL: Float = 1
     var wbR: Float = 1, wbG: Float = 1, wbB: Float = 1, warm0: Float = 0.1, lift: Float = 1
+    var hair: Float = 0, sweep: Float = 0
 }
 
 /// Grano que ha puesto el usuario: se aplica encima del look (el look no lo desenfoca ni lo cambia).
@@ -112,13 +113,13 @@ final class StyleFX {
     private var pool: [String: MTLTexture] = [:]
     private var poolKey: [String: String] = [:]        // tamaño y look de la vista grande («g») y de las miniaturas («m»)
     private var poolClass = "g"
-    private var skyCache: (px: [Float], sub: [Float], sky: SkyFinder.Sky?)?
+    private var skyCache: (px: [Float], sub: [Float], sky: SkyFinder.Sky?, alike: Float)?
     private static var noiseTex: [Int: MTLTexture] = [:]
     private static let noiseLock = NSLock()
     private var dummy: MTLTexture?
     static let workLong = 1440
     static let anaLong = 256
-    private static let kernels = ["fxPhoto", "maskFit", "maskCoef", "maskFine", "impOwn", "fxPrep", "fxMask", "ghostMask", "ghostCut", "ghostFill", "dreamLight", "dreamTone", "dreamColor", "ghostPut",
+    private static let kernels = ["fxPhoto", "maskFit", "maskCoef", "maskFine", "impOwn", "hairLike", "hairEdge", "hairPut", "fxPrep", "fxMask", "ghostMask", "ghostCut", "ghostFill", "dreamLight", "dreamTone", "dreamColor", "ghostPut",
                                   "d2Light", "d2Bright", "d2Split", "d2Color",
                                   "impPeakY", "impSky", "impBright", "impSpeck", "impMoon", "impFar", "impInk", "impLights", "fxMean", "impCut", "impMove", "impJoin", "impPaper", "fxFinal",
                                   "fxBoxRow", "fxBoxCol"]
@@ -417,8 +418,8 @@ final class StyleFX {
 
     /// Silueta: quita a la persona de la escena (se rellena con lo que la rodea) y prepara su sombra, de borde deshecho.
     private func ghost(_ cb: MTLCommandBuffer, _ lin0: MTLTexture, mask: MTLTexture?, sub: [Float], aw: Int, ah: Int, u: inout FXUniforms) throws
-        -> (scene: MTLTexture, soft: MTLTexture?, softer: MTLTexture?) {
-        guard u.sil > 0 else { return (lin0, nil, nil) }
+        -> (scene: MTLTexture, soft: MTLTexture?, softer: MTLTexture?, back: MTLTexture?) {
+        guard u.sil > 0 else { return (lin0, nil, nil, nil) }
         let ww = lin0.width, wh = lin0.height, fw = Float(ww), noMem = EngineError.msg("Sin memoria para el look")
         // de la cabeza a los pies
         var y0 = 0, y1 = ah - 1
@@ -441,7 +442,8 @@ final class StyleFX {
         let gs = min(1, max(0.25, (u.ghostY1 - u.ghostY0) / 0.55))
         let gh1 = blur(cb, m, sigma: 0.010 * gs * fw, tag: "ghD1", same: true)
         let gh2 = blur(cb, m, sigma: 0.030 * gs * fw, tag: "ghA", same: true).flatMap { box(cb, $0, kw: StyleFX.odd(0.03 * fw), kh: 1, tag: "ghD2") }
-        return (filled, gh1, gh2)
+        let gh3 = u.kind > 1.5 ? blur(cb, m, sigma: 0.075 * gs * fw, tag: "ghD3") : nil       // la luz de detrás (solo en Dream 2)
+        return (filled, gh1, gh2, gh3)
     }
 
     /// `photo` = la foto original sin ajustes; `softened` = cuánto la ha desenfocado ya el revelado (σ en fracción del ancho).
@@ -520,7 +522,7 @@ final class StyleFX {
             u.kind = 2; u.grainRef = 2000; u.ca = -0.002
             u.hdrGain = place.frame ? 0 : 1.1
             kernel(cb, "d2Light", tex: [work, lin0], u: u, w: ww, h: wh)
-            let (lin, gh1, gh2) = try ghost(cb, lin0, mask: mask, sub: sub, aw: aw, ah: ah, u: &u)
+            let (lin, gh1, gh2, gh3) = try ghost(cb, lin0, mask: mask, sub: sub, aw: aw, ah: ah, u: &u)
             guard let br = tex("d2V", ww, wh), let X = tex("d2X", ww, wh), let Y = tex("d2Y", ww, wh), let Z = tex("d2Z", ww, wh) else { throw noMem }
             kernel(cb, "d2Bright", tex: [lin, br], u: u, w: ww, h: wh)
             let around = blur(cb, br, sigma: 0.05 * fw, tag: "d2S")
@@ -531,7 +533,8 @@ final class StyleFX {
             kernel(cb, "d2Color", tex: [a, b, n1, n2, n3, near, mask, T], u: u, w: ww, h: wh)
             if u.sil > 0, let d1 = gh1, let d2 = gh2, let S = tex("S", ww, wh) {
                 let wrap = blur(cb, T, sigma: 0.05 * fw, tag: "wrap")
-                kernel(cb, "ghostPut", tex: [T, wrap, d1, d2, S], u: u, w: ww, h: wh)
+                let hue = blur(cb, T, sigma: 0.17 * fw, tag: "d2N3")
+                kernel(cb, "ghostPut", tex: [T, wrap, d1, d2, S, gh3, hue], u: u, w: ww, h: wh)
                 result = S
             }
         case .dream:
@@ -541,7 +544,7 @@ final class StyleFX {
             u.kind = 0; u.grainRef = 1100; u.vig = 0.5; u.ca = 0.003
             u.hdrGain = place.frame ? 0 : 1.1
             kernel(cb, "fxPrep", tex: [work, lin0], u: u, w: ww, h: wh)
-            let (lin, gh1, gh2) = try ghost(cb, lin0, mask: mask, sub: sub, aw: aw, ah: ah, u: &u)
+            let (lin, gh1, gh2, _) = try ghost(cb, lin0, mask: mask, sub: sub, aw: aw, ah: ah, u: &u)
             guard let light = tex("light", ww, wh) else { throw noMem }
             kernel(cb, "dreamLight", tex: [lin, light], w: ww, h: wh)
             let sb = box(cb, light, kw: StyleFX.odd(0.14 * fw), kh: 1, tag: "sbox")
@@ -574,24 +577,43 @@ final class StyleFX {
             // cielo (se guarda: al mover un deslizador del look la foto de debajo es la misma)
             var skyLoc: MTLTexture?, skyReach: MTLTexture?, skyMoon: MTLTexture?
             if sky > 0 {
-                let found: SkyFinder.Sky?
+                let found: SkyFinder.Sky?, alike: Float
                 let pp = read(anaP, channels: 4)
-                if let c = skyCache, c.px == pp, c.sub == sub { found = c.sky } else {
+                if let c = skyCache, c.px == pp, c.sub == sub { found = c.sky; alike = c.alike } else {
                     found = SkyFinder.find(pp, aw, ah, subject: sub, indoor: indoor)
-                    skyCache = (pp, sub, found)
+                    alike = found.map { SkyFinder.shared(pp, aw, ah, sky: $0, subject: sub) } ?? 1
+                    skyCache = (pp, sub, found, alike)
                 }
                 if let f = found, let a = tex("skyLoc", aw, ah, shared: true), let b = tex("skyReach", aw, ah, .r16Float, shared: true),
                    let c = tex("skyMoon", aw, ah, shared: true) {
                     write(f.loc, a, channels: 4); write(f.reach, b, channels: 1); write(f.moon, c, channels: 4)
                     skyLoc = a; skyReach = b; skyMoon = c
                     u.skyOn = 1; u.yh = f.horizon
+                    if mask != nil, sharp > 0 { u.hair = 1 - alike }
                 }
+            }
+            // la pared que se ve entre los pelos se quita de la máscara del sujeto
+            var gone: MTLTexture?
+            if u.hair > 0.01, let m0 = mask, let loc = skyLoc, let far = blur(cb, m0, sigma: 0.035 * fw, tag: "hrF"), let near = blur(cb, m0, sigma: 0.010 * fw, tag: "hrN", same: true),
+               let like = tex("hrL", ww, wh), let wall = tex("hrW", ww, wh, .r16Float), let ed = tex("hrE", ww, wh), let t0 = tex("hrA", ww, wh, .r16Float),
+               let t1 = tex("hrB", ww, wh, .r16Float), let t2 = tex("hrC", ww, wh, .r16Float), let out = tex("hrO", ww, wh, .r16Float), let g = tex("hrX", ww, wh, .r16Float) {
+                kernel(cb, "hairLike", tex: [photoW, loc, m0, far, like, wall], u: u, w: ww, h: wh)
+                kernel(cb, "hairEdge", tex: [like, blur(cb, like, sigma: 0.004 * fw, tag: "hrS", same: true), ed], w: ww, h: wh)
+                let edges = blur(cb, ed, sigma: 0.014 * fw, tag: "hrG", same: true)
+                let size = min(1, max(0.3, (sub.reduce(0) { $0 + ($1 > 0.5 ? 1 : 0) } / Float(max(1, sub.count))).squareRoot() / 0.35))
+                for (part, o) in [(Float(0.02), t1), (Float(0.06), t2)] {
+                    let r = StyleFX.odd(part * fw * size)
+                    MPSImageAreaMin(device: device, kernelWidth: r, kernelHeight: r).encode(commandBuffer: cb, sourceTexture: wall, destinationTexture: t0)
+                    MPSImageAreaMax(device: device, kernelWidth: r, kernelHeight: r).encode(commandBuffer: cb, sourceTexture: t0, destinationTexture: o)
+                }
+                kernel(cb, "hairPut", tex: [m0, wall, t1, t2, near, edges, out, g], w: ww, h: wh)
+                mask = out; gone = g
             }
             kernel(cb, "fxPrep", tex: [work, lin0], u: u, w: ww, h: wh)
             guard let sky0 = tex("sky0", ww, wh), let G = tex("G", ww, wh), let S = tex("S", ww, wh), let E = tex("E", ww, wh), let cut = tex("cut", ww, wh),
                   let yp = tex("yp", ww, wh, .r16Float), let er = tex("er", ww, wh, .r16Float), let op = tex("open", ww, wh, .r16Float),
                   let M = tex("M", ww, wh) else { throw noMem }
-            kernel(cb, "impSky", tex: [photoW, skyLoc, skyReach, sky0], u: u, w: ww, h: wh)
+            kernel(cb, "impSky", tex: [photoW, skyLoc, skyReach, sky0, gone], u: u, w: ww, h: wh)
             // la luna, el sol y las estrellas se apartan del cielo que se va a pintar
             var sky1 = sky0
             var far: MTLTexture?, s022: MTLTexture?, s006: MTLTexture?
@@ -628,6 +650,7 @@ final class StyleFX {
             // movimiento de cámara
             let motion: Float = sky == 1 ? 0.02 : (sky == 2 ? 0.065 : 0.04)
             let mv = StyleFX.odd(motion * fw * bk)
+            u.sweep = 0.5 * motion * bk
             guard let Gs = blur(cb, G, sigma: 0.0016 * fw, tag: "Gs", same: true) else { throw noMem }
             kernel(cb, "impCut", tex: [Gs, mask, cut], u: u, w: ww, h: wh)
             let moved = box(cb, cut, kw: max(3, mv), kh: 1, tag: "moved")

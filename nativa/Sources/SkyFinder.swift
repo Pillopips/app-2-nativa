@@ -230,24 +230,36 @@ enum SkyFinder {
         func pct(_ v: [Float], _ q: Float) -> Float { let s = v.sorted(); return s.isEmpty ? 0 : s[Int(q * Float(s.count - 1))] }
         var stamp = [Int32](repeating: 0, count: n), id: Int32 = 0       // 3k+1 dentro, 3k+2 pegado, 3k+3 a dos píxeles
         let steps: [Float] = [45, 30, 20, 13, 9]
+        // Se apuntan primero y se decide al final: varios trozos claros sueltos en un cielo de día son claros de las nubes (o letreros),
+        // no la luna, y entonces tampoco cuentan los círculos pequeños poco marcados.
+        var wires = 0, small: [Int] = []
+        var finds: [(ob: [Int], around: [Int], day: Bool, weak: Bool, scrap: Bool)] = []
+        func add(_ o: [Int], _ a: [Int], day: Bool = false, weak: Bool = false, scrap: Bool = false) {
+            for i in o { ob[i] = 1 }
+            finds.append((o, a, day, weak, scrap))
+        }
         // las lunas grandes, por su borde redondo: así salen enteras aunque una nube apague un trozo o las cruce una rama o una veleta
         for c in discs(L0, sky2, pm, w, h, yh) {
             let rr = c.r * 1.3 + 2.5
+            var o: [Int] = [], ar: [Int] = []
             for y in max(0, Int(c.y - rr))...min(h - 1, Int(c.y + rr) + 1) { for x in max(0, Int(c.x - rr))...min(w - 1, Int(c.x + rr) + 1) {
                 let i = y * w + x, d = ((Float(x) - c.x) * (Float(x) - c.x) + (Float(y) - c.y) * (Float(y) - c.y)).squareRoot()
                 guard d < rr, L0[i] > c.out - 6 else { continue }
-                around[i] = 1
-                if d < c.r + 0.3 { ob[i] = 1 }
+                ar.append(i)
+                if d < c.r + 0.3 { o.append(i) }
             } }
+            add(o, ar, day: c.out > 50, weak: c.r < 0.06 * Float(w))
         }
-        for c in dots(L0, m, pm, w, h, yh) {
+        for c in dots(L0, m, pm, w, h, yh) where c.out > 50 || c.up > 18 {        // de noche la luna destaca mucho más
             let rr = Int(c.r * 1.3 + 3)
+            var o: [Int] = [], ar: [Int] = []
             for y in max(0, c.y - rr)...min(h - 1, c.y + rr) { for x in max(0, c.x - rr)...min(w - 1, c.x + rr) {
                 let d = Float((x - c.x) * (x - c.x) + (y - c.y) * (y - c.y)).squareRoot(), i = y * w + x
                 guard d < Float(rr) else { continue }
-                around[i] = 1
-                if d < c.r + 0.8, L0[i] > c.out + 0.4 * c.up { ob[i] = 1 }
+                ar.append(i)
+                if d < c.r + 0.8, L0[i] > c.out + 0.4 * c.up { o.append(i) }
             } }
+            add(o, ar, day: c.out > 50, weak: c.up < 25)
         }
         // el sol: lo quemado, compacto y más claro que su resplandor (que no tiene borde: se funde solo con el cielo pintado)
         let hot = (0..<n).map { $0 < min(n, (yh + 1) * w) && near[$0] > 0.5 && pm[$0] < 0.5 && L0[$0] > 96 }
@@ -260,8 +272,7 @@ enum SkyFinder {
             let xs = c.map { $0 % w }, ys = c.map { $0 / w }
             let bw = Float(xs.max()! - xs.min()! + 1), bh = Float(ys.max()! - ys.min()! + 1)
             guard !ring.isEmpty, pct(ring.map { L0[$0] }, 0.7) < 90, max(bw, bh) / min(bw, bh) < 2.2, Float(c.count) > 0.35 * bw * bh else { continue }
-            for p in c { ob[p] = 1 }
-            for i in 0..<n where far[i] > 0.5 && L0[i] > 50 { around[i] = 1 }
+            add(c, (0..<n).filter { far[$0] > 0.5 && L0[$0] > 50 })
         }
         for th in steps {
             let taken = dilate(ob, w, h, 1)
@@ -318,17 +329,57 @@ enum SkyFinder {
                 guard inSky > 0.7, out > 0.55 * lw / ar else { continue }
                 let big = ar > 0.006 * Float(n), tiny = c.count < 12
                 let ok = big ? (q > 0.88 && d > 11 && sharp > 0.16)
-                    : (tiny ? (asp < 2.6 && d > 14) : (q > 0.30 && asp < 3.2 && d > 15 && sharp > 0.20))
+                    : (tiny ? (asp < 2.6 && d > 14) : (q > 0.30 && asp < 3.2 && d > (out < 50 ? 24 : 15) && sharp > 0.20))
                 guard ok else { continue }
-                for p in c { ob[p] = 1 }
+                var line = false                          // un cable iluminado sigue por los dos lados
+                if tiny {
+                    func lit(_ dx: Float, _ dy: Float) -> Bool {
+                        let x = Int((cx + dx).rounded()), y = Int((cy + dy).rounded())
+                        return x >= 0 && x < w && y >= 0 && y < h && L0[y * w + x] - out > 0.35 * d
+                    }
+                    for t in 0..<16 where !line {
+                        let a = Float(t) * Float.pi / 16, r = far2.squareRoot() + 3, c = cos(a), s = sin(a)
+                        line = (lit(r * c, r * s) || lit(1.5 * r * c, 1.5 * r * s)) && (lit(-r * c, -r * s) || lit(-1.5 * r * c, -1.5 * r * s))
+                    }
+                }
                 let rr = far2.squareRoot() * 1.25 + 2.5
+                var halo: [Int] = []
                 for y in max(0, Int(cy - rr))...min(h - 1, Int(cy + rr) + 1) { for x in max(0, Int(cx - rr))...min(w - 1, Int(cx + rr) + 1) {
                     let dx = Float(x) - cx, dy = Float(y) - cy, i = y * w + x
-                    if dx * dx + dy * dy < rr * rr && L0[i] > 0.55 * Lw[i] { around[i] = 1 }
+                    if dx * dx + dy * dy < rr * rr && L0[i] > 0.55 * Lw[i] { halo.append(i) }
                 } }
+                // un punto minúsculo en un cielo claro no es una estrella; lo descartado cuenta como trozo suelto
+                let no = line || (tiny && out > 48 && d < 30)
+                if line { wires += 1 }
+                add(c, no ? [] : halo, day: out > 50, weak: no, scrap: !big)
+                if tiny { small.append(finds.count - 1) }
             }
         }
+        let cloudy = finds.reduce(0) { $0 + ($1.scrap && $1.day ? 1 : 0) } >= 3
+        ob = [Float](repeating: 0, count: n)
+        if wires >= 5 { for i in small { finds[i].weak = true } }          // lo que queda suelto de un cable tampoco es una estrella
+        for f in finds where !(f.scrap && f.weak) && !(cloudy && f.day && (f.scrap || f.weak)) {
+            for i in f.ob { ob[i] = 1 }
+            for i in f.around { around[i] = 1 }
+        }
         return (ob, around)
+    }
+
+    /// ¿Comparten color el sujeto y el fondo? (0…1) Se mira por dentro del sujeto, lejos del borde. Si se parecen (una cara con la misma
+    /// luz que la pared, una camiseta blanca y un cielo gris) no se puede separar por color lo que hay entre los pelos.
+    static func shared(_ px: [Float], _ w: Int, _ h: Int, sky: Sky, subject: [Float]) -> Float {
+        guard subject.count == w * h, sky.loc.count == 4 * w * h else { return 1 }
+        let out = dilate(subject.map { $0 > 0.5 ? 0 : 1 }, w, h, max(2, Int(0.03 * Float(w))))
+        var inside: Float = 0, same: Float = 0
+        for i in 0..<(w * h) where out[i] < 0.5 {
+            let c = StyleFX.lab(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]), a = sky.loc[i * 4 + 1], b = sky.loc[i * 4 + 2]
+            let v = sstep(10, 32, (a * a + b * b).squareRoot()), d = c.0 - sky.loc[i * 4]
+            let dl = d / (d < 0 ? 5 + 15 * v : 5 + 9 * v)
+            let dc = ((c.1 - a) * (c.1 - a) + (c.2 - b) * (c.2 - b)).squareRoot() / (4 + 13 * v)
+            inside += 1
+            if dl * dl + dc * dc < 1 { same += 1 }
+        }
+        return inside < 40 ? 1 : sstep(0.02, 0.038, same / inside)
     }
 
     // MARK: búsqueda
@@ -436,6 +487,23 @@ enum SkyFinder {
                 stack = next
             }
         }
+        // 2b. el agua que refleja el cielo: si a una misma altura se corta el cielo en casi todas las columnas (la línea del mar o de la otra
+        // orilla), lo de abajo no es cielo. Con ramas o postes el corte no es parejo y no pasa.
+        var shore = h
+        for y in 6..<max(7, h - 4) {
+            var up = 0, cut = 0
+            for x in 0..<w where m[(y - 4) * w + x] > 0.5 && m[(y - 5) * w + x] > 0.5 {
+                up += 1
+                if (-2...2).contains(where: { m[(y + $0) * w + x] < 0.5 || E[(y + $0) * w + x] > eT }) { cut += 1 }
+            }
+            guard up > w / 6, Float(cut) > 0.95 * Float(up) else { continue }
+            let low = m[((y + 3) * w)...].reduce(0, +)
+            if low > 0.004 * Float(n) {
+                shore = min(h, y + 1)
+                for i in (shore * w)..<n { m[i] = 0 }
+            }
+            break
+        }
         // 3. nubes y claros: zonas lisas por encima del horizonte, rodeadas de cielo o pegadas arriba
         func rows() -> [Float] { (0..<h).map { y in m[(y * w)..<((y + 1) * w)].reduce(0, +) / W } }
         func horizon(_ f: [Float]) -> (Float, Int) {
@@ -512,6 +580,7 @@ enum SkyFinder {
                 if k < 1 { for x in 0..<w { reach[y * w + x] *= k } }
             }
         }
+        for i in min(n, (shore + 1) * w)..<n { reach[i] = 0; loc[i * 4 + 3] = 0 }
         return Sky(loc: loc, reach: reach, horizon: (Float(yh) + 0.5) / Float(h), moon: moon)
     }
 }
