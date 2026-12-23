@@ -78,7 +78,7 @@ Dream, Dream · sujeto nítido, Impreso 70 (normal, rosa y arcoíris). Se aplica
 - **Memoria:** se sueltan las texturas al cambiar de recorte o look y tras exportar.
 
 ## Cómo probar looks sin el iPhone
-- `tools/looks/`: prototipos en Python y `prueba/main.swift`, que pasa fotos por el motor COMPLETO de la app, con todos los deslizadores, en el Mac de GitHub (workflow «Prueba de los looks», rama `dev`). Las láminas salen en el registro en base64, entre «LAMINA nombre.jpg» y LAMINA-FIN. Si el trabajo sale «cancelled» es que GitHub no tenía Macs libres: relanzarlo.
+- `tools/looks/`: prototipos en Python y `prueba/main.swift`, que pasa fotos por el motor COMPLETO de la app, con todos los deslizadores, en el Mac de GitHub (workflow «Prueba de los looks», rama `dev`). Las láminas salen en el registro en base64, entre «LAMINA nombre.jpg» y LAMINA-FIN. Si el trabajo sale «cancelled» es que GitHub no tenía Macs libres: relanzarlo. Se pide en dos tipos de Mac; basta con que salga uno.
 - `dream12.py` e `imp3.py`: los de la 0.39 (los arreglos de la 0.40 están solo en el .metal). `imp2.py` y `dream3.py` son de la 0.36.
 - `tools/procesador/`: los sombreadores y el buscador de cielo de verdad, sin Mac (rápido; ver su LEEME). `tools/looks/escenas/`: escenas propias, varias con luna.
 - Fotos de prueba: gratuitas de Pexels. Nunca las del usuario. Enseñar solo el resultado.
