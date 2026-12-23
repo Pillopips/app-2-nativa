@@ -35,6 +35,7 @@ struct Extra {
     var frEdge: Float = 0, ftc0: Float = 1, ftc1: Float = 0.6, ftc2: Float = 0.15
     var r0: Float = 0
     var r1: Float = 0, r2: Float = 0, r3: Float = 0, r4: Float = 0, r5: Float = 0, r6: Float = 0, r7: Float = 0
+    var mnX: Float = 0, mnY: Float = 0, mnR: Float = 0, mnT: Float = 0, mnK: Float = 1, mnMid: Float = 1, mnLow: Float = 0, mnRing: Float = 0      // la luna (Moon.fit)
 }
 
 struct ImageStats {
@@ -84,6 +85,7 @@ struct RunExtras {
     var person: MTLTexture? = nil     // máscara de persona de la foto (doble exposición «Relleno»)
     var wide = false                  // colores vivos (P3): devuelve al final la parte del color que no cabe en sRGB
     var baseP3 = false                // la base del HEIC HDR sale ya en P3 (8 bits)
+    var moon: [Float]? = nil          // la luna de la foto y cómo dejarla con este filtro (Moon.fit)
     var hdrK: Float = 1               // cuánto del brillo extra del HDR se aplica (en pantalla, lo que ella puede dar; al guardar, todo)
 }
 
@@ -172,6 +174,24 @@ final class ImageEngine {
         context.render(im, to: g.pixelBuffer, bounds: CGRect(x: 0, y: 0, width: g.width, height: g.height), colorSpace: extSRGB)
     }
 
+    /// La imagen reducida a w × h en RGBA de 8 bits (sRGB), con la fila 0 arriba, como las texturas del sombreador.
+    func pixels(_ img: CIImage, _ w: Int, _ h: Int) -> [UInt8]? {
+        guard let g = makeImage(w, h, eightBit: true) else { return nil }
+        render(img, into: g)
+        CVPixelBufferLockBaseAddress(g.pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(g.pixelBuffer, .readOnly) }
+        guard let p = CVPixelBufferGetBaseAddress(g.pixelBuffer)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let row = CVPixelBufferGetBytesPerRow(g.pixelBuffer)
+        var o = [UInt8](repeating: 255, count: w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w {
+                let i = y * row + x * 4, k = (y * w + x) * 4
+                o[k] = p[i + 2]; o[k + 1] = p[i + 1]; o[k + 2] = p[i]      // BGRA
+            }
+        }
+        return o
+    }
+
     /// Ejecuta el revelado. Con `hdr` escribe `base` y `hdrOut`; si no, `out`.
     func run(src: GPUImage, blur: MTLTexture, lut: MTLTexture?, edit: Edit, stats: ImageStats,
              out: GPUImage?, base: GPUImage?, hdrOut: GPUImage?, hdr: Bool, grain: GrainParams?, fullLong: Float, place: Placement,
@@ -217,6 +237,9 @@ final class ImageEngine {
         x.r0 = extras.dream != nil ? 1 : 0
         x.r1 = extras.maskOn; x.r2 = extras.skinReg
         x.r4 = extras.wide ? 1 : 0; x.r5 = extras.baseP3 ? 1 : 0; x.r6 = 1 - extras.hdrK
+        if let m = extras.moon, m.count == 8 {
+            x.mnX = m[0]; x.mnY = m[1]; x.mnR = m[2]; x.mnT = m[3]; x.mnK = m[4]; x.mnMid = m[5]; x.mnLow = m[6]; x.mnRing = m[7]
+        }
         enc.setTexture(extras.mask ?? d2, index: 15)
         enc.setTexture(extras.person ?? d2, index: 16)
         x.r3 = extras.person != nil ? 1 : 0
@@ -429,6 +452,37 @@ final class DevelopSession {
         return FilterLibrary.shared.texture(for: id, char: edit.fChar, warm: edit.fWarm, device: engine.device)
     }
 
+    // MARK: la luna
+
+    private var moon: Moon?
+    private var moonDone = false
+    private var moonFits: [String: [Float]] = [:]      // por filtro, con su Carácter y su Calidez
+
+    /// La luna de la foto (si hay): se busca una vez, al poner el primer filtro.
+    func findMoon() -> Moon? {
+        if moonDone { return moon }
+        moonDone = true
+        let k = min(1, Double(Moon.side) / Double(max(width, height)))
+        let w = max(1, Int((Double(width) * k).rounded())), h = max(1, Int((Double(height) * k).rounded()))
+        guard let buf = engine.pixels(CIImage(cvPixelBuffer: proxyIn.pixelBuffer, options: [.colorSpace: engine.extSRGB]), w, h) else { return nil }
+        moon = Moon.find(rgba: buf, width: w, height: h)
+        return moon
+    }
+
+    /// Cómo dejar la luna antes de este filtro para que no la queme (nil si no hay luna, no hay filtro o es una doble exposición).
+    private func moonFit(_ edit: Edit) -> [Float]? {
+        guard let id = edit.filterId, edit.strength > 0, !edit.layers.contains(where: { $0.isTake && $0.vis }), let t = lut(for: edit), t.width == 25,
+              let m = findMoon() else { return nil }
+        let key = "\(id)|\((edit.fChar * 10).rounded())|\((edit.fWarm * 10).rounded())"
+        if let f = moonFits[key] { return f }
+        var table = [UInt8](repeating: 0, count: 25 * 25 * 25 * 4)
+        t.getBytes(&table, bytesPerRow: 25 * 4, bytesPerImage: 25 * 25 * 4, from: MTLRegionMake3D(0, 0, 0, 25, 25, 25), mipmapLevel: 0, slice: 0)
+        let f = m.fit(table: table)
+        if moonFits.count > 300 { moonFits = [:] }
+        moonFits[key] = f
+        return f
+    }
+
     private var fullLong: Float { Float(max(width, height)) }
 
     /// Lado largo del recorte a tamaño completo: el grano se mide sobre la foto que sale, como en la web.
@@ -452,6 +506,7 @@ final class DevelopSession {
                         forThumb: Bool = false, wide: Bool = false, baseP3: Bool = false) -> RunExtras {
         var r = RunExtras()
         r.wide = wide; r.baseP3 = baseP3
+        r.moon = moonFit(edit)
         r.frameOn = FrameCanvas.isOn(edit, enabled: !showAll && !(preview && previewNoFrame))
         if Features.brush, !forThumb, let m = mask, m.any || (preview && maskView) {      // las miniaturas de filtros no llevan el pincel
             r.mask = m.texture(device: engine.device)

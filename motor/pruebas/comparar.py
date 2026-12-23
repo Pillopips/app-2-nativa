@@ -5,6 +5,7 @@ import os, sys, json, subprocess, math
 from PIL import Image
 A = os.path.dirname(os.path.abspath(__file__)); RAIZ = os.path.normpath(A + '/../..'); sys.path.insert(0, RAIZ + '/tools/procesador')
 from looks import *
+import luna
 DV, DB = Lib('Develop'), Lib('DreamBake'); R = RAIZ + '/nativa/Resources/'
 PAR = json.load(open(R + 'params.json')); IX = {q['id']: i for i, q in enumerate(PAR)}; FIL = json.load(open(R + 'filters.json')); LOOK = json.load(open(R + 'looks.json')); SUB = json.load(open(R + 'vsub.json')); HB = json.load(open(R + 'hdrbase.json'))
 VS = np.fromfile(R + 'vslut.bin', np.uint8); VC = np.fromfile(R + 'vslut_custom.bin', np.uint8); VB = np.fromfile(R + 'vsub.bin', np.uint8); N = 25 ** 3 * 3
@@ -77,11 +78,11 @@ def original(a, e):
     if marco and o['frFit'] > .5:
         T = min(ow, oh) * (.012 + .2 * o['frThick']); x, p, b = {2: (.85, .85, 2.89), 3: (1.7,) * 3, 4: (1.1, 1.1, 3.6), 5: (1.3,) * 3, 6: (1.25,) * 3, 7: (1, 1, 1.9), 9: (1.9, .35, .35) if oh > ow else (.35, 1.9, 1.9)}.get(round(o['frStyle']), (1, 1, 1)); cw, ch = math.floor(ow + 2 * x * T + .5), math.floor(oh + (p + b) * T + .5)
         if o['frFit'] > 1.5: cw = ch = max(cw, ch)
-    es = fid and not fid.startswith(('look:', 'fx:')); lt = None
-    if es: t = lut(fid, e.get('fChar', 0), e.get('fWarm', 0)); lt = Tex(t.reshape(625, 25, 4))
+    es = fid and not fid.startswith(('look:', 'fx:')); lt = None; mn = [0] * 8
+    if es: t = lut(fid, e.get('fChar', 0), e.get('fWarm', 0)); lt = Tex(t.reshape(625, 25, 4)); mn = luna.extra(luna.busca(luna.reduce(a)), t[:, :3] * 255)
     gt = grano(o, L) if o['grain'] > 0 else None; cv = e.get('curves'); tb = [i % 256 / 255 for i in range(768)]
     if cv: f = [curva(cv.get(k, [[0, 0], [1, 1]])) for k in 'mrgb']; cl = lambda v: min(1, max(0, v)); tb = [cl(f[1 + i // 256](cl(f[0](i % 256 / 255)))) for i in range(768)]
-    hsl = any(abs(o[q]) > .001 for q in o if q.startswith('hsl')); X = [e.get('strength', 1) if es else 0, *cap, *st, hsl, 0, 1, 1, bool(cv), 0, 0, 1, 1, L, ow, oh, *m, 0, 0, piel, 0, 1, 0, cw if marco else 0, ch if marco else 0, 1, 1, 1, marco, marco, 1, .6, .15] + [0] * 8
+    hsl = any(abs(o[q]) > .001 for q in o if q.startswith('hsl')); X = [e.get('strength', 1) if es else 0, *cap, *st, hsl, 0, 1, 1, bool(cv), 0, 0, 1, 1, L, ow, oh, *m, 0, 0, piel, 0, 1, 0, cw if marco else 0, ch if marco else 0, 1, 1, 1, marco, marco, 1, .6, .15] + [0] * 8 + mn
     d = Tex(w=cw, h=ch); T = [src, bl, lt, d, None, None, gt] + [None] * 10; DV('develop', T, cw, ch, [flt(*[o[q['id']] for q in PAR]), flt(*X), flt(*tb), flt(*[0] * 68), flt(*[0] * 63)]); return np.clip(d.a[..., :3], 0, 1)
 
 G = lambda **v: dict(values=v)

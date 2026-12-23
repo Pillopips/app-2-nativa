@@ -121,6 +121,34 @@ do {
     check("Dream sigue siendo el de siempre", StyleFXKind.from("fx:dream") == .dream && LookLibrary.current("fx:dream") == "fx:dream" && LookLibrary.displayName("fx:dream") == "Dream" && StyleFXKind.entries[0].0 == "fx:dream")
     for (k, l) in cams { check("«\(l.title)» de antes sigue estando", LookLibrary.look(for: LookLibrary.id(k, l.title))?.old == true && LookLibrary.current(LookLibrary.id(k, l.title)) == LookLibrary.id(k, l.name)) }
 }
+// 6. La luna: en qué fotos la ve y cómo queda con los filtros (0.42)
+/// Brillo de la luna en un resultado: lo oscuro, lo medio y lo claro.
+func moonLight(_ c: CIImage, _ m: Moon) -> (Float, Float, Float)? {
+    let k = 1024 / max(c.extent.width, c.extent.height), w = Int(c.extent.width * k), h = Int(c.extent.height * k)
+    guard let px = eng.pixels(c, w, h) else { return nil }
+    var v: [Float] = []
+    let r = m.r * Float(max(w, h)) - 1
+    for y in 0..<h { for x in 0..<w {
+        let dx = Float(x) + 0.5 - m.x * Float(w), dy = Float(y) + 0.5 - m.y * Float(h), i = (y * w + x) * 4
+        if dx * dx + dy * dy < r * r { v.append((0.2126 * Float(px[i]) + 0.7152 * Float(px[i + 1]) + 0.0722 * Float(px[i + 2])) / 255) }
+    } }
+    v.sort()
+    return v.count < 9 ? nil : (v[v.count / 10], v[v.count / 2], v[v.count * 9 / 10])
+}
+for (n, s) in sessions {
+    let t0 = Date()
+    guard let m = s.findMoon() else { print("LUNA", n, "no"); continue }
+    print(String(format: "LUNA %@ sí en %.3f,%.3f r=%.4f brillo %.2f relieve %.2f cielo %.2f · %.0f ms", n, m.x, m.y, m.r, m.p50, m.p90 - m.p10, m.ring, Date().timeIntervalSince(t0) * 1000))
+    guard let a = try? s.preview(Edit()), let o = moonLight(a, m) else { continue }
+    var up = 0, flat = 0, all = 0
+    for f in FilterLibrary.shared.filters {
+        guard let b = try? s.preview(edit(f.id)), let q = moonLight(b, m) else { continue }
+        all += 1
+        if q.1 > o.1 + 0.05 { up += 1 }
+        if q.2 - q.0 < 0.5 * (o.2 - o.0) { flat += 1 }
+    }
+    print("LUNA", n, "con", all, "filtros: más clara que en la foto en", up, "· con menos de la mitad del relieve en", flat)
+}
 print("orden:", sessions.map { $0.0 }.joined(separator: ", "))
 print("fallos:", fails)
 exit(fails == 0 ? 0 : 4)

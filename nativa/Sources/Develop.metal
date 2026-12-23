@@ -35,6 +35,9 @@ struct Extra {
     float frEdge; float ftc0; float ftc1; float ftc2; // línea del borde (solo en pantalla) y color del texto
     float r0;                                         // 1 = hay textura de Dream; r4 = 1 colores vivos (P3); r5 = 1 base en P3; r6 = parte del brillo HDR que la pantalla no puede dar
     float r1; float r2; float r3; float r4; float r5; float r6; float r7;
+    // LUNA de la foto (Luna.swift): dónde está (en fracción de la foto; mnR = 0 si no hay), cómo es (brillo medio, el más oscuro y el del
+    // cielo que la rodea) y dónde hay que dejarla antes del filtro: brillo medio mnT y contraste mnK
+    float mnX; float mnY; float mnR; float mnT; float mnK; float mnMid; float mnLow; float mnRing;
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
@@ -567,6 +570,22 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     // Capas «bajo el filtro» (fotos, fugas, polvo): se funden con la foto ANTES del filtro, la exposición y el tono, así el resto del
     // revelado las trata como parte de la imagen (doble exposición real).
     if (LY[0].x > 0.5f) { float3 cl0 = applyLayers(c, fuv, 0, outSize, X.dustLod, pmV, LY, ly0, ly1, ly2, ly3); org += cl0 - c; c = cl0; }
+
+    // LUNA: muchos filtros la aclaran hasta borrarle los mares (para la tabla es solo «algo muy claro»). Antes del filtro se baja lo justo
+    // para que con ESTE filtro no quede más clara que en la foto ni pierda el relieve. Solo dentro del disco; con la foto desenfocada, no.
+    if (X.lutAmt > 0.0f && X.mnR > 0.0f) {
+        float d = length(sp - float2(X.mnX, X.mnY) * size) / (X.mnR * maxdim);
+        float y0 = dot(clamp(wide0, float3(0.0f), float3(1.0f)), LUMA);
+        if (d < 1.35f && y0 > X.mnRing) {
+            float gap = max(X.mnLow - X.mnRing, 1e-3f);
+            float low = max(X.mnT * pow(X.mnLow / X.mnMid, X.mnK), X.mnRing + 0.25f * gap);      // donde queda lo más oscuro de la luna
+            // entre el cielo y la luna (el borde, el halo) la curva sigue recta hasta el cielo: así no sale un cerco oscuro
+            float y1 = y0 > X.mnLow ? max(X.mnT * pow(y0 / X.mnMid, X.mnK), low) : X.mnRing + (y0 - X.mnRing) * (low - X.mnRing) / gap;
+            float w = (1.0f - smoothstep(1.08f, 1.35f, d)) * min(X.lutAmt, 1.0f)
+                    * (1.0f - clamp(P[P_dzBlur] * 8.0f, 0.0f, 1.0f)) * (1.0f - clamp(P[P_dream] * P[P_dreamOp], 0.0f, 1.0f));
+            c *= 1.0f + (y1 / y0 - 1.0f) * w;
+        }
+    }
 
     // Filtro de VSCO: tabla de color 3D (25x25x25) medida en las exportaciones
     if (X.lutAmt > 0.0f) {
