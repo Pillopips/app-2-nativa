@@ -44,7 +44,7 @@ struct Edit: Codable, Equatable {
     var fChar: Float = 0           // Carácter del filtro (−6…+6, como en VSCO)
     var fWarm: Float = 0           // Calidez del filtro (−6…+6)
     var fxSil: Float = 0           // Dream nuevo: personas en silueta (0…1)
-    var fxBlur: Float = 1          // Dream nuevo / Impreso 70: cuánto desenfocan (0…1)
+    var fxBlur: Float = 1          // Dream nuevo / Impreso 70: cuánto desenfocan (0…1; en Dream, hasta 2)
     var fxSharp: Float = 0         // Dream nuevo / Impreso 70: el sujeto nítido (0…1)
     var fxPal = 0                  // Dream nuevo / Impreso 70 arcoíris: paleta elegida (0 = la original)
     var fxGrain: Float = 1         // Dream nuevo / Impreso 70: el ruido que traen (0 = nada, 1 = el suyo, hasta 2)
@@ -85,7 +85,7 @@ extension Edit {
         fChar = (try? c.decodeIfPresent(Float.self, forKey: .fChar)) ?? 0
         fWarm = (try? c.decodeIfPresent(Float.self, forKey: .fWarm)) ?? 0
         fxSil = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxSil)) ?? 0))
-        fxBlur = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxBlur)) ?? 1))
+        fxBlur = min(2, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxBlur)) ?? 1))
         fxSharp = min(1, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxSharp)) ?? 0))
         fxPal = min(max((try? c.decodeIfPresent(Int.self, forKey: .fxPal)) ?? 0, 0), 15)
         fxGrain = min(2, max(0, (try? c.decodeIfPresent(Float.self, forKey: .fxGrain)) ?? 1))

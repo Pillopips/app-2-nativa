@@ -3,43 +3,24 @@ name: Prueba de RAW (varias cámaras)
 on:
   push:
     branches: [dev]
-    paths: ["tools/raw/**", "nativa/Sources/PhotoLoader.swift", ".github/workflows/prueba-raw.yml"]
+    paths: ["tools/raw/**", "nativa/Sources/PhotoLoader.swift", "nativa/Sources/RawSniffer.swift", ".github/workflows/prueba-raw.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  muestras:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - name: RAW libres (CC0, raw.pixls.us)
-        run: |
-          sudo apt-get install -y rsync >/dev/null 2>&1 || true
-          python3 tools/raw/muestras.py raws
-          ls -la raws
-      - uses: actions/upload-artifact@v4
-        with:
-          name: raws
-          path: raws
-          retention-days: 3
-          compression-level: 0
   abrir:
-    needs: muestras
     strategy:
       fail-fast: false
       matrix:
         mac: [macos-15, macos-26]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: raws
-          path: raws
+      - name: RAW de muestra (29 cámaras)
+        run: python3 tools/raw/muestras.py raws
       - name: Compilar el motor de la app para Mac (Catalyst)
         run: |
           SDK=$(xcrun --sdk macosx --show-sdk-path); S=$SDK/System/iOSSupport

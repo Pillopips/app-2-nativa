@@ -33,8 +33,7 @@ for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropert
     let n = f.lastPathComponent
     guard let d = try? Data(contentsOf: f) else { continue }
     // igual que al importar: el tipo sale de los bytes
-    var type: UTType?
-    if let src = CGImageSourceCreateWithData(d as CFData, nil), let t = CGImageSourceGetType(src) { type = UTType(t as String) }
+    let type = PhotoLoader.type(of: d)
     let t0 = Date()
     guard let o = PhotoOpener.open(data: d, typeId: type?.identifier) else {
         print("RAW \(n): NO SE ABRE · tipo \(type?.identifier ?? "desconocido") · \(d.count / 1_000_000) MB"); bad += 1; continue
@@ -58,9 +57,9 @@ for f in try FileManager.default.contentsOfDirectory(at: inDir, includingPropert
         if abs(Float(a.width) / Float(a.height) - Float(g.width) / Float(g.height)) > 0.08 { cmp += " · ENCUADRE DISTINTO" }
     }
     let model = ((o.props[kCGImagePropertyTIFFDictionary as String] as? [String: Any])?[kCGImagePropertyTIFFModel as String] as? String) ?? "?"
-    print(String(format: "RAW %@: %@ · raw %@ · %d × %d · abre %.2f s · exporta %.2f s · JPG %.1f MB · HDR %.1f MB · %@", n, model, o.isRaw ? "sí" : "NO", o.session.width, o.session.height,
+    print(String(format: "RAW %@: %@ · raw %@ · %d × %d · abre %.2f s · exporta %.2f s · JPG %.1f MB · HDR %.1f MB · %@", n, model, o.isRaw ? "sí" : (o.camera ? "NO (JPG de la cámara)" : "NO"), o.session.width, o.session.height,
                  t1.timeIntervalSince(t0), Date().timeIntervalSince(t2), Double(jpg?.count ?? 0) / 1e6, Double(hdr?.count ?? 0) / 1e6, cmp))
-    if !o.isRaw || jpg == nil { bad += 1 }
+    if (!o.isRaw && !o.camera) || jpg == nil { bad += 1 }
     names.append(n); rows.append(row)
     eng.trim()
 }

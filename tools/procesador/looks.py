@@ -49,7 +49,11 @@ W3=np.array([.2126,.7152,.0722])
 def sst(a,b,x): t=np.clip((x-a)/(b-a),0,1); return t*t*(3-2*t)
 def sense(px):
     sm=s2l(np.clip(px[...,:3],0,1)).reshape(-1,3); q=lambda v,f: np.sort(v)[int(f*(len(v)-1))]; y=sm@W3; k=1/max(q(y,.985),2e-2); sm=sm*k; y=y*k
-    m=(y>q(y,.15))&(y<q(y,.85)); m=m if m.sum()>8 else np.ones(len(y),bool); c=np.log(np.array([q(sm[m,i],.5) for i in range(3)])+1e-4); c-=c@np.array([.3,.5,.2]); wb=np.exp(-.42*np.clip(c,-.9,.9)); wb/=wb@W3; sm=sm*wb
+    m=(y>q(y,.15))&(y<q(y,.85)); m=m if m.sum()>8 else np.ones(len(y),bool); z=np.array([.3,.5,.2]); c=np.log(np.array([q(sm[m,i],.5) for i in range(3)])+1e-4); c-=c@z
+    # si lo menos teñido de la foto es casi gris, lo dominante es el color de las cosas (una pared, un letrero), no de la luz: se corrige menos
+    g=np.log(sm+1e-3); g-=(g@z)[:,None]; e=np.abs(g).max(-1); u=(y>.12)&(y<1.5); n=u&(e<=q(e[u],.12)) if u.sum()>8 else m; c2=np.log(np.array([q(sm[n,i],.5) for i in range(3)])+1e-4); c2-=c2@z
+    if c[0]>0 and np.abs(c2).max()<np.abs(c).max(): c=c2
+    wb=np.exp(-.42*np.clip(c,-.9,.9)); wb/=wb@W3; sm=sm*wb
     mx=np.maximum(sm.max(-1),1e-4); md=q((sm[:,0]-sm[:,2])/mx,.5); t0=.10+.26*np.clip(md-.05,0,.5); v=.6*(sm@W3)+.4*mx; so=np.maximum(sst(t0,t0+.5,(sm[:,0]-sm[:,2])/mx),.85*sst(.22,.75,(sm[:,0]-sm[:,1])/mx)); cv=v[so<.5]
     return k,wb,t0,1. if len(cv)<.08*len(v) else float(np.clip((.40/max(q(cv,.75),1e-3))**.62,1,2.7))
 def dream(img,pal=0,strength=1.,mask=None,sharp=0.,sil=0.,noise=1.,blurAmt=1.,out=None):
@@ -61,8 +65,8 @@ def dream(img,pal=0,strength=1.,mask=None,sharp=0.,sil=0.,noise=1.,blurAmt=1.,ou
         sub=cv2.resize(mask,(aw,ah)); on=np.nonzero((sub>.5).any(1))[0]; u.ghostY0,u.ghostY1=(on[0]/ah,(on[-1]+1)/ah) if len(on) else (0,1)
         r=odd(.006*fw); q=amin(amax(m,r),r); gm=T(1); FX('ghostMask',[q,gm],ww,wh); big=amax(gm,r); cut=T(); FX('ghostCut',[lin,big,cut],ww,wh); fl=T(); FX('ghostFill',[lin,big,blur(cut,.03*fw),blur(cut,.08*fw),blur(cut,.2*fw),fl],ww,wh,[u]); lin=fl
         gs=min(1,max(.25,(u.ghostY1-u.ghostY0)/.55)); g1=blur(gm,.010*gs*fw,True); t=blur(gm,.030*gs*fw,True); g2=T(1); FX('fxBoxRow',[t,g2],wh,1,[int_(odd(.03*fw)//2)])
-    br=T(1); FX('d2Bright',[lin,br],ww,wh); X,Y,Z=T(),T(),T(); FX('d2Split',[lin,blur(br,.05*fw),X,Y,Z],ww,wh,[u])
-    R=T(); FX('d2Color',[blur(X,.0126*fw*bk),blur(Y,.0265*fw*bk),blur(Z,.030*fw),blur(Z,.070*fw),blur(Z,.17*fw),blur(X,.0016*fw,True),m,R],ww,wh,[u])
+    br=T(); FX('d2Bright',[lin,br],ww,wh,[u]); X,Y,Z=T(),T(),T(); FX('d2Split',[lin,blur(br,.05*fw),X,Y,Z],ww,wh,[u])
+    R=T(); FX('d2Color',[blur(X,.0085*fw*bk),blur(Y,.0190*fw*bk),blur(Z,.030*fw),blur(Z,.070*fw),blur(Z,.17*fw),blur(X,.0016*fw,True),m,R],ww,wh,[u])
     if u.sil>0: S=T(); FX('ghostPut',[R,blur(R,.05*fw),g1,g2,S],ww,wh,[u]); R=S
     dst=Tex(w=W,h=H); FX('fxFinal',[R,pre,grain('dream2'),dst,None,work,m,None],W,H,[u,flt(0.)]); return dst.a[...,:3]
 def lee(p): return cv2.imread(p)[...,::-1].astype(np.float32)/255

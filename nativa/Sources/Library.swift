@@ -113,6 +113,13 @@ final class Library: ObservableObject {
         persist()
     }
 
+    func setType(_ id: UUID, _ typeId: String?) {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].typeId != typeId else { return }
+        items[i].typeId = typeId
+        dropPreview(id)
+        persist()
+    }
+
     func setHDR(_ id: UUID, _ on: Bool) {
         guard let i = items.firstIndex(where: { $0.id == id }), items[i].hdr != on else { return }
         items[i].hdr = on

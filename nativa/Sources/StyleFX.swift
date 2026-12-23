@@ -290,8 +290,24 @@ final class StyleFX {
         let lo = pct(y, 0.15), hi = pct(y, 0.85)
         var mid = (0..<n).filter { y[$0] > lo && y[$0] < hi }
         if mid.count < 9 { mid = Array(0..<n) }
-        var g = SIMD3<Float>(log(pct(mid.map { c[$0].x }, 0.5) + 1e-4), log(pct(mid.map { c[$0].y }, 0.5) + 1e-4), log(pct(mid.map { c[$0].z }, 0.5) + 1e-4))
-        g -= SIMD3<Float>(repeating: 0.3 * g.x + 0.5 * g.y + 0.2 * g.z)
+        func flat(_ v: SIMD3<Float>) -> SIMD3<Float> { v - SIMD3<Float>(repeating: 0.3 * v.x + 0.5 * v.y + 0.2 * v.z) }
+        func cast(_ ids: [Int]) -> SIMD3<Float> {
+            let r = log(pct(ids.map { c[$0].x }, 0.5) + 1e-4), g = log(pct(ids.map { c[$0].y }, 0.5) + 1e-4), b = log(pct(ids.map { c[$0].z }, 0.5) + 1e-4)
+            return flat(SIMD3<Float>(r, g, b))
+        }
+        func most(_ v: SIMD3<Float>) -> Float { max(abs(v.x), abs(v.y), abs(v.z)) }
+        var g = cast(mid)
+        // si domina lo cálido pero lo menos teñido de la foto es casi gris, es el color de las cosas (una pared, una roca), no el de la luz: se
+        // corrige menos, y la piel no se vuelve azul
+        if g.x > 0 {
+            let lit = (0..<n).filter { y[$0] > 0.12 && y[$0] < 1.5 }
+            if lit.count > 8 {
+                let tint = lit.map { i in most(flat(SIMD3<Float>(log(c[i].x + 1e-3), log(c[i].y + 1e-3), log(c[i].z + 1e-3)))) }
+                let lim = pct(tint, 0.12)
+                let g2 = cast(zip(lit, tint).filter { $0.1 <= lim }.map { $0.0 })
+                if most(g2) < most(g) { g = g2 }
+            }
+        }
         var wb = SIMD3<Float>(exp(-0.42 * min(0.9, max(-0.9, g.x))), exp(-0.42 * min(0.9, max(-0.9, g.y))), exp(-0.42 * min(0.9, max(-0.9, g.z))))
         wb /= luma(wb)
         var rb = [Float](repeating: 0, count: n), rg = rb, v = rb
@@ -446,7 +462,7 @@ final class StyleFX {
         u.dstW = Float(W); u.dstH = Float(H)
         let mask0: MTLTexture? = place.frame ? nil : person
         u.hasMask = mask0 != nil ? 1 : 0
-        u.blurAmt = min(1, max(0, blurAmt))
+        u.blurAmt = min(kind == .dream ? 2 : 1, max(0, blurAmt))       // en Dream se puede subir hasta el doble
         u.sharp = mask0 != nil ? min(1, max(0, sharp)) : 0
         u.pal = Float(pal)
         u.grainAmt = min(2, max(0, noise))           // el ruido del look (se puede quitar o subir)
@@ -500,11 +516,11 @@ final class StyleFX {
             u.hdrGain = place.frame ? 0 : 1.1
             kernel(cb, "d2Light", tex: [work, lin0], u: u, w: ww, h: wh)
             let (lin, gh1, gh2) = try ghost(cb, lin0, mask: mask, sub: sub, aw: aw, ah: ah, u: &u)
-            guard let br = tex("d2V", ww, wh, .r16Float), let X = tex("d2X", ww, wh), let Y = tex("d2Y", ww, wh), let Z = tex("d2Z", ww, wh) else { throw noMem }
-            kernel(cb, "d2Bright", tex: [lin, br], w: ww, h: wh)
+            guard let br = tex("d2V", ww, wh), let X = tex("d2X", ww, wh), let Y = tex("d2Y", ww, wh), let Z = tex("d2Z", ww, wh) else { throw noMem }
+            kernel(cb, "d2Bright", tex: [lin, br], u: u, w: ww, h: wh)
             let around = blur(cb, br, sigma: 0.05 * fw, tag: "d2S")
             kernel(cb, "d2Split", tex: [lin, around, X, Y, Z], u: u, w: ww, h: wh)
-            let a = blur(cb, X, sigma: 0.0126 * fw * bk, tag: "d2A"), b = blur(cb, Y, sigma: 0.0265 * fw * bk, tag: "d2B")
+            let a = blur(cb, X, sigma: 0.0085 * fw * bk, tag: "d2A"), b = blur(cb, Y, sigma: 0.0190 * fw * bk, tag: "d2B")
             let n1 = blur(cb, Z, sigma: 0.030 * fw, tag: "d2N1"), n2 = blur(cb, Z, sigma: 0.070 * fw, tag: "d2N2"), n3 = blur(cb, Z, sigma: 0.17 * fw, tag: "d2N3")
             let near = u.sharp > 0 ? blur(cb, X, sigma: 0.0016 * fw, tag: "d2K", same: true) : nil
             kernel(cb, "d2Color", tex: [a, b, n1, n2, n3, near, mask, T], u: u, w: ww, h: wh)

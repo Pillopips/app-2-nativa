@@ -17,24 +17,27 @@ struct OpenedPhoto {
     let isRaw: Bool
     let isHDR: Bool
     let props: [String: Any]
+    let typeId: String?
+    var camera = false          // RAW que Apple no sabe abrir: es el JPG que la cámara guarda dentro
 }
 
 enum PhotoOpener {
     static func open(data: Data, typeId: String?) -> OpenedPhoto? {
-        let type = typeId.flatMap { UTType($0) }
-        let isRaw = type?.conforms(to: .rawImage) ?? false
-        guard let img = PhotoLoader.load(data: data, isRaw: isRaw, typeHint: typeId),
-              let s = DevelopSession(image: img) else { return nil }
+        var type = typeId.flatMap { UTType($0) }
+        // las fotos importadas antes de la 0.39 pueden tener un RAW apuntado como TIFF
+        if !(type?.conforms(to: .rawImage) ?? false), let k = RawSniffer.kind(data) { type = UTType(k) ?? type }
+        guard let p = PhotoLoader.load(data: data, type: type), let s = DevelopSession(image: p.image) else { return nil }
+        let isRaw = p.raw
         var props: [String: Any] = [:]
         var hdr = false
-        if let src = CGImageSourceCreateWithData(data as CFData, nil) {
+        if let src = CGImageSourceCreateWithData(data as CFData, type.map { [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary }) {
             props = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [String: Any]) ?? [:]
             if CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil { hdr = true }
             if #available(iOS 18.0, *) {
                 if CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil { hdr = true }
             }
         }
-        return OpenedPhoto(session: s, isRaw: isRaw, isHDR: hdr || isRaw, props: props)
+        return OpenedPhoto(session: s, isRaw: isRaw, isHDR: hdr || isRaw, props: props, typeId: type?.identifier, camera: p.camera)
     }
 }
 
@@ -161,9 +164,7 @@ final class EditorModel: ObservableObject {
     private func addPicked(_ pick: PickedPhoto) async -> UUID? {
         guard let p = await pick.load() else { info = "No se pudo leer la foto (si está en iCloud, hace falta conexión)"; return nil }
         // el tipo se saca de los bytes que de verdad han llegado (no de lo que se anuncia)
-        var type: UTType? = nil
-        if let src = CGImageSourceCreateWithData(p.data as CFData, nil), let t = CGImageSourceGetType(src) { type = UTType(t as String) }
-        guard let it = library.add(data: p.data, type: type, assetId: p.id, name: p.name) else { info = "No hay espacio para copiar la foto"; return nil }
+        guard let it = library.add(data: p.data, type: PhotoLoader.type(of: p.data), assetId: p.id, name: p.name) else { info = "No hay espacio para copiar la foto"; return nil }
         return it.id
     }
 
@@ -175,6 +176,7 @@ final class EditorModel: ObservableObject {
         let typeId = it.typeId
         let opened: OpenedPhoto? = await Task.detached(priority: .userInitiated) { PhotoOpener.open(data: data, typeId: typeId) }.value
         guard let o = opened else { info = "Formato no compatible"; return }
+        if o.typeId != typeId { library.setType(id, o.typeId) }
         o.session.fileName = it.name
         session = o.session
         photoW = Float(o.session.width); photoH = Float(o.session.height)
@@ -199,6 +201,7 @@ final class EditorModel: ObservableObject {
         let mp = Double(o.session.width * o.session.height) / 1_000_000
         info = String(format: "%d × %d · %.1f MP%@ · %.1f s", o.session.width, o.session.height, mp, o.isRaw ? " · RAW" : "",
                       Date().timeIntervalSince(t0))
+        if o.camera { info = "Apple no abre este RAW: se usa el JPG de la cámara" }
     }
 
     /// La edición con la que se abrió la foto (para descartar los cambios al salir).

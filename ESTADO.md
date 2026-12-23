@@ -17,22 +17,23 @@
   - Borrar `dev`.
   - Cada versión sube `MARKETING_VERSION`.
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
-- Looks nuevos: estudiar a fondo las referencias y probar con imágenes propias, no con fotos del usuario.
+- Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
 ## 0.39 (en preparación)
 Escrita y comprobada solo en el procesador (`tools/procesador/`) y en la escritura de Swift. **Falta**: compilarla en GitHub, mirar las láminas, las capturas y la prueba de RAW, y que el usuario diga si el Dream nuevo le vale.
 
 - **Dream rehecho** (`fx:dream2`, `fx:dream2-sujeto`): sale de los 14 ejemplos del usuario. La foto se separa en luz cálida (farolas, atardecer, piel) y ambiente frío (cielo, sombras, gris); cada parte se desenfoca y se revela con la escala de color medida en los ejemplos (`D2_*` en el .metal) y las dos se suman como luz. `StyleFX.sense` mira la foto en pequeño: exposición, balance, desde dónde algo es cálido y cuánto levantar un ambiente muy oscuro.
+  - Corregido al probarlo en fotos de verdad (23-12): la piel ya no sale azul (`d2Warm` mira también el color sin corregir), las luces quemadas toman el color de su alrededor (`burnt`), lo grande y claro no es una lámpara (`lamp`), y desenfoca un tercio menos. Desenfoque llega a 200 en Dream. `dream12.py` es el punto de partida y no lleva estos ajustes: manda el .metal.
   - El de antes (`fx:dream`, `.dreamOld`) no sale en la lista, pero las fotos que lo llevan no cambian. `StyleFXKind.renewed` dice cuál es el nuevo de cada uno.
 - **Ruido** (`fxGrain`, 0 a 200; 100 = el del look) en Dream e Impreso. El Desenfoque ya bajaba a 0.
 - **Fuera de la lista los 11 Dream antiguos** (`look:dream:…`). Siguen en `ui.json` para las fotos que los usan; si la foto abierta lleva uno, sale en «En esta foto».
-- **Impreso:** `SkyFinder.moons` busca la luna o el sol y `impSpeck` las estrellas; se apartan del cielo, se pinta y se vuelven a poner quietas, nítidas y con su halo (`impMoon`, `impFar`, `impJoin`). Las nubes tienen más relieve.
+- **Impreso:** `SkyFinder.discs` busca las lunas grandes por su borde redondo (aunque las cruce una rama o una nube) y `moons` lo demás y `impSpeck` las estrellas; se apartan del cielo, se pinta y se vuelven a poner quietas, nítidas y con su halo (`impMoon`, `impFar`, `impJoin`). Las nubes tienen más relieve.
 - **Capas** (`Layers.swift`, `LayersUI.swift`, kernel `capas`): tercera pestaña de Efectos. Hasta 4: otro preajuste, otra foto, fuga de luz o polvo. Van encima del resultado terminado, sin tocar el marco, y conservan el brillo del HDR. La doble exposición sigue aparte, antes del filtro. Las capas de antes de la 0.39 (escondidas) no reaparecen (`over`).
 - **Guardar y compartir** (`SaveSheet.swift`): la misma hoja en el editor y en el Estudio, con una foto o varias; formato y calidad. Si se pide HDR y una foto no lo es, sale en JPG y se avisa.
 - **Estudio:** dos toques abren el editor.
 - **Importar** (`PhotoImport.swift`): pantalla propia con las fotos enteras. Pide permiso para ver las fotos; sin él, abre el selector de iOS.
 - **Looks de cámara:** Polaroid, Instax, Desechable, Digicam 2000 y Lomo 400 rehechos. En `looks.json` los nuevos se llaman «… 2» con `t` = el nombre que se ve, y los de antes llevan `old`. Flash, Flash sucio y Flash noche, igual.
-- **RAW** (`tools/raw/`, workflow «Prueba de RAW»): 17 cámaras de raw.pixls.us (libres) con el cargador de la app. Límite conocido de Apple: no abre los RAW «High Efficiency» de Nikon.
+- **RAW** (`tools/raw/`, workflow «Prueba de RAW»): 29 archivos de repositorios de prueba de GitHub (raw.pixls.us no deja conectar). Encontró un fallo que ya estaba en la 0.38: iOS dice «TIFF» de los RAW de Nikon, Sony y Ricoh, y se abría su miniatura de 160 × 120 o nada. Ahora el tipo sale de los bytes (`RawSniffer`), y si Apple no conoce un RAW se usa el JPG grande que lleva dentro, avisando.
 
 Qué mirar en las pruebas: capas con marco, memoria con fotos de 48 MP y capas, Dream e Impreso a tamaño completo y en HDR.
 

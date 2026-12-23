@@ -100,6 +100,61 @@ enum SkyFinder {
 
     // MARK: luna, sol y estrellas
 
+    /// Lunas (o soles) grandes: círculos con casi todo el borde bajando de claro a oscuro hacia fuera. Centro, radio y claridad de alrededor.
+    private static func discs(_ L0: [Float], _ sky: [Float], _ pm: [Float], _ w: Int, _ h: Int, _ yh: Int) -> [(x: Float, y: Float, r: Float, out: Float)] {
+        let S = blur(L0, w, h, 0.8), r0 = max(5, Int(0.028 * Float(w))), r1 = Int(0.24 * Float(w))
+        guard r1 > r0, h > 4, w > 4 else { return [] }
+        // cada punto de un borde vota por los centros que podría tener: los que quedan hacia su lado claro
+        var vote = [Float](repeating: 0, count: w * h)
+        for y in 1..<max(2, min(h - 1, yh + 1)) { for x in 1..<(w - 1) {
+            let i = y * w + x
+            guard sky[i] > 0.5, pm[i] < 0.5 else { continue }
+            let gx = (S[i + 1] - S[i - 1]) / 2, gy = (S[i + w] - S[i - w]) / 2, g = (gx * gx + gy * gy).squareRoot()
+            guard g > 1.2 else { continue }
+            for r in r0...r1 {
+                let cx = Int((Float(x) + gx / g * Float(r)).rounded()), cy = Int((Float(y) + gy / g * Float(r)).rounded())
+                if cx >= 0, cx < w, cy >= 0, cy < h { vote[cy * w + cx] += 1 / Float(r) }
+            }
+        } }
+        vote = blur(vote, w, h, 1.5)
+        func at(_ x: Float, _ y: Float) -> Int? {
+            let a = Int(x.rounded()), b = Int(y.rounded())
+            return a >= 0 && a < w && b >= 0 && b < h ? b * w + a : nil
+        }
+        let turn = (0..<48).map { (cos(Float($0) * .pi / 24), sin(Float($0) * .pi / 24)) }
+        var found: [(x: Float, y: Float, r: Float, out: Float)] = []
+        for _ in 0..<6 {
+            guard let top = vote.indices.max(by: { vote[$0] < vote[$1] }), vote[top] > 0 else { break }
+            let px = top % w, py = top / w
+            // el centro y el radio en los que más trozos del borde bajan de claro a oscuro hacia fuera
+            var best: (hit: Float, x: Float, y: Float, r: Float) = (0, 0, 0, 0)
+            for dy in -3...3 { for dx in -3...3 { for r in r0...r1 {
+                let cx = Float(px + dx), cy = Float(py + dy), R = Float(r)
+                var hit = 0, ok = 0
+                for (c, s) in turn {
+                    guard let a = at(cx + (R - 1.5) * c, cy + (R - 1.5) * s), let b = at(cx + (R + 1.5) * c, cy + (R + 1.5) * s), sky[b] > 0.5, pm[b] < 0.5 else { continue }
+                    ok += 1
+                    if S[a] - S[b] > 3 { hit += 1 }
+                }
+                if ok >= 30, Float(hit) / Float(ok) > best.hit { best = (Float(hit) / Float(ok), cx, cy, R) }
+            } } }
+            for y in max(0, py - 8)...min(h - 1, py + 8) { for x in max(0, px - 8)...min(w - 1, px + 8) { vote[y * w + x] = 0 } }
+            let small = best.r < 0.06 * Float(w)          // en pequeño, un trozo de nube también puede parecer redondo
+            guard best.hit > (small ? 0.9 : 0.75), !found.contains(where: { ($0.x - best.x) * ($0.x - best.x) + ($0.y - best.y) * ($0.y - best.y) < $0.r * $0.r }) else { continue }
+            var inside: [Float] = [], outside: [Float] = []
+            let R = best.r
+            for y in max(0, Int(best.y - R - 6))...min(h - 1, Int(best.y + R + 6)) { for x in max(0, Int(best.x - R - 6))...min(w - 1, Int(best.x + R + 6)) {
+                let d = ((Float(x) - best.x) * (Float(x) - best.x) + (Float(y) - best.y) * (Float(y) - best.y)).squareRoot()
+                if d < R - 1 { inside.append(L0[y * w + x]) } else if d > R + 2, d < R + 6 { outside.append(L0[y * w + x]) }
+            } }
+            inside.sort(); outside.sort()
+            guard !outside.isEmpty, !inside.isEmpty else { continue }
+            let out = outside[outside.count / 2]
+            if inside[inside.count / 2] - out > (small ? 15 : 8), inside[inside.count / 4] > out - (small ? 0 : 3) { found.append((best.x, best.y, R, out)) }
+        }
+        return found
+    }
+
     /// Lo claro, compacto y de borde nítido rodeado de cielo: no es cielo, y el cielo pintado no debe taparlo. Va de lo más claro a lo
     /// menos, para no tomar por luna su resplandor; las nubes no cuentan (bordes blandos y forma irregular). Devuelve la zona (0/1) y el
     /// cielo de alrededor, que en la foto queda mordido por el resplandor.
@@ -116,6 +171,16 @@ enum SkyFinder {
         func pct(_ v: [Float], _ q: Float) -> Float { let s = v.sorted(); return s.isEmpty ? 0 : s[Int(q * Float(s.count - 1))] }
         var stamp = [Int32](repeating: 0, count: n), id: Int32 = 0       // 3k+1 dentro, 3k+2 pegado, 3k+3 a dos píxeles
         let steps: [Float] = [45, 30, 20, 13, 9]
+        // las lunas grandes, por su borde redondo: así salen enteras aunque una nube apague un trozo o las cruce una rama o una veleta
+        for c in discs(L0, sky2, pm, w, h, yh) {
+            let rr = c.r * 1.3 + 2.5
+            for y in max(0, Int(c.y - rr))...min(h - 1, Int(c.y + rr) + 1) { for x in max(0, Int(c.x - rr))...min(w - 1, Int(c.x + rr) + 1) {
+                let i = y * w + x, d = ((Float(x) - c.x) * (Float(x) - c.x) + (Float(y) - c.y) * (Float(y) - c.y)).squareRoot()
+                guard d < rr, L0[i] > c.out - 6 else { continue }
+                around[i] = 1
+                if d < c.r + 0.3 { ob[i] = 1 }
+            } }
+        }
         for th in steps {
             let taken = dilate(ob, w, h, 1)
             var on = [Bool](repeating: false, count: n)

@@ -418,11 +418,26 @@ inline float2 d2Value(float3 c) {
     float gr = fxSstep(-0.10f, 0.25f, (c.y - c.x) / mx) * fxSstep(0.10f, 0.50f, (c.y - c.z) / mx);
     return float2((0.6f * dot(c, FXW) + 0.4f * mx) * (1.0f - 0.55f * gr), gr);
 }
+// cuánto tiene un punto de luz cálida (0…1). Con el balance hecho (así destaca lo cálido de una foto toda anaranjada) y, si brilla, también
+// con su color de verdad: la piel, la luna o un letrero rosa siguen siendo cálidos aunque el resto de la foto lo sea más.
+inline float d2Warm(float3 c, float2 q, constant FXU &U) {
+    float mx = max(max(c.x, max(c.y, c.z)), 1e-4f);
+    float om = max(fxSstep(U.warm0, U.warm0 + 0.50f, (c.x - c.z) / mx), 0.85f * fxSstep(0.22f, 0.75f, (c.x - c.y) / mx));
+    float3 o = c / float3(U.wbR, U.wbG, U.wbB);
+    float mo = max(max(o.x, max(o.y, o.z)), 1e-4f);
+    float own = max(fxSstep(0.10f, 0.44f, (o.x - o.z) / mo), fxSstep(0.40f, 0.85f, (o.x - o.y) / mo)) * fxSstep(0.25f, 0.70f, q.x);
+    return max(om, 0.92f * own) * (1.0f - 0.40f * q.y);
+}
+// el brillo y, de él, lo que es cálido (para saber qué hay alrededor de cada punto)
 kernel void d2Bright(texture2d<float, access::read> linT [[texture(0)]],
                      texture2d<float, access::write> outT [[texture(1)]],
+                     constant FXU &U [[buffer(0)]],
                      uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= outT.get_width() || gid.y >= outT.get_height()) return;
-    outT.write(float4(min(d2Value(max(fxClean(linT.read(gid).rgb), float3(0.0f))).x, 1.5f)), gid);
+    float3 c = max(fxClean(linT.read(gid).rgb), float3(0.0f));
+    float2 q = d2Value(c);
+    float v = min(q.x, 1.5f);
+    outT.write(float4(v, v * d2Warm(c, q, U), 0.0f, 1.0f), gid);
 }
 
 // 2) Las dos luces de cada punto. x: raíz de la cálida, raíz de la del ambiente, lo blanco de la cálida, cálida · y: las raíces, tono
@@ -440,17 +455,27 @@ kernel void d2Split(texture2d<float, access::read> linT [[texture(0)]],
     float mx = max(max(c.x, max(c.y, c.z)), 1e-4f);
     float2 q = d2Value(c);
     float v = q.x;
-    float om = max(fxSstep(U.warm0, U.warm0 + 0.50f, (c.x - c.z) / mx), 0.85f * fxSstep(0.22f, 0.75f, (c.x - c.y) / mx)) * (1.0f - 0.40f * q.y);
+    float om = d2Warm(c, q, U);
     float br = c.z / max(c.x, 1e-4f);
     // una luz pequeña y mucho más brillante que su alrededor es luz, sea del color que sea
-    float pk = fxSstep(1.5f, 3.7f, v / (surT.sample(fxLin, uv).r + 0.05f)) * fxSstep(0.45f, 0.95f, v);
+    float2 sur = surT.sample(fxLin, uv).rg;
+    float pk = fxSstep(1.5f, 3.7f, v / (sur.x + 0.05f)) * fxSstep(0.45f, 0.95f, v);
     om = max(om, 0.85f * pk);
-    float ew = v * (1.0f + 3.2f * fxSstep(0.70f, 1.15f, v) * (0.25f + 0.75f * pk)) * om;
-    float ec = min(v * U.lift, 1.3f) * (1.0f - om * (1.0f - 0.70f * clamp(br, 0.0f, 1.0f) * (1.0f - pk)));
+    // lo quemado (blanco) toma el color de lo que tiene alrededor: el sol o una bombilla son cálidos aunque su centro salga blanco
+    float3 oc = c / float3(U.wbR, U.wbG, U.wbB);
+    float hue = (oc.x - oc.z) / max(max(oc.x, max(oc.y, oc.z)), 1e-4f);                      // más de cero, cálido; menos, frío
+    float burnt = fxSstep(0.60f, 1.0f, v) * fxSstep(0.05f, 0.24f, sur.y / (sur.x + 0.02f)) * fxSstep(-0.35f, -0.05f, hue) * (1.0f - fxSstep(0.22f, 0.42f, hue));
+    om = max(om, 0.95f * burnt);
+    float lamp = max(pk, burnt * fxSstep(1.2f, 2.3f, v / (sur.x + 0.05f)));                 // una superficie grande y clara no es una lámpara
+    pk = max(pk, burnt);
+    // lo claro y cálido pero poco teñido (la piel) se queda en naranjas: ni amarillo ni verdoso
+    float pale = (1.0f - lamp) * (1.0f - burnt) * (1.0f - fxSstep(0.42f, 0.72f, hue)) * fxSstep(0.30f, 0.80f, v);
+    float ew = v * (1.0f - 0.55f * pale) * (0.86f + 0.14f * lamp + 3.2f * fxSstep(0.70f, 1.15f, v) * (0.14f + 0.86f * lamp)) * om;
+    float ec = min(v * U.lift, 1.3f) * (1.0f - om * (1.0f - 0.70f * clamp(br, 0.0f, 1.0f) * (1.0f - max(pk, 0.7f * pale))));
     float vi = clamp((c.x - c.y) / mx, -0.5f, 0.5f) * (1.0f - om);
     ew = min(ew, 600.0f);
     float sw = sqrt(ew), sc = sqrt(max(ec, 0.0f));
-    xT.write(float4(sw, sc, ew * clamp(br - 0.25f, 0.0f, 0.75f) / 0.75f, ew), gid);
+    xT.write(float4(sw, sc, ew * (1.0f - pale) * clamp(br - 0.25f, 0.0f, 0.75f) / 0.75f, ew), gid);
     yT.write(float4(sw, sc, vi * ec, (1.0f - om) * ec), gid);
     zT.write(float4(ew, min(ec, 1.0f), 0.0f, 1.0f), gid);
 }
@@ -471,7 +496,7 @@ kernel void d2Color(texture2d<float, access::sample> aT [[texture(0)]],        /
     float2 uv = (float2(gid) + 0.5f) / float2(outT.get_width(), outT.get_height());
     float4 a = aT.sample(fxLin, uv), b = bT.sample(fxLin, uv);
     float2 n1 = n1T.sample(fxLin, uv).rg, n2 = n2T.sample(fxLin, uv).rg, n3 = n3T.sample(fxLin, uv).rg;
-    float2 q = float2(mix(a.x, b.x, fxSstep(0.25f, 1.3f, b.x)), mix(a.y, b.y, fxSstep(0.30f, 0.90f, b.y)));      // cuanto más brilla, más se abre
+    float2 q = float2(mix(a.x, b.x, fxSstep(0.30f, 1.5f, b.x)), mix(a.y, b.y, fxSstep(0.45f, 1.10f, b.y)));      // cuanto más brilla, más se abre
     float sp = fxPersonSoft(maskT, uv, U, 0.004f) * U.sharp, lk = 1.0f - 0.7f * sp;
     if (sp > 0.001f) q = mix(q, nearT.sample(fxLin, uv).rg, sp);
     float w = q.x * q.x, c = q.y * q.y;
