@@ -20,7 +20,7 @@ def busca(s8, verb=False):
             cx, cy = x0 + bw / 2 - .5, y0 + bh / 2 - .5; d = np.hypot(xx - cx, yy - cy); fuera = (d > 1.25 * r + 1) & (d < 1.9 * r + 2); an = np.sort(y[fuera]); inn = (lb == j) & (d < r - 1); v = np.sort(y[inn])
             if len(v) < 9 or len(an) < .62 * np.pi * ((1.9 * r + 2) ** 2 - (1.25 * r + 1) ** 2): continue
             ring = cuantil(an, .8); p2, p10, p50, p90 = (cuantil(v, q) for q in (.02, .1, .5, .9))
-            ok = p50 >= .55 and p90 >= .72 and cuantil(an, .9) - cuantil(an, .1) <= .11 and p10 - ring >= .10 and p50 - ring >= .22 and np.mean(v > .97) <= .55 and p90 - p10 >= .012
+            ok = p50 >= .55 and p90 >= .72 and cuantil(an, .9) - cuantil(an, .1) <= .11 and p10 - ring >= .10 and p50 - ring >= .22 and np.mean(v > .97) <= .55 and .012 <= p90 - p10 <= .45          # con más relieve es un letrero o un reloj
             if verb: print(f'   T={T:.2f} centro {cx/w:.3f},{cy/h:.3f} r={r/M:.4f} cielo {ring:.2f} dentro {p2:.2f} {p10:.2f} {p50:.2f} {p90:.2f}', 'sí' if ok else 'no')
             if not ok: continue
             m = s[inn][np.abs(y[inn] - p50) <= .02 + 1e-9].mean(0)

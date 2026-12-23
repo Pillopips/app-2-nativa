@@ -93,7 +93,7 @@ struct Moon {
         let ring = quantile(sky, 0.8), p2 = quantile(disc, 0.02), p10 = quantile(disc, 0.1), p50 = quantile(disc, 0.5), p90 = quantile(disc, 0.9)
         let burnt = Float(disc.filter { $0 > 0.97 }.count) / Float(disc.count)
         guard p50 >= 0.55, p90 >= 0.72, quantile(sky, 0.9) - quantile(sky, 0.1) <= 0.11, p10 - ring >= 0.10, p50 - ring >= 0.22,
-              burnt <= 0.55, p90 - p10 >= 0.012 else { return nil }
+              burnt <= 0.55, p90 - p10 >= 0.012, p90 - p10 <= 0.45 else { return nil }
         var c: (Float, Float, Float) = (0, 0, 0)
         for p in ids where abs(y[p] - p50) <= 0.02 {
             c.0 += Float(px[p * 4]) / 255; c.1 += Float(px[p * 4 + 1]) / 255; c.2 += Float(px[p * 4 + 2]) / 255
