@@ -2,45 +2,34 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora:** paso 1 (estudio) hecho el 24-12-2026. **No hay nada de la app.** Se espera a que el usuario vea las pruebas y diga si se sigue.
+**Ahora (24-12-2026):** paso 2, repaso del revelado y películas nuevas, hecho. **No hay nada de la app.** Se espera a que el usuario vea las pruebas y diga qué películas se quedan y si el revelado le convence.
 
-- Pruebas con fotos (privadas, solo las abre el usuario): https://claude.ai/artifact/1UroqoYAyzv5GUMGmUSE49
-- C-41 es solo la idea que le llamó la atención, no el modelo a copiar (lo dijo él). La referencia es la película real.
-- No subir aquí las capturas de C-41.
+- Pruebas nuevas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP
+- Estudio anterior: https://claude.ai/artifact/1UroqoYAyzv5GUMGmUSE49
+- Pidió ver las pruebas ANTES de la app. Antes de la app: enseñarle las pantallas.
+- C-41 es solo la idea que le llamó la atención, no el modelo a copiar. La referencia es la película real. No subir aquí sus capturas.
+- No usar el navegador en la nube si se puede evitar: pide permiso en cada paso.
 
-## Qué salió
-Diferencia media de color con Gold 200 real, en 3 escenas (0 = idéntico). El color de cada escena se afinó sin ella; solo se le ajustan luz y velo:
+## Motor 3 (`carrete/motor3/`)
+1. **`pelis.py`**: de la hoja publicada de cada película saca lo que ve cada capa. Términos `r g b √rg √gb √rb`: no cambian con la exposición. Esto arregló el rojo naranja: la capa roja no se puede imitar con una matriz 3×3.
+2. **`ajuste2.py`**: Gold 200 partiendo de esos datos. Casi sin tocar los números predice MEJOR las escenas no vistas (0,0575 de densidad) que el ajuste libre de antes (0,062); por eso las demás películas se pueden hacer solo con datos publicados.
+3. **`motor3.py`**: limpia el ruido del sensor (`limpia`), luz que se extiende en la emulsión (15 % a 60 µm), halo rojo, curvas, influencia entre capas, grano contado. `INFO` tiene los números de cada película.
+4. **`escaner3.py`**: el mismo escáner para todos los negativos. Coloca los medios, no quema las luces, quita solo parte del tinte (`lab`), y con poca o mucha luz deja el tinte de cada película (`RARO`). Las diapositivas pasan por el espectro real de sus tintes (`lutdia`, `eje`).
 
-| | tal cual | igualando brillo y tinte |
-|---|---|---|
-| Carrete (motor propio) | 5,8 | 4,9 |
-| Fotufilm, escáner | 7,6 | 5,6 |
-| Fotufilm, papel | 8,8 | 8,5 |
-| Editor 2, KG2 | 9,0 | 7,0 |
-| Editor 2, Gold 200 | 9,3 | 6,6 |
-| Digital sin tocar | 9,3 | 6,3 |
+12 películas: Gold 200, Portra 400, UltraMax 400, Ektar 100, Superia 400, Fujifilm 400, CineStill 800T, Tri-X 400, HP5 Plus, Kodachrome 64, Velvia 50, Ektachrome E100.
 
-La película real y Carrete pasan por el mismo escáner virtual: la primera columna favorece a Carrete.
+## Cuánto se parece
+- Gold 200 real, 3 escenas, igualando brillo y tinte: antes 4,9, ahora **4,2**. Sin igualar: 5,8 y 5,4. Mejoran verdes (6,3 → 4,1) y naranjas (5,1 → 4,1), algo los azules (7,4 → 7,0); los rojos igual de media; **los morados empeoran (4,0 → 6,2)**. El color se probó con escenas no vistas, pero el contraste del escáner se eligió mirando las tres.
+- Portra 400 y UltraMax reales con carta de color (muestras libres de https://www.analog.cafe/app/film-compare; no subirlas aquí): Portra 6,1 frente a 8,3 de la foto digital; UltraMax 7,5 frente a 9,2. Lo que más falla: naranja y verde agua.
+- Las otras 9, solo con datos publicados. Sin contrastar con fotos reales.
+- Grano de Gold: cantidad y forma como en los negativos. El de las demás, por su granularidad conocida y a ojo.
+- A ojo: `RARO` (dirección según Dehancer), `BASE`, la fuerza del halo de CineStill.
 
-- **Decisión propuesta:** motor propio. De Fotufilm solo las curvas de Gold 200 (citar; perfil CC BY-SA 4.0).
-- **Límites:** azules intensos (tiran a violeta), piel y noche sin contrastar, halo sin medir, otras películas sin fotos reales con las que afinar.
-- **Sin probar:** RAW Bayer de iPhone (no se encontró ninguno libre), tiempo en el teléfono (cálculo: 1–2 s por foto a 12 MP, 3–6 s a 48 MP) y exposición contra película real (se probó de −2 a +3 cambiando la luz del RAW).
+## Falta
+- Noche de verdad en RAW, ProRAW y Bayer del iPhone del usuario, tiempo en el teléfono.
+- Los programas usan `/home/claude/est` y `/home/claude/ext`. Orden: primero `film.py real.py dig.py corr.py datos_lisas.py mano.py ajuste.py nori.py grano_mide.py grano_fit.py comp2.py` de `carrete/estudio/`, luego `ajuste2.py luzmide.py prueba1.py medida3.py carta3.py tanda.py 0|1 extra.py`.
+- Película real: https://github.com/DhaliwalX/gold200-dataset (el ZIP de 555 MB está en Releases). Datos: https://github.com/DhaliwalX/fotufilm-engine (perfiles CC BY-SA 4.0: citar a Fotufilm y MUAStudio Inc.).
+- RAW: `immich-app/test-assets`, `lclevy/canon_cr3`. JPG libres: `tools/looks/fotos_reales.py`.
 
-## Cómo funciona (`carrete/estudio/motor.py`)
-1. Luz del RAW en Rec.2020 lineal, balance de luz de día → exposición de cada capa (matriz `M`), con el halo rojo y la difusión sumados a la luz.
-2. Curva publicada de cada capa, influencia entre capas (`K`) y mezcla de tintes (`B`): densidad del negativo.
-3. Grano: número de granos revelados por píxel (Poisson) según la densidad, con el tamaño y la cantidad medidos en los negativos.
-4. Escáner: coloca los medios, sigue el gris (en sombras deja la calidez medida) y aplica la curva aprendida de tres copias de un Noritsu (`nori.py`).
-
-Los números, en `carrete/estudio/gold200.json` (CC BY-SA 4.0).
-
-## Repetir el estudio
-Los programas usan las rutas de aquel chat (`/home/claude/est`, `/home/claude/ext`): cambiarlas. Orden: `film.py`, `real.py`, `dig.py`, `corr.py`, `datos_lisas.py`, `mano.py`, `ajuste.py`, `nori.py`, `grano_mide.py`, `grano_fit.py`, `comp2.py`, `e2.py`, `medida.py`, `nuevas.py`.
-
-- Película real: https://github.com/DhaliwalX/gold200-dataset (555 MB, CC BY-SA 4.0).
-- Fotufilm en Linux sin gráfica: compilar `film-engine` con `slangc` y usar SwiftShader (`FILM_VULKAN_LIBRARY`, `FILM_VULKAN_ALLOW_SOFTWARE=1`); con llvmpipe se cierra solo.
-- RAW de prueba: `immich-app/test-assets`, `drewnoakes/metadata-extractor-images`, `lclevy/canon_cr3`.
-- Cómo reacciona el Gold 200 real a la exposición: https://www.dehancer.com/learn/articles/how-films-behave-at-different-exposures-kodak-gold-200
-
-## Lo siguiente, si dice que sí
-App aparte (nombre e identificador propios) con 4 películas. Pedirle una foto Bayer y otra ProRAW de la misma escena para compararlas.
+## Lo siguiente, si le convence
+App aparte (nombre e identificador propios, gratis, IPA desde GitHub): pantallas primero, luego cámara RAW, carrete puesto, acceso directo y guardado en Fotos. En un chat nuevo.
