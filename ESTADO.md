@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.44** (24-12-2026; ver `nativa/project.yml`). Quien tenga la 0.43 no reinstala: solo cambia `develop.metal` y llega solo. En Android y PC: **0.6** (24-12-2026).
+Última versión publicada en iPhone: **0.44** (24-12-2026; ver `nativa/project.yml`). Quien tenga la 0.43 no reinstala: solo cambia `develop.metal` y llega solo. En Android y PC: **0.7** (24-12-2026).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,9 +19,28 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** que el usuario pruebe la 0.6 en el Redmi y en el PC (la velocidad del Redmi ya está medida y va bien), y el orden nuevo y la luna en su iPhone. Después, Capas, Doble exposición y Pincel en Android y PC. Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe la 0.7 en el Redmi y en el PC (Capas, Doble exposición, Pincel) y vuelva a medir la velocidad en el Redmi (Más → Medir la velocidad). Después, HDR y RAW en Android y PC. Los detalles, en `PENDIENTES.md`.
 
 **Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
+
+## 0.7 de Android y PC (Capas, Doble exposición, Pincel y fluidez)
+El iPhone no cambia. Comprobado: 375 ediciones en tres fotos, idénticas píxel a píxel a la 0.6 (salvo las fugas con semilla, ver abajo).
+
+- **Capas y Doble exposición** (`Capas.kt`; en el motor, `pila`, `apila` y `con_tomas` de `sesion.rs`): lo mismo que `Layers.swift`, `LayersUI.swift` y `DoubleExposure.swift`, con el mismo JSON (`layers`). `motor/pruebas/capas.py` compara los 8 modos, las 6 mezclas, marcos, recortes y tomas con el código del iPhone: iguales salvo redondeo.
+  - En el móvil: pestaña «Capas» de Efectos y la herramienta «Doble exposición». En el PC: las dos en «Capas».
+  - Las fotos de encima se guardan en `estudio/capa-….jpg`; las que ya no usa nadie se borran solas pasado un día.
+  - Al pegar una edición o usar una fórmula van los filtros, fugas y polvo, pero no las fotos, las tomas ni lo pintado (`Edicion.para`).
+  - Al exportar, las capas de filtro se revelan también por trozos: 4 filtros en una foto de 36 MP suman unos 200 MB (no 170 por capa). Con 4 looks de Dream e Impreso a la vez, 1,3 GB en total.
+- **Pincel** (`pincel.rs`): es `BrushMask.swift` paso a paso; `motor/pruebas/pincel.py` los compara y dan lo mismo, bit a bit. Cada trazo es una versión (`maskVer`, solo con la foto abierta), y por eso deshacer y rehacer van con el historial. Se guarda en `estudio/<id>.pincel`, con el formato del iPhone.
+  - En el PC, el botón izquierdo pinta, el derecho mueve la foto y la rueda amplía. En el móvil, dos dedos amplían.
+- **Fluidez** (`looks.rs`, `toca`): cada textura de Dream e Impreso lleva un sello que resume con qué se hizo; si al repetir una pasada saldría lo mismo, no se hace. Qué números mira cada sombreador lo saca el traductor («usa» en `kernels.json`). **Cada resultado tiene que tener su propia textura (su nombre)**; si dos pasadas comparten una, se pierde el ahorro.
+  - Con una gráfica simulada, al mover Intensidad o Ruido: Dream, de 2600 a 70 ms; Dream 2, de 1300 a 110; Impreso, de 3200 a 270; arcoíris, de 5300 a 350. Desenfoque, entre 2 y 5 veces menos. Exposición: en Dream casi igual; en Impreso, un tercio menos. **Falta medirlo en el Redmi.**
+  - Si a la mitad de tamaño un aparato sigue por encima de 60 ms, mientras se mueve el control va a la tercera parte (`Modelo.kt`, `medio`).
+  - Cambiar la opacidad, la mezcla o el sitio de una capa no vuelve a revelar la foto (`debajo`, `capas`).
+  - «Medir la velocidad» cambia algo en cada vista: si no, mediría lo ya guardado.
+- **Fuga «Aleatoria»** (`azar.rs`, `tools/azar/`): la misma semilla daba otra fuga en cada gráfica, porque el último bit de la cuenta lo cambia todo. Ahora los números se hacen en el procesador, con el orden y los redondeos de una gráfica de Apple (sacados de un Mac de GitHub). Las 24 fugas de prueba salen como en los sombreadores del iPhone. Las fotos con esa fuga, o con cualquier fuga con semilla, cambian de forma en Android y PC.
+- **Traductor:** `developP` (lo básico y el pincel) y `developD` (todo menos HDR); `SOLO_AQUI` son los dos cambios que no lleva el iPhone.
+- **Instalador de Windows:** si había dos ventanas de Editor 2 abiertas solo cerraba una y se paraba; ahora las cierra todas.
 
 ## 0.44 de iPhone y 0.6 de Android y PC (los ajustes, antes del filtro)
 Lo vio el usuario en el PC: al bajar la exposición con un filtro puesto, lo quemado por el filtro se ponía gris, y el tono de piel no hacía casi nada. Venía del primer editor web y estaba igual en los tres.
