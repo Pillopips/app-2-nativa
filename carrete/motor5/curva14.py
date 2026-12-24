@@ -11,3 +11,7 @@ for hr in (0,1,2,3,4,6):
     if hr==3: print(np.c_[np.r_[b[0]-.25,b+.25],med][~np.isnan(med)].round(2).tolist())
 # color: ¿es más vivo el HEIC que la luz de verdad?
 q=v&(y>-5); cr=lambda l: np.c_[np.log2(np.maximum(G(l[...,0]),1e-5)/np.maximum(G(l[...,1]),1e-5))[q],np.log2(np.maximum(G(l[...,2]),1e-5)/np.maximum(G(l[...,1]),1e-5))[q]]; A,B=cr(o),cr(hw); print('viveza: RAW = k·HEIC',[np.polyfit(B[:,i],A[:,i],1).round(2).tolist() for i in (0,1)])
+sl=lambda x,y:(lambda c:(c[0,1]/c[0,0],c[1,1]/c[0,1],np.sign(c[0,1])*np.sqrt(c[1,1]/c[0,0]),c[0,1]/np.sqrt(c[0,0]*c[1,1])))(np.cov(x,y))
+x=np.log2(np.maximum(G(hw@W),1e-5)); k=v&(y>-6.5)&(x>-7)&(y<-.3); print('contraste: directa, inversa, media, correlación',np.round(sl(x[k],y[k]),3))
+for i in (0,1): print('color',i,np.round(sl(B[:,i],A[:,i]),3))
+m=np.hypot(B[:,0],B[:,1])>.35; print('solo colores vivos',[np.round(sl(B[m,i],A[m,i]),3).tolist() for i in (0,1)], m.mean())

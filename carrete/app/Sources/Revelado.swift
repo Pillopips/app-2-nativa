@@ -29,7 +29,7 @@ enum Luz {
             if r.isColorNoiseReductionSupported { r.colorNoiseReductionAmount = 0 }
             if r.isLocalToneMapSupported { r.localToneMapAmount = 0 }
             r.extendedDynamicRangeAmount = 2
-            r.neutralTemperature = 5500; r.neutralTint = 0
+            blanco(r)
             im = r.outputImage
         }
         let delRaw = im != nil
@@ -55,6 +55,17 @@ enum Luz {
         return Escena(rgb: rgb, w: w, h: h)
     }
 
+    /// La película de día ve blanca la luz del sol (D55). Se pone por su color exacto: con «5500 grados y tinte 0» los grises al sol salían verdosos.
+    static func blanco(_ r: CIRAWFilter) {
+        #if targetEnvironment(simulator)
+        print("RAW blanco de la foto", r.neutralTemperature, r.neutralTint, r.neutralChromaticity, "exposición base", r.baselineExposure)
+        switch Prueba.env["PRUEBA_BLANCO"] { case "foto": return; case "viejo": r.neutralTemperature = 5500; r.neutralTint = 0; print("RAW viejo", r.neutralChromaticity); return; default: break }
+        #endif
+        r.neutralChromaticity = CGPoint(x: 0.33242, y: 0.34743)
+        #if targetEnvironment(simulator)
+        print("RAW D55", r.neutralTemperature, r.neutralTint, r.neutralChromaticity)
+        #endif
+    }
     /// 3:2 centrado, a la focal de la cámara y a `lado` puntos.
     private static func recorta(_ ent: CIImage, _ f: Foto, _ lado: Int) -> (CIImage, Int, Int) {
         let e = ent.extent, largo = max(e.width, e.height), corto = min(e.width, e.height)
@@ -177,10 +188,13 @@ struct Gente {
         var g = Gente()
         let c = VNDetectFaceRectanglesRequest(), p = VNGeneratePersonSegmentationRequest(); p.qualityLevel = .balanced; p.outputPixelFormat = kCVPixelFormatType_OneComponent8
         let h = VNImageRequestHandler(cgImage: im)
+        #if targetEnvironment(simulator)
+        p.usesCPUOnly = true; c.usesCPUOnly = true
+        #endif
         if (try? h.perform([c])) != nil {
             g.caras = (c.results ?? []).filter { $0.confidence > 0.5 && $0.boundingBox.height > 0.035 }.map { CGRect(x: $0.boundingBox.minX, y: 1 - $0.boundingBox.maxY, width: $0.boundingBox.width, height: $0.boundingBox.height) }
         }
-        if recorte, (try? h.perform([p])) != nil, let b = p.results?.first?.pixelBuffer {
+        if recorte, Self.hazlo({ try h.perform([p]) }), let b = p.results?.first?.pixelBuffer {
             CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
             let w = CVPixelBufferGetWidth(b), a = CVPixelBufferGetHeight(b), fila = CVPixelBufferGetBytesPerRow(b)
             if let q = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) {
@@ -191,6 +205,7 @@ struct Gente {
         }
         return g
     }
+    private static func hazlo(_ f: () throws -> Void) -> Bool { do { try f(); return true } catch { print("SIN RECORTE DE PERSONAS", error.localizedDescription); return false } }
     /// Un mapa pequeño con lo que pesa cada cara al decidir la luz de la copia.
     func peso(alta: Bool) -> (m: [Float], w: Int, h: Int)? {
         guard let mayor = caras.map(\.height).max() else { return nil }
