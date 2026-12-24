@@ -120,9 +120,11 @@ jobs:
       - name: Programa e instalador
         shell: bash
         run: |
-          gradle -p compose :app:packageExe :app:createDistributable --no-daemon -q
-          mkdir -p sal cap; cp compose/app/build/compose/binaries/main/exe/*.exe sal/Editor2-Windows.exe
-          cp -r "compose/app/build/compose/binaries/main/app/Editor 2" programa; ls -la sal programa
+          gradle -p compose :app:createDistributable --no-daemon -q
+          mkdir -p sal cap; cp -r "compose/app/build/compose/binaries/main/app/Editor 2" programa
+          V=$(sed -n 's/^val ver = "\(.*\)"/\1/p' compose/app/build.gradle.kts); I="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$I" ] || choco install innosetup -y --no-progress > /dev/null
+          MSYS2_ARG_CONV_EXCL='*' "$I" "/DVersion=$V" "/DPrograma=$(cygpath -w "$PWD/programa")" "$(cygpath -w "$PWD/compose/instalador/editor2.iss")" | tail -4; ls -la sal programa
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: sal }
       - name: Probar el motor
@@ -139,6 +141,16 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: ./compose/pruebas/windows.ps1
+      # encima de la que esté publicada, con la app abierta y cerrada, abriéndolo como con un doble clic
+      - name: Probar el instalador
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download android-pc-latest -p Editor2-Windows.exe -D anterior
+          ./compose/pruebas/instalador.ps1
+      - name: Arrastrar fotos desde una carpeta
+        shell: pwsh
+        run: ./compose/pruebas/arrastrar.ps1
       - name: Capturas y medidas en el registro
         if: always()
         shell: bash

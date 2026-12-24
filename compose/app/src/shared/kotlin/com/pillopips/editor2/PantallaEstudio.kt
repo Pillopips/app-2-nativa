@@ -32,6 +32,8 @@ import kotlinx.coroutines.withContext
             withContext(Dispatchers.IO) { runCatching { Estudio.importa(e) }.getOrNull() }?.let { f -> f.carpeta = e.carpeta?.let { Estudio.nuevaCarpeta(it) } ?: aqui; Estudio.anade(f, n.size); n.add(f); if (n.size % 25 == 0) Estudio.guarda() } }
         Estudio.guarda(); l.first().carpeta?.let { c -> Estudio.carpetas.firstOrNull { it.equals(c.trim(), true) }?.let { mesa.ve("c:$it") } }
         if (n.size < l.size) mesa.aviso = "${l.size - n.size} no se han podido añadir" else if (l.size > 1) mesa.aviso = "${n.size} fotos añadidas"
+        // con una foto abierta no se deja a medias: las nuevas esperan en el Estudio
+        modelo?.let { it.aviso = if (n.isEmpty()) "No se ha podido añadir" else if (n.size == 1) "Foto añadida al Estudio" else "${n.size} fotos añadidas al Estudio" }
         if (l.size == 1 && n.size == 1 && l[0].carpeta == null && modelo == null) modelo = Modelo(n[0])
     } }
     LaunchedEffect(abrirYa) { if (abrirYa.isNotEmpty()) { entra(abrirYa); listo() } }

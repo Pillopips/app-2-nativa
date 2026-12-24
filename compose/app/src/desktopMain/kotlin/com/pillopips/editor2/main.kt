@@ -21,10 +21,6 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
-import java.awt.datatransfer.DataFlavor
-import java.awt.dnd.DnDConstants
-import java.awt.dnd.DropTarget
-import java.awt.dnd.DropTargetDropEvent
 import java.io.File
 
 /** Los atajos del teclado. Mientras se escribe en un campo, solo los que llevan Ctrl y no son de escribir. */
@@ -54,9 +50,8 @@ fun main(args: Array<String>) {
             var llegan by remember { mutableStateOf(Sistema.lee(args.map { File(it) })) }
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(480, 560); Sistema.ventana = window.windowHandle
-                window.contentPane.dropTarget = object : DropTarget() { override fun drop(e: DropTargetDropEvent) { runCatching { e.acceptDrop(DnDConstants.ACTION_COPY); @Suppress("UNCHECKED_CAST") val l = e.transferable.getTransferData(DataFlavor.javaFileListFlavor) as List<File>; llegan = Sistema.lee(l); e.dropComplete(true) } } }
             }
-            App(llegan) { llegan = emptyList() }
+            Arrastre({ llegan = it }) { App(llegan) { llegan = emptyList() } }
         }
     }
 }
