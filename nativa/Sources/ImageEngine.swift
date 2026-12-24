@@ -36,7 +36,7 @@ struct Extra {
     var r0: Float = 0
     var r1: Float = 0, r2: Float = 0, r3: Float = 0, r4: Float = 0, r5: Float = 0, r6: Float = 0, r7: Float = 0
     var mnX: Float = 0, mnY: Float = 0, mnR: Float = 0, mnT: Float = 0, mnK: Float = 1, mnMid: Float = 1, mnLow: Float = 0, mnRing: Float = 0      // la luna (Moon.numbers)
-    var mnHalo: Float = 0, mnDim: Float = 0, mn0: Float = 0, mn1: Float = 0
+    var mnHalo: Float = 0, mnDim: Float = 0, mnSkyR: Float = 1, mnSkyB: Float = 1
 }
 
 struct ImageStats {
@@ -240,7 +240,7 @@ final class ImageEngine {
         x.r4 = extras.wide ? 1 : 0; x.r5 = extras.baseP3 ? 1 : 0; x.r6 = 1 - extras.hdrK
         if let m = extras.moon, m.count == 12 {
             x.mnX = m[0]; x.mnY = m[1]; x.mnR = m[2]; x.mnT = m[3]; x.mnK = m[4]; x.mnMid = m[5]; x.mnLow = m[6]; x.mnRing = m[7]
-            x.mnHalo = m[8]; x.mnDim = m[9]
+            x.mnHalo = m[8]; x.mnDim = m[9]; x.mnSkyR = m[10]; x.mnSkyB = m[11]
         }
         enc.setTexture(extras.mask ?? d2, index: 15)
         enc.setTexture(extras.person ?? d2, index: 16)

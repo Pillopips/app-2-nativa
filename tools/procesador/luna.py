@@ -98,7 +98,7 @@ def curva(o, t, k):                   # dónde quedan lo oscuro, lo medio y lo c
     low = np.maximum(t * (o['p2'] / o['p50']) ** k, o['ring'] + SUELO * (o["p2"] - o["ring"])); return [np.maximum(t * (o[q] / o['p50']) ** k, low) for q in ('p10', 'p50', 'p90')]
 def ajuste(o, T, I=1.):               # brillo medio (t) y contraste (k) que necesita la luna para que con este filtro quede como dice el control a 12
     F = sale(T, I); y5, y2, ring = o['p50'], o['p2'], o['ring']; n5, cielo = (float(F(c[None])[0]) for c in (o['col'] * y5, o['cielo'])); hueco = max(n5 - cielo, 0)
-    meta = min(n5, max(.42, cielo + .42 * hueco)); rel = min(2.2 * (o['p90'] - o['p10']), 1.6 * max(meta - cielo, 0), .75 * meta); fondo = ring + SUELO * (y2 - ring)
+    meta = min(n5, max(.38, cielo + .32 * hueco)); rel = min(2.2 * (o['p90'] - o['p10']), 1.6 * max(meta - cielo, 0), .75 * meta); fondo = ring + SUELO * (y2 - ring)
     t = y5 - .01 * np.arange(76); k = .7 + .1 * np.arange(36); t, k = np.meshgrid(t[t > ring + .1 * (y5 - ring)], k, indexing='ij'); r = np.stack([F(np.minimum(z, 1)[..., None] * o['col']) for z in curva(o, t, k)])
     J = 3 * np.abs(r[1] - meta) + 2 * np.abs(r[2] - r[0] - rel) + 2 * np.maximum(fondo - t * (y2 / y5) ** k, 0) + .004 * np.abs(k - 1); i = np.unravel_index(J.argmin(), J.shape); return float(t[i]), float(k[i]), n5, float(r[1][i])
 def extra(o, T, s=EMPIEZA, I=1.):     # los números que recibe el sombreador con el control en s (0 a 12)
@@ -106,7 +106,7 @@ def extra(o, T, s=EMPIEZA, I=1.):     # los números que recibe el sombreador co
     s = min(s / 12, 1); F = sale(T, I); t, k, de, a = ajuste(o, T, I); y5 = o['p50']; u0, u1 = 0., 1.; meta = de + (a - de) * s
     for _ in range(16):               # el brillo de la luna baja a paso constante con el control, dé lo que dé la tabla
         u = (u0 + u1) / 2; u0, u1 = (u, u1) if float(F(o['col'][None] * (y5 + (t - y5) * u))[0]) > meta else (u0, u)
-    u = (u0 + u1) / 2; return [o['x'], o['y'], o['r'], y5 + (t - y5) * u, 1 + (k - 1) * s, y5, o['p2'], o['ring'], o['halo'], min(1.5 * s, 1), 0., 0.]
+    u = (u0 + u1) / 2; c = o['cielo'] / max(L(o['cielo']), 1e-3); return [o['x'], o['y'], o['r'], y5 + (t - y5) * u, 1 + (k - 1) * s, y5, o['p2'], o['ring'], o['halo'], min(1.5 * s, 1), min(c[0], 3), min(c[2], 3)]
 
 if __name__ == '__main__':
     if sys.argv[1] == '--escenas':

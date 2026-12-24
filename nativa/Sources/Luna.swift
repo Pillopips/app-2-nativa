@@ -339,7 +339,7 @@ struct Moon {
             func at(_ v: Float) -> Float { let q = min(v, 1); return Self.out(tb, mix, col.0 * q, col.1 * q, col.2 * q) }
             let y5 = p50, n5 = Self.out(tb, mix, col.0 * y5, col.1 * y5, col.2 * y5), sk = Self.out(tb, mix, sky.0, sky.1, sky.2)
             // nunca tan apagada que se confunda con el cielo; las manchas, hasta el doble de marcadas mientras quepan entre el cielo y la luna
-            let goal = min(n5, max(0.42, sk + 0.42 * max(n5 - sk, 0)))
+            let goal = min(n5, max(0.38, sk + 0.32 * max(n5 - sk, 0)))
             let rel = min(2.2 * (p90 - p10), 1.6 * max(goal - sk, 0), 0.75 * goal), bottom = ring + Self.floor * (p2 - ring)
             var best: (e: Float, f: Fit) = (.greatestFiniteMagnitude, Fit(t: y5, k: 1, from: n5, to: n5))
             for j in 0..<36 {
@@ -370,7 +370,8 @@ struct Moon {
             }
             return (u0 + u1) / 2
         }
-        return [x, y, r, p50 + (f.t - p50) * u, 1 + (f.k - 1) * s, p50, p2, ring, halo, min(1.5 * s, 1), 0, 0]
+        let l = max(0.2126 * sky.0 + 0.7152 * sky.1 + 0.0722 * sky.2, 1e-3)
+        return [x, y, r, p50 + (f.t - p50) * u, 1 + (f.k - 1) * s, p50, p2, ring, halo, min(1.5 * s, 1), min(sky.0 / l, 3), min(sky.2 / l, 3)]
     }
 
     private static func reading<T>(_ table: [UInt8]?, _ body: (UnsafeBufferPointer<UInt8>?) -> T) -> T {
