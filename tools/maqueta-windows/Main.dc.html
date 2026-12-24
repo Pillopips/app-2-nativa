@@ -70,61 +70,15 @@ button{cursor:pointer}button:disabled{cursor:default}
 
 <div style="flex: 1; min-height: 0; display: flex; flex-direction: {{ sentido }}">
 
-  <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
-  <aside aria-label="Preajustes" style="width: 316px; flex: none; display: flex; flex-direction: column; background: #141416; border-right: 1px solid #26262a">
-    <div style="padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 10px">
-      <label style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; background: #222226; color: #a3a3ab"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0M15.5 15.5L20.5 20.5"></path></svg><input id="busca" value="{{ q }}" onChange="{{ busca }}" placeholder="Buscar: AU5, Portra, Dream…" aria-label="Buscar un preajuste" style="flex: 1; min-width: 0; height: 100%; color: #ededef; outline: none"></label>
-      <div style="display: flex; flex-wrap: wrap; gap: 4px">
-        <sc-for list="{{ cats }}" as="c" hint-placeholder-count="8">
-        <button onClick="{{ c.pon }}" style="height: 28px; padding: 0 10px; border-radius: 14px; background: {{ c.f }}; color: {{ c.c }}; font-weight: {{ c.w }}">{{ c.t }}</button>
-        </sc-for>
-      </div>
-    </div>
-    <div class="v" style="flex: 1; min-height: 0; padding: 0 4px 24px 10px">
-      <sc-if value="{{ nada }}" hint-placeholder-val="{{ false }}">
-      <p style="color: #a3a3ab; margin: 24px 4px; line-height: 1.5">{{ nadaTxt }}</p>
-      </sc-if>
-      <sc-for list="{{ grupos }}" as="g" hint-placeholder-count="3">
-      <section>
-        <h2 style="position: sticky; top: 0; z-index: 1; margin: 0; padding: 9px 0 5px 4px; background: #141416; font-size: 12px; font-weight: 600; color: #c7c7cc; display: flex; justify-content: space-between; padding-right: 8px"><span>{{ g.t }}</span><span style="color: #a3a3ab; font-weight: 400">{{ g.n }}</span></h2>
-        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; padding: 4px 4px 10px">
-          <sc-for list="{{ g.l }}" as="p" hint-placeholder-count="6">
-          <button class="k" onClick="{{ p.pon }}" title="{{ p.tt }}" aria-pressed="{{ p.on }}" style="text-align: left; display: flex; flex-direction: column; gap: 4px">
-            <span class="m" style="display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; background-position: {{ p.bp }}; box-shadow: {{ p.sombra }}"></span>
-            <span class="n" style="font-size: 12px; line-height: 1.25; color: {{ p.c }}; font-weight: {{ p.w }}">{{ p.t }}</span>
-          </button>
-          </sc-for>
-        </div>
-      </section>
-      </sc-for>
-    </div>
-  </aside>
-  </sc-if>
-
-  <main onWheel="{{ rueda }}" onPointerDown="{{ coge }}" onPointerMove="{{ mueve }}" onPointerUp="{{ deja }}" onDoubleClick="{{ doble }}" style="flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; cursor: {{ cursor }}; touch-action: none">
-    <div style="position: absolute; inset: {{ aire }}; container-type: size; display: grid; place-items: center">
-      <div style="width: min(100cqw, 133.333cqh); aspect-ratio: 4 / 3; position: relative; transform: {{ mov }}">
-        <div style="position: absolute; inset: 0; box-sizing: border-box; background: {{ marcoC }}; padding: {{ marcoG }}">
-          <div style="position: relative; width: 100%; height: 100%; overflow: hidden; filter: {{ luz }}">
-            <div class="h0" style="position: absolute; inset: 0"></div>
-            <div class="{{ f1.k }}" style="position: absolute; inset: 0; background-position: {{ f1.p }}; opacity: {{ f1.o }}"></div>
-            <div class="h0" style="position: absolute; inset: 0; background-position: {{ f2.p }}; opacity: {{ f2.o }}"></div>
-          </div>
-        </div>
-        <sc-if value="{{ recorta }}" hint-placeholder-val="{{ false }}">
-        <div style="position: absolute; inset: 0; overflow: hidden; display: grid; place-items: center"><div style="position: relative; {{ caja }}; box-shadow: 0 0 0 2000px rgba(0,0,0,.6); border: 1px solid #ffffff; box-sizing: border-box; background-image: linear-gradient(to right, transparent calc(33.33% - 1px), rgba(255,255,255,.4) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255,255,255,.4) 66.66%, transparent calc(66.66% + 1px)), linear-gradient(transparent calc(33.33% - 1px), rgba(255,255,255,.4) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255,255,255,.4) 66.66%, transparent calc(66.66% + 1px))">
-          <sc-for list="{{ asas }}" as="a" hint-placeholder-count="8"><span style="position: absolute; {{ a.s }}; background: #ffffff"></span></sc-for>
-        </div></div>
-        </sc-if>
-      </div>
-    </div>
-    <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
-    <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; color: #a3a3ab; font-size: 12px; pointer-events: none"><span>4032 × 3024 · JPG</span><span>{{ pista }}</span></div>
-    </sc-if>
-  </main>
 
   <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
-  <aside aria-label="Edición de la foto" style="width: 340px; flex: none; display: flex; flex-direction: column; background: #141416; border-left: 1px solid #26262a">
+  <nav aria-label="Herramientas" style="width: 72px; flex: none; background: #141416; border-right: 1px solid #26262a; padding: 8px 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="8">
+    <button class="o" onClick="{{ t.pon }}" disabled="{{ t.no }}" title="{{ t.tt }}" aria-pressed="{{ t.on }}" style="height: 56px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: {{ t.f }}; color: {{ t.c }}; font-size: 11px; font-weight: {{ t.w }}"><svg class="i" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ t.d }}"></path></svg>{{ t.t }}</button>
+    </sc-for>
+  </nav>
+
+  <aside aria-label="Edición de la foto" style="width: 340px; flex: none; display: flex; flex-direction: column; background: #141416; border-right: 1px solid #26262a">
     <div class="v" style="flex: 1; min-height: 0; padding-bottom: 32px">
 
       <sc-if value="{{ enAjustes }}" hint-placeholder-val="{{ true }}">
@@ -214,12 +168,60 @@ button{cursor:pointer}button:disabled{cursor:default}
       </sc-for>
     </div>
   </aside>
+  </sc-if>
 
-  <nav aria-label="Herramientas" style="width: 72px; flex: none; background: #141416; border-left: 1px solid #26262a; padding: 8px 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
-    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="8">
-    <button class="o" onClick="{{ t.pon }}" disabled="{{ t.no }}" title="{{ t.tt }}" aria-pressed="{{ t.on }}" style="height: 56px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: {{ t.f }}; color: {{ t.c }}; font-size: 11px; font-weight: {{ t.w }}"><svg class="i" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ t.d }}"></path></svg>{{ t.t }}</button>
-    </sc-for>
-  </nav>
+  <main onWheel="{{ rueda }}" onPointerDown="{{ coge }}" onPointerMove="{{ mueve }}" onPointerUp="{{ deja }}" onDoubleClick="{{ doble }}" style="flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; cursor: {{ cursor }}; touch-action: none">
+    <div style="position: absolute; inset: {{ aire }}; container-type: size; display: grid; place-items: center">
+      <div style="width: min(100cqw, 133.333cqh); aspect-ratio: 4 / 3; position: relative; transform: {{ mov }}">
+        <div style="position: absolute; inset: 0; box-sizing: border-box; background: {{ marcoC }}; padding: {{ marcoG }}">
+          <div style="position: relative; width: 100%; height: 100%; overflow: hidden; filter: {{ luz }}">
+            <div class="h0" style="position: absolute; inset: 0"></div>
+            <div class="{{ f1.k }}" style="position: absolute; inset: 0; background-position: {{ f1.p }}; opacity: {{ f1.o }}"></div>
+            <div class="h0" style="position: absolute; inset: 0; background-position: {{ f2.p }}; opacity: {{ f2.o }}"></div>
+          </div>
+        </div>
+        <sc-if value="{{ recorta }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; overflow: hidden; display: grid; place-items: center"><div style="position: relative; {{ caja }}; box-shadow: 0 0 0 2000px rgba(0,0,0,.6); border: 1px solid #ffffff; box-sizing: border-box; background-image: linear-gradient(to right, transparent calc(33.33% - 1px), rgba(255,255,255,.4) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255,255,255,.4) 66.66%, transparent calc(66.66% + 1px)), linear-gradient(transparent calc(33.33% - 1px), rgba(255,255,255,.4) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255,255,255,.4) 66.66%, transparent calc(66.66% + 1px))">
+          <sc-for list="{{ asas }}" as="a" hint-placeholder-count="8"><span style="position: absolute; {{ a.s }}; background: #ffffff"></span></sc-for>
+        </div></div>
+        </sc-if>
+      </div>
+    </div>
+    <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; color: #a3a3ab; font-size: 12px; pointer-events: none"><span>4032 × 3024 · JPG</span><span>{{ pista }}</span></div>
+    </sc-if>
+  </main>
+
+
+  <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+  <aside aria-label="Preajustes" style="width: 316px; flex: none; display: flex; flex-direction: column; background: #141416; border-left: 1px solid #26262a">
+    <div style="padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 10px">
+      <label style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; background: #222226; color: #a3a3ab"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0M15.5 15.5L20.5 20.5"></path></svg><input id="busca" value="{{ q }}" onChange="{{ busca }}" placeholder="Buscar: AU5, Portra, Dream…" aria-label="Buscar un preajuste" style="flex: 1; min-width: 0; height: 100%; color: #ededef; outline: none"></label>
+      <div style="display: flex; flex-wrap: wrap; gap: 4px">
+        <sc-for list="{{ cats }}" as="c" hint-placeholder-count="8">
+        <button onClick="{{ c.pon }}" style="height: 28px; padding: 0 10px; border-radius: 14px; background: {{ c.f }}; color: {{ c.c }}; font-weight: {{ c.w }}">{{ c.t }}</button>
+        </sc-for>
+      </div>
+    </div>
+    <div class="v" style="flex: 1; min-height: 0; padding: 0 4px 24px 10px">
+      <sc-if value="{{ nada }}" hint-placeholder-val="{{ false }}">
+      <p style="color: #a3a3ab; margin: 24px 4px; line-height: 1.5">{{ nadaTxt }}</p>
+      </sc-if>
+      <sc-for list="{{ grupos }}" as="g" hint-placeholder-count="3">
+      <section>
+        <h2 style="position: sticky; top: 0; z-index: 1; margin: 0; padding: 9px 0 5px 4px; background: #141416; font-size: 12px; font-weight: 600; color: #c7c7cc; display: flex; justify-content: space-between; padding-right: 8px"><span>{{ g.t }}</span><span style="color: #a3a3ab; font-weight: 400">{{ g.n }}</span></h2>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; padding: 4px 4px 10px">
+          <sc-for list="{{ g.l }}" as="p" hint-placeholder-count="6">
+          <button class="k" onClick="{{ p.pon }}" title="{{ p.tt }}" aria-pressed="{{ p.on }}" style="text-align: left; display: flex; flex-direction: column; gap: 4px">
+            <span class="m" style="display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; background-position: {{ p.bp }}; box-shadow: {{ p.sombra }}"></span>
+            <span class="n" style="font-size: 12px; line-height: 1.25; color: {{ p.c }}; font-weight: {{ p.w }}">{{ p.t }}</span>
+          </button>
+          </sc-for>
+        </div>
+      </section>
+      </sc-for>
+    </div>
+  </aside>
   </sc-if>
 
   <sc-if value="{{ angosta }}" hint-placeholder-val="{{ false }}">
@@ -304,7 +306,7 @@ class Component extends DCLogic {
     }
     const pals = !fx ? [] : P.n.includes('arcoíris') ? ARCO : dream ? PAL : [];
     const elige = (id) => () => { const x = Object.fromEntries(Object.entries(this.state.e.x).filter(([k]) => !k.endsWith('*'))); this.pon({ pre: id, x, pal: 0 }); };
-    // lista de la izquierda
+    // lista de la derecha
     const q = S.q.trim().toLowerCase(), CAT = ['Todos', 'Favoritos', 'Dream', 'Carácter y Calidez', 'VSCO', 'Película', 'Tendencia', 'Looks'];
     const vale = (g, p) => (q ? p.n.toLowerCase().includes(q) || g.t.toLowerCase().includes(q) : S.cat === 'Todos' || (S.cat === 'Favoritos' ? S.favs[p.id] : S.cat === 'Dream' ? g.t === 'Dream e Impreso' : S.cat === 'VSCO' ? !LOOKS.includes(g.t) : S.cat === g.t));
     const ficha = (p) => { const on = p.id === e.pre; return { t: p.n, tt: p.n + ' · ' + p.g, on, bp: mini(p.m), pon: elige(p.id), c: on ? '#ffffff' : '#c7c7cc', w: on ? 600 : 400, sombra: on ? '0 0 0 2px #141416, 0 0 0 4px #ffffff' : 'none', fm: on ? '#f2f2f3' : '#26262a', cm: on ? '#0b0b0c' : '#ededef' }; };
@@ -336,7 +338,7 @@ class Component extends DCLogic {
       f1: { ...F, o: S.original || !P ? 0 : it }, f2: { p: P && P.n.startsWith('Dream 2') ? '50% 0%' : '100% 0%', o: S.original ? 0 : sil * it }, luz,
       marcoC: sin || S.original ? 'transparent' : TIN[e.tinta][1], marcoG: sin || S.original ? '0' : `${val('Grosor', 3) * 0.7}% ${val('Grosor', 3) * 0.7}% ${val('Grosor', 3) * (e.marco === 'Polaroid' ? 2 : 0.7)}%`,
       enAjustes: S.tab === 'ajustes', recorta: S.tab === 'recortar', enBordes: S.tab === 'bordes', enFormulas: S.tab === 'formulas', secciones: sec,
-      pre: P ? { hay: true, t: P.n, g: P.g, bp: mini(P.m), l, pal: pals.length > 0, pals: pals.map(([t, c], k) => punto(t, `linear-gradient(${c})`, e.pal === k, () => this.pon({ pal: k }))), fav: () => this.setState({ favs: { ...S.favs, [P.id]: !S.favs[P.id] } }), favT: S.favs[P.id] ? 'Quitar de favoritos' : 'Añadir a favoritos', favF: S.favs[P.id] ? '#ffffff' : 'none', quita: () => this.pon({ pre: 0 }) } : { hay: false, t: 'Sin preajuste', g: 'Elige uno en la lista de la izquierda', bp: '0% 0%', l: [], pals: [] },
+      pre: P ? { hay: true, t: P.n, g: P.g, bp: mini(P.m), l, pal: pals.length > 0, pals: pals.map(([t, c], k) => punto(t, `linear-gradient(${c})`, e.pal === k, () => this.pon({ pal: k }))), fav: () => this.setState({ favs: { ...S.favs, [P.id]: !S.favs[P.id] } }), favT: S.favs[P.id] ? 'Quitar de favoritos' : 'Añadir a favoritos', favF: S.favs[P.id] ? '#ffffff' : 'none', quita: () => this.pon({ pre: 0 }) } : { hay: false, t: 'Sin preajuste', g: 'Elige uno en la lista de la derecha', bp: '0% 0%', l: [], pals: [] },
       caja: `width: ${AS[e.asp][0]}%; height: ${AS[e.asp][1]}%`, asas: [[0, 0], [1, 0], [0, 1], [1, 1]].flatMap(([x, y]) => [`${x ? 'right' : 'left'}: -2px; ${y ? 'bottom' : 'top'}: -2px; width: 22px; height: 4px`, `${x ? 'right' : 'left'}: -2px; ${y ? 'bottom' : 'top'}: -2px; width: 4px; height: 22px`]).map((s) => ({ s })),
       formatos: Object.keys(AS).map((t) => op(t, t === e.asp, () => this.pon({ asp: t }))), marcos: ['Sin marco', 'Liso', 'Polaroid', 'Paspartú', 'Tinta', 'Escáner', 'Película 35', 'Tira 35 mm'].map((t) => op(t, t === e.marco, () => this.pon({ marco: t }))), tintas: TIN.map(([t, g], k) => punto(t, g, k === e.tinta, () => this.pon({ tinta: k }))),
       bandas: [['Rojo', '#e5484d'], ['Naranja', '#f5873b'], ['Amarillo', '#f2c94c'], ['Verde', '#7cc46b'], ['Aguamarina', '#3cc4c4'], ['Azul', '#4a7de8'], ['Morado', '#8e5ae0'], ['Magenta', '#d94fb0']].map(([t, g], k) => punto(t, g, k === e.banda, () => this.pon({ banda: k }, false))), tiposGrano: ['Fino', 'Medio', 'Grueso', 'Tri-X', 'Portra'].map((t) => op(t, t === e.tipo, () => this.pon({ tipo: t }))),

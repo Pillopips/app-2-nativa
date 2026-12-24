@@ -47,10 +47,10 @@ Sin hacer nada más:
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. **HUD nuevo de Windows, que será el del navegador en ventanas de 1000 px o más** (pedido el 24-12-2026: el actual se confunde, el scroll es raro y parece táctil). Maqueta que se puede tocar: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ — **aprobada por el usuario el 24-12-2026. Es lo siguiente que toca hacer**, antes que Capas. Copia en `tools/maqueta-windows/`: de ahí salen medidas, colores y textos.
-     - Izquierda: todos los preajustes en rejilla con títulos de grupo, buscador y categorías, con scroll vertical normal. Nada de scroll horizontal.
+     - Lados elegidos por el usuario: **editar a la izquierda, preajustes y looks a la derecha.**
+     - Extremo izquierdo: herramientas con su nombre. A su lado, el preajuste puesto con todos sus controles a la vista (Silueta, Sujeto nítido y Paleta incluidos), y debajo Luz, Color, Detalle… plegables, con número que se puede escribir. La rueda sobre un control solo mueve el panel.
      - Centro: la foto; la rueda amplía y se arrastra para moverla.
-     - Derecha: el preajuste puesto con todos sus controles a la vista (Silueta, Sujeto nítido y Paleta incluidos), y debajo Luz, Color, Detalle… plegables, con número que se puede escribir. La rueda sobre un control solo mueve el panel.
-     - Extremo derecho: herramientas con su nombre.
+     - Derecha: todos los preajustes en rejilla con títulos de grupo, buscador y categorías, con scroll vertical normal. Nada de scroll horizontal.
      - Estudio con carpetas propias (también pedido el 24-12-2026): crear, cambiar el nombre, quitar sin borrar las fotos, arrastrar fotos a una carpeta, «Mover a», ordenar (añadidas, fecha, nombre, editadas, por carpetas), importar una carpeta del PC. Ahora `Estudio.kt` no guarda carpetas: añadirlas a `indice.json`.
      - Por debajo de 1000 px, la distribución del móvil.
 - **Luna:** hecha (0.42 de iPhone, 0.2 de Android y PC).
