@@ -1181,17 +1181,17 @@ fn applySkin_u0028_vf3_u003b_vf2_u003b_f1_u003b_vf2_u003b_f1_u003b_f1_u003b_f1_u
     var sa: f32;
     var I2_: f32;
     var Q2_: f32;
-    var phi_6804_: bool;
+    var phi_6810_: bool;
 
     let _e525 = unnamed_1.B_P[12i];
     let _e527 = (abs(_e525) > 0.001f);
-    phi_6804_ = _e527;
+    phi_6810_ = _e527;
     if _e527 {
         let _e528 = (*skinGain);
         let _e530 = (*skinReg);
-        phi_6804_ = ((_e528 > 0f) || (_e530 > 0.5f));
+        phi_6810_ = ((_e528 > 0f) || (_e530 > 0.5f));
     }
-    let _e534 = phi_6804_;
+    let _e534 = phi_6810_;
     if !(_e534) {
         let _e536 = (*c_6);
         return _e536;
@@ -3018,92 +3018,94 @@ fn applyLayers_u0028_vf3_u003b_vf2_u003b_i1_u003b_vf2_u003b_f1_u003b_f1_u003b(c_
                 } else {
                     let _e776 = kind;
                     if (_e776 == 3i) {
-                        let _e778 = i_13;
-                        param_213 = _e778;
-                        let _e779 = (*fuvDown_2);
-                        param_214 = _e779;
+                        let _e778 = (*fuvDown_2);
+                        let _e779 = Bp;
+                        let _e782 = Bp;
+                        let _e785 = i_13;
+                        param_213 = _e785;
+                        param_214 = ((_e778 - _e779.xy) * _e782.zw);
                         param_215 = 0f;
-                        let _e780 = lyTex_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_213), (&param_214), (&param_215));
-                        S_2 = _e780.xyz;
+                        let _e786 = lyTex_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_213), (&param_214), (&param_215));
+                        S_2 = _e786.xyz;
                         a_7 = 1f;
-                        let _e782 = mode_1;
-                        if (_e782 == 0i) {
-                            let _e784 = (*c_16);
-                            let _e785 = S_2;
-                            let _e786 = op;
-                            (*c_16) = mix(_e784, _e785, vec3(clamp(_e786, 0f, 1f)));
+                        let _e788 = mode_1;
+                        if (_e788 == 0i) {
+                            let _e790 = (*c_16);
+                            let _e791 = S_2;
+                            let _e792 = op;
+                            (*c_16) = mix(_e790, _e791, vec3(clamp(_e792, 0f, 1f)));
                             continue;
                         }
                     } else {
-                        let _e790 = fuv_2;
-                        let _e791 = (*outSize_2);
-                        let _e794 = (*outSize_2)[0u];
-                        let _e796 = (*outSize_2)[1u];
-                        let _e800 = i_13;
-                        param_216 = _e800;
-                        param_217 = ((_e790 * _e791) / vec2(max(_e794, _e796)));
-                        let _e801 = (*dustLod);
-                        param_218 = _e801;
-                        let _e802 = lyTex_1_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_216), (&param_217), (&param_218));
-                        D_1 = _e802;
-                        let _e804 = Bp[0u];
-                        amt = _e804;
-                        let _e805 = amt;
-                        w1_2 = smoothstep(0f, 0.5f, _e805);
-                        let _e807 = amt;
-                        w2_ = smoothstep(0.3f, 1f, _e807);
-                        let _e810 = D_1[0u];
-                        let _e811 = w1_2;
-                        let _e814 = D_1[1u];
-                        let _e815 = w2_;
-                        lt = clamp(((_e810 * _e811) + (_e814 * _e815)), 0f, 1f);
-                        let _e820 = D_1[2u];
-                        let _e821 = w1_2;
-                        let _e824 = D_1[3u];
-                        let _e825 = w2_;
-                        dk = clamp(((_e820 * _e821) + (_e824 * _e825)), 0f, 1f);
-                        let _e829 = (*c_16);
-                        let _e830 = mode_1;
-                        param_219 = _e830;
-                        let _e831 = Bc;
-                        param_220 = _e831;
+                        let _e796 = fuv_2;
+                        let _e797 = (*outSize_2);
+                        let _e800 = (*outSize_2)[0u];
+                        let _e802 = (*outSize_2)[1u];
+                        let _e806 = i_13;
+                        param_216 = _e806;
+                        param_217 = ((_e796 * _e797) / vec2(max(_e800, _e802)));
+                        let _e807 = (*dustLod);
+                        param_218 = _e807;
+                        let _e808 = lyTex_1_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_216), (&param_217), (&param_218));
+                        D_1 = _e808;
+                        let _e810 = Bp[0u];
+                        amt = _e810;
+                        let _e811 = amt;
+                        w1_2 = smoothstep(0f, 0.5f, _e811);
+                        let _e813 = amt;
+                        w2_ = smoothstep(0.3f, 1f, _e813);
+                        let _e816 = D_1[0u];
+                        let _e817 = w1_2;
+                        let _e820 = D_1[1u];
+                        let _e821 = w2_;
+                        lt = clamp(((_e816 * _e817) + (_e820 * _e821)), 0f, 1f);
+                        let _e826 = D_1[2u];
+                        let _e827 = w1_2;
+                        let _e830 = D_1[3u];
+                        let _e831 = w2_;
+                        dk = clamp(((_e826 * _e827) + (_e830 * _e831)), 0f, 1f);
+                        let _e835 = (*c_16);
+                        let _e836 = mode_1;
+                        param_219 = _e836;
+                        let _e837 = Bc;
+                        param_220 = _e837;
                         param_221 = vec3<f32>(1f, 0.97f, 0.92f);
-                        let _e832 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_219), (&param_220), (&param_221));
-                        let _e833 = lt;
-                        let _e834 = amt;
-                        let _e838 = op;
-                        (*c_16) = mix(_e829, _e832, vec3(clamp(((_e833 * (0.3f + (0.55f * _e834))) * _e838), 0f, 1f)));
-                        let _e843 = dk;
-                        let _e844 = amt;
-                        let _e848 = op;
-                        let _e851 = (*c_16);
-                        (*c_16) = (_e851 * (1f - ((_e843 * (0.3f + (0.45f * _e844))) * _e848)));
+                        let _e838 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_219), (&param_220), (&param_221));
+                        let _e839 = lt;
+                        let _e840 = amt;
+                        let _e844 = op;
+                        (*c_16) = mix(_e835, _e838, vec3(clamp(((_e839 * (0.3f + (0.55f * _e840))) * _e844), 0f, 1f)));
+                        let _e849 = dk;
+                        let _e850 = amt;
+                        let _e854 = op;
+                        let _e857 = (*c_16);
+                        (*c_16) = (_e857 * (1f - ((_e849 * (0.3f + (0.45f * _e850))) * _e854)));
                         continue;
                     }
                 }
             }
-            let _e853 = (*c_16);
-            let _e854 = S_2;
-            let _e856 = mode_1;
-            param_222 = _e856;
-            let _e857 = Bc;
-            param_223 = _e857;
-            param_224 = clamp(_e854, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
-            let _e858 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_222), (&param_223), (&param_224));
-            let _e859 = a_7;
-            let _e860 = op;
-            (*c_16) = mix(_e853, _e858, vec3(clamp((_e859 * _e860), 0f, 1f)));
+            let _e859 = (*c_16);
+            let _e860 = S_2;
+            let _e862 = mode_1;
+            param_222 = _e862;
+            let _e863 = Bc;
+            param_223 = _e863;
+            param_224 = clamp(_e860, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
+            let _e864 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_222), (&param_223), (&param_224));
+            let _e865 = a_7;
+            let _e866 = op;
+            (*c_16) = mix(_e859, _e864, vec3(clamp((_e865 * _e866), 0f, 1f)));
             continue;
         } else {
             break;
         }
         continuing {
-            let _e865 = i_13;
-            i_13 = (_e865 + 1i);
+            let _e871 = i_13;
+            i_13 = (_e871 + 1i);
         }
     }
-    let _e867 = (*c_16);
-    return _e867;
+    let _e873 = (*c_16);
+    return _e873;
 }
 
 fn dzc_u0028_vf3_u003b(v_5: ptr<function, vec3<f32>>) -> vec3<f32> {
@@ -6097,18 +6099,18 @@ fn main_1() {
     var param_668: vec3<f32>;
     var param_669: vec3<f32>;
     var param_670: vec3<f32>;
-    var phi_8080_: bool;
-    var phi_8245_: bool;
+    var phi_8086_: bool;
     var phi_8251_: bool;
     var phi_8257_: bool;
-    var phi_8273_: bool;
-    var phi_8283_: bool;
-    var phi_8293_: bool;
-    var phi_8303_: bool;
-    var phi_8818_: bool;
-    var phi_9073_: bool;
-    var phi_10190_: bool;
-    var phi_10198_: bool;
+    var phi_8263_: bool;
+    var phi_8279_: bool;
+    var phi_8289_: bool;
+    var phi_8299_: bool;
+    var phi_8309_: bool;
+    var phi_8824_: bool;
+    var phi_9079_: bool;
+    var phi_10196_: bool;
+    var phi_10204_: bool;
 
     let _e837 = gl_GlobalInvocationID_1;
     let _e840 = unnamed.TILE;
@@ -6130,13 +6132,13 @@ fn main_1() {
     let _e866 = gid[0u];
     let _e869 = cvSize[0u];
     let _e870 = (f32(_e866) >= _e869);
-    phi_8080_ = _e870;
+    phi_8086_ = _e870;
     if !(_e870) {
         let _e873 = gid[1u];
         let _e876 = cvSize[1u];
-        phi_8080_ = (f32(_e873) >= _e876);
+        phi_8086_ = (f32(_e873) >= _e876);
     }
-    let _e879 = phi_8080_;
+    let _e879 = phi_8086_;
     if _e879 {
         return;
     }
@@ -6218,57 +6220,57 @@ fn main_1() {
     }
     let _e1009 = fuv_5[0u];
     let _e1010 = (_e1009 >= 0f);
-    phi_8245_ = _e1010;
+    phi_8251_ = _e1010;
     if _e1010 {
         let _e1012 = fuv_5[0u];
-        phi_8245_ = (_e1012 <= 1f);
+        phi_8251_ = (_e1012 <= 1f);
     }
-    let _e1015 = phi_8245_;
-    phi_8251_ = _e1015;
+    let _e1015 = phi_8251_;
+    phi_8257_ = _e1015;
     if _e1015 {
         let _e1017 = fuv_5[1u];
-        phi_8251_ = (_e1017 >= 0f);
+        phi_8257_ = (_e1017 >= 0f);
     }
-    let _e1020 = phi_8251_;
-    phi_8257_ = _e1020;
+    let _e1020 = phi_8257_;
+    phi_8263_ = _e1020;
     if _e1020 {
         let _e1022 = fuv_5[1u];
-        phi_8257_ = (_e1022 <= 1f);
+        phi_8263_ = (_e1022 <= 1f);
     }
-    let _e1025 = phi_8257_;
+    let _e1025 = phi_8263_;
     inCrop = _e1025;
     let _e1026 = size_3;
     ep = (vec2(1.5f) / _e1026);
     let _e1029 = inCrop;
     let _e1030 = !(_e1029);
-    phi_8273_ = _e1030;
+    phi_8279_ = _e1030;
     if !(_e1030) {
         let _e1033 = uv_10[0u];
         let _e1035 = ep[0u];
-        phi_8273_ = (_e1033 < -(_e1035));
+        phi_8279_ = (_e1033 < -(_e1035));
     }
-    let _e1039 = phi_8273_;
-    phi_8283_ = _e1039;
+    let _e1039 = phi_8279_;
+    phi_8289_ = _e1039;
     if !(_e1039) {
         let _e1042 = uv_10[1u];
         let _e1044 = ep[1u];
-        phi_8283_ = (_e1042 < -(_e1044));
+        phi_8289_ = (_e1042 < -(_e1044));
     }
-    let _e1048 = phi_8283_;
-    phi_8293_ = _e1048;
+    let _e1048 = phi_8289_;
+    phi_8299_ = _e1048;
     if !(_e1048) {
         let _e1051 = uv_10[0u];
         let _e1053 = ep[0u];
-        phi_8293_ = (_e1051 > (1f + _e1053));
+        phi_8299_ = (_e1051 > (1f + _e1053));
     }
-    let _e1057 = phi_8293_;
-    phi_8303_ = _e1057;
+    let _e1057 = phi_8299_;
+    phi_8309_ = _e1057;
     if !(_e1057) {
         let _e1060 = uv_10[1u];
         let _e1062 = ep[1u];
-        phi_8303_ = (_e1060 > (1f + _e1062));
+        phi_8309_ = (_e1060 > (1f + _e1062));
     }
-    let _e1066 = phi_8303_;
+    let _e1066 = phi_8309_;
     if _e1066 {
         let _e1068 = fg.on;
         if !(_e1068) {
@@ -6516,12 +6518,12 @@ fn main_1() {
     }
     let _e1477 = unnamed_1.B_P[20i];
     let _e1478 = (_e1477 > 0f);
-    phi_8818_ = _e1478;
+    phi_8824_ = _e1478;
     if !(_e1478) {
         let _e1482 = unnamed_1.B_P[26i];
-        phi_8818_ = (_e1482 > 0f);
+        phi_8824_ = (_e1482 > 0f);
     }
-    let _e1485 = phi_8818_;
+    let _e1485 = phi_8824_;
     if _e1485 {
         let _e1486 = maxdim;
         texLong = _e1486;
@@ -6655,13 +6657,13 @@ fn main_1() {
         let _e1702 = d_2;
         let _e1705 = unnamed_6.B_X.mnHalo;
         let _e1708 = (_e1702 < (1.35f + (1.6f * _e1705)));
-        phi_9073_ = _e1708;
+        phi_9079_ = _e1708;
         if _e1708 {
             let _e1709 = y0_;
             let _e1712 = unnamed_6.B_X.mnRing;
-            phi_9073_ = (_e1709 > _e1712);
+            phi_9079_ = (_e1709 > _e1712);
         }
-        let _e1715 = phi_9073_;
+        let _e1715 = phi_9079_;
         if _e1715 {
             let _e1718 = unnamed_6.B_X.mnLow;
             let _e1721 = unnamed_6.B_X.mnRing;
@@ -7265,18 +7267,18 @@ fn main_1() {
     }
     let _e2692 = unnamed_1.B_P[75i];
     let _e2693 = (_e2692 > 0f);
-    phi_10190_ = _e2693;
+    phi_10196_ = _e2693;
     if !(_e2693) {
         let _e2697 = unnamed_1.B_P[77i];
-        phi_10190_ = (_e2697 > 0f);
+        phi_10196_ = (_e2697 > 0f);
     }
-    let _e2700 = phi_10190_;
-    phi_10198_ = _e2700;
+    let _e2700 = phi_10196_;
+    phi_10204_ = _e2700;
     if !(_e2700) {
         let _e2704 = unnamed_1.B_P[79i];
-        phi_10198_ = (_e2704 > 0f);
+        phi_10204_ = (_e2704 > 0f);
     }
-    let _e2707 = phi_10198_;
+    let _e2707 = phi_10204_;
     if _e2707 {
         let _e2708 = c_22;
         c_22 = max(_e2708, vec3<f32>(0f, 0f, 0f));

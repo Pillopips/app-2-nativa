@@ -7,6 +7,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.unit.Density
@@ -28,7 +29,9 @@ object Prueba {
         fun pinta() = run { cola.vacia(); Snapshot.sendApplyNotifications(); cola.vacia(); e.render(System.nanoTime()) }
         fun espera(ms: Long) { val fin = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < fin) { pinta(); Thread.sleep(12) } }
         fun captura(n: String) { File(dir, "$n.jpg").writeBytes(pinta().encodeToData(EncodedImageFormat.JPEG, 86)!!.bytes); println("captura $n") }
-        fun ev(t: PointerEventType, o: Offset, d: Offset = Offset.Zero, ctrl: Boolean = false) { e.sendPointerEvent(t, o, d, keyboardModifiers = PointerKeyboardModifiers(isCtrlPressed = ctrl)); pinta() }
+        var baja = false; var derecho = false
+        fun ev(t: PointerEventType, o: Offset, d: Offset = Offset.Zero, ctrl: Boolean = false) { if (t == PointerEventType.Press) baja = true; if (t == PointerEventType.Release) baja = false
+            e.sendPointerEvent(t, o, d, buttons = PointerButtons(isPrimaryPressed = baja && !derecho, isSecondaryPressed = baja && derecho), keyboardModifiers = PointerKeyboardModifiers(isCtrlPressed = ctrl)); pinta() }
         fun clic(o: Offset, ctrl: Boolean = false) { ev(PointerEventType.Move, o); ev(PointerEventType.Press, o, ctrl = ctrl); ev(PointerEventType.Release, o, ctrl = ctrl); espera(60) }
         fun donde(t: String) = Sonda.sitios[t] ?: error("no está «$t»")
         fun arrastra(a: Offset, b: Offset, captura: String? = null) { ev(PointerEventType.Move, a); ev(PointerEventType.Press, a); for (i in 1..12) { ev(PointerEventType.Move, a + (b - a) * (i / 12f)); espera(12) }; captura?.let { captura(it) }; ev(PointerEventType.Release, b); espera(120) }
@@ -55,6 +58,20 @@ object Prueba {
         paso("guardar") { clic(donde("Guardar")); espera(300); captura("22-guardar"); Sistema.atras(); espera(200) }
         paso("salir") { clic(donde("Estudio")); espera(300); captura("23-salir"); clic(donde("Guardar borrador")); espera(1500); quieto(); captura("24-estudio-editada") }
         paso("pegar") { val v = Estudio.fotos.first { !it.edicion.value.limpia }; clic(donde(v.nombre) - Offset(0f, 60f)); espera(500); clic(donde("Copiar edición")); val o = Estudio.fotos.first { it.edicion.value.limpia }; clic(donde(o.nombre) - Offset(0f, 60f)); clic(donde("Pegar edición")); espera(2500); quieto(); captura("25-pegada"); check(!o.edicion.value.limpia) { "no se ha pegado" } }
+        // capas, doble exposición y pincel (elegir un archivo abre una ventana de Windows, así que las fotos de encima se ponen antes de entrar)
+        fun entra(n: String) { val o = donde(n) - Offset(0f, 60f); clic(o); clic(o); espera(1500); quieto() }
+        fun sale() { clic(donde("Estudio")); espera(300); if (Sonda.sitios["Guardar borrador"] != null) runCatching { clic(donde("Guardar borrador")) }; espera(1500); quieto() }
+        fun foto(n: String) = Estudio.fotos.first { it.nombre == n }
+        val medio = Offset(414f + (1440f - 317 - 414) / 2, 470f)
+        paso("capas") { val f = foto("skate.png"); val otra = Estudio.guardaCapa(Estudio.original(foto("palmeras.png")).readBytes(), false); f.edicion.value = Edicion(capas = listOf(Capa.foto(otra))); entra("skate.png"); clic(donde("Capas")); espera(500); quieto(); captura("40-capas") }
+        paso("capa-foto") { clic(Offset(200f, donde("70% · Aclarar").y)); espera(400); quieto(); captura("41-capa-foto"); arrastra(medio, medio + Offset(120f, -60f)); quieto(); captura("42-capa-movida"); val c = Estudio.fotos.first { it.nombre == "skate.png" }; println("CAPAS ${c.edicion.value.capas.size}") }
+        paso("capa-filtro") { clic(donde("Otro filtro")); espera(500); captura("43-capa-filtro"); val y = donde("Normal").y - 14 - 10 - 268 + 40; clic(Offset(196f, y)); espera(500); quieto(); captura("44-capa-filtro-puesto"); val o = donde("Opacidad").y; arrastra(Offset(290f, o), Offset(330f, o)); quieto(); clic(donde("Fuga de luz")); espera(500); quieto(); captura("45-tres-capas")
+            sale(); val e = foto("skate.png").edicion.value; println("CAPAS guardadas: ${e.capas.map { "${it.titulo} ${it.op} ${it.modo} ${it.x} ${it.y}" }}"); check(e.capas.size == 3 && e.capas[0].x > 0.1f && e.capas[0].y > 0.02f && e.capas[1].look != null && e.capas[1].op != 0.5f) { "las capas no se han guardado bien" }; check(Edicion.de(e.json()) == e) { "no vuelve igual del archivo" }; val q = e.para(Edicion()); check(q.capas.size == 2) { "al pegar no pueden ir las fotos" }; captura("46-capas-en-el-estudio") }
+        paso("doble") { val f = foto("rio.png"); f.edicion.value = Edicion().conToma(Estudio.guardaCapa(Estudio.original(foto("neon.png")).readBytes(), true)); entra("rio.png"); clic(donde("Capas")); espera(400); clic(donde("Doble exposición")); espera(500); quieto(); captura("47-doble"); clic(donde("Laboratorio")); espera(300); quieto(); arrastra(medio, medio + Offset(-90f, 0f)); quieto(); captura("48-doble-laboratorio"); sale(); val e = f.edicion.value; check(e.tomas.size == 1 && e.tomas[0].modo == 18 && e.tomas[0].x < -0.05f) { "la toma no se ha guardado bien: ${e.tomas}" } }
+        paso("pincel") { val f = foto("lago.png"); entra("lago.png"); clic(donde("Pincel")); espera(400); captura("50-pincel"); for (i in 0 until 5) arrastra(medio + Offset(-150f, -190f + i * 22f), medio + Offset(150f, -190f + i * 22f), if (i == 2) "51-pintando" else null); quieto(); captura("52-pintado")
+            clic(donde("Sobreexponer")); repeat(3) { arrastra(medio + Offset(-100f, 160f), medio + Offset(100f, 160f)) }; quieto(); captura("53-aclarado"); repeat(3) { Sistema.teclas("deshacer"); espera(120) }; quieto(); captura("54-deshecho"); Sistema.teclas("rehacer"); espera(300); quieto()
+            repeat(4) { ev(PointerEventType.Scroll, medio, Offset(0f, -1f)); espera(40) }; derecho = true; arrastra(medio, medio + Offset(160f, 90f)); derecho = false; captura("55-ampliada-y-movida"); Sistema.teclas("ajusta"); sale(); check(f.pintada && !f.limpia) { "lo pintado no se ha guardado" }; captura("56-pintada-en-el-estudio")
+            entra("lago.png"); captura("57-pintada-al-volver"); clic(donde("Pincel")); espera(300); clic(donde("Quitar todo lo pintado")); espera(300); quieto(); captura("58-sin-pintar"); sale(); check(!f.pintada) { "lo pintado sigue ahí" } }
         // dos fotos con luna (compose/pruebas): una la ve sola; la otra, creciente, hay que señalarla
         paso("luna") {
             fun abre(n: String) { val o = donde(n) - Offset(0f, 60f); clic(o); clic(o); espera(1500); quieto() }

@@ -71,6 +71,7 @@ object Sistema {
     }
     fun lee(fs: List<File>) = fs.flatMap { if (it.isDirectory) deCarpeta(it) else if (vale(it)) listOf(deArchivo(it)) else emptyList() }
     @Composable fun selector(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); return { a.launch { val l = withContext(Dispatchers.IO) { val d = FileDialog(null as Frame?, "Elige tus fotos", FileDialog.LOAD); d.isMultipleMode = true; d.file = extensiones.joinToString(";") { "*.$it" }; d.isVisible = true; lee(d.files.toList()) }; if (l.isNotEmpty()) f(l) } } }
+    @Composable fun selectorUna(f: (Entrada) -> Unit): () -> Unit { val a = rememberCoroutineScope(); val cf by rememberUpdatedState(f); return { a.launch { val l = withContext(Dispatchers.IO) { val d = FileDialog(null as Frame?, "Elige una foto", FileDialog.LOAD); d.file = extensiones.joinToString(";") { "*.$it" }; d.isVisible = true; lee(d.files.toList()) }; l.firstOrNull()?.let { cf(it) } } } }
     /** La ventana de Windows de «elegir carpeta» (la abre el motor: Java solo trae la suya, muy antigua). */
     @Composable fun selectorCarpeta(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); val cf by rememberUpdatedState(f); return { a.launch { val l = withContext(Dispatchers.IO) { runCatching { Motor.eligeCarpeta(ventana, "Elige la carpeta que quieres añadir")?.let { deCarpeta(File(it)) } }.getOrNull() }; if (l != null) { if (l.isEmpty()) avisa("En esa carpeta no hay fotos que Editor 2 pueda abrir ($tipos).") else cf(l) } } } }
     var ventana = 0L; var alCerrar: () -> Unit = {}

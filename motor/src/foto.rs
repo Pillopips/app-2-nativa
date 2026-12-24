@@ -106,3 +106,11 @@ pub fn guarda(px: &[u8], w: u32, h: u32, p3: bool, png: bool, q: u8, orig: &[u8]
     if let Some(x) = exif(orig) { let mut s = b"Exif\0\0".to_vec(); s.extend(x); let _ = e.add_app_segment(1, s); } if let Some(i) = icc { let _ = e.add_icc_profile(&i); }
     e.encode(px, w as u16, h as u16, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?; Ok(o)
 }
+
+/// Una foto para poner encima de otra (capa o toma): derecha, en sRGB, a lo sumo de `lado` píxeles, en JPG (LayerImages.store).
+pub fn para_capa(b: &[u8], lado: u32, calidad: u8) -> R<Vec<u8>> {
+    let f = abre(b)?; let k = (lado as f32 / f.w.max(f.h) as f32).min(1.); let (w, h) = (((f.w as f32 * k).round() as u32).max(1), ((f.h as f32 * k).round() as u32).max(1)); let p3 = f.p3;
+    let im = image::RgbaImage::from_raw(f.w, f.h, f.px).ok_or("foto incompleta")?; let mut px = if (w, h) == im.dimensions() { im } else { image::imageops::resize(&im, w, h, image::imageops::FilterType::Triangle) }.into_raw();
+    if p3 { if let Ok(t) = ColorProfile::new_display_p3().create_transform_8bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default()) { let n = w as usize * 4; for f in px.chunks_exact_mut(n) { let a = f.to_vec(); let _ = t.transform(&a, f); } } }
+    let mut o = vec![]; let mut e = jpeg_encoder::Encoder::new(&mut o, calidad); e.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1); e.encode(&px, w as u16, h as u16, jpeg_encoder::ColorType::Rgba).map_err(|e| e.to_string())?; Ok(o)
+}

@@ -9,18 +9,38 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.normpath(AQUI + '/../../nativa/Sources')
 # Los que escriben a tamaño completo se hacen por trozos (memoria en móviles). TILE.xy = esquina del trozo; FULL.xy = tamaño de la salida
 # entera; FULL.z = 1 si la foto está guardada en P3 (se pasa a sRGB extendido al leerla). Las texturas de la lista vienen ya troceadas.
-TILED = {'develop': [], 'developM': [], 'developB': [], 'capas': ['T_inT', 'T_hdrInT'], 'fxFinal': ['T_origT']}
+TILED = {'develop': [], 'developM': [], 'developB': [], 'developP': [], 'developD': [], 'capas': ['T_inT', 'T_hdrInT'], 'fxFinal': ['T_origT']}
 
 # Versiones ligeras del revelado. El completo lleva dentro cosas que casi nunca se usan a la vez (HDR, pincel, capas, marcos, efectos…) y, aunque
 # estén apagadas, en un móvil el programa entero pesa: no le caben los datos y va leyendo y escribiendo en memoria por cada píxel.
 # Aquí se quitan del todo, dando por hecho lo que vale cada condición. El motor elige la más ligera que sirve (sesion.rs, `revela`).
 SIN_HDR = {'X.hdr < 0.5f': 1, 'X.hdr > 0.5f': 0, 'X.r1 > 0.5f': 0, 'LY[0].x > 0.5f': 0, 'X.r3 > 0.5f': 0, 'X.r2 > 0.5f': 0}
+BASICO = {**SIN_HDR, 'fg.on': 0, '!fg.on': 1, 'X.r0 > 0.5f': 0, 'P[P_aberration] > 0.0f': 0, 'P[P_glow] > 0.0f || P[P_halation] > 0.0f': 0, 'P[P_dream] > 0.0f': 0,
+        'riskX > 0.0f': 0, 'P[P_flash] > 0.0f': 0, 'P[P_leak] > 0.0f': 0, 'P[P_dust] > 0.0f': 0, 'P[P_dzGrain] > 0.0f': 0}
+SIN_EFECTOS = [(r'base = applyDreamAberr\(.*?\);', ''), (r'X\.frOn > 0\.5f', 'false')]
 LIGEROS = {
     'developM': ('develop', SIN_HDR, []),                                                                 # todo menos HDR, pincel y capas
-    'developB': ('develop', {**SIN_HDR, 'fg.on': 0, '!fg.on': 1, 'X.r0 > 0.5f': 0, 'P[P_aberration] > 0.0f': 0, 'P[P_glow] > 0.0f || P[P_halation] > 0.0f': 0, 'P[P_dream] > 0.0f': 0,
-        'riskX > 0.0f': 0, 'P[P_flash] > 0.0f': 0, 'P[P_leak] > 0.0f': 0, 'P[P_dust] > 0.0f': 0, 'P[P_dzGrain] > 0.0f': 0},       # además, sin marco ni efectos
-        [(r'base = applyDreamAberr\(.*?\);', ''), (r'X\.frOn > 0\.5f', 'false')]),
+    'developB': ('develop', BASICO, SIN_EFECTOS),                                                         # además, sin marco ni efectos
+    'developP': ('develop', {**BASICO, 'X.r1 > 0.5f': 1, 'X.r1 > 1.5f': 0}, SIN_EFECTOS),                 # como developB, con el pincel
+    # todo menos HDR: con pincel y con las tomas de la doble exposición (que van antes del filtro; las «Capas» son otro kernel)
+    'developD': ('develop', {k: v for k, v in SIN_HDR.items() if k not in ('X.r1 > 0.5f', 'LY[0].x > 0.5f', 'X.r3 > 0.5f')}, [(r'if \(LY\[0\]\.x > 0\.5f\) c = applyLayers\(c, fuv, 1,.*?\);', '')]),
 }
+
+# Cambios que solo hacen falta aquí. La capa de filtro llega como un trozo de la foto (en el iPhone, entera): B dice qué parte del encuadre es.
+SOLO_AQUI = {'applyLayers': [('lyTex(i, t0, t1, t2, t3, sLin, fuvDown, 0.0f)', 'lyTex(i, t0, t1, t2, t3, sLin, (fuvDown - Bp.xy) * Bp.zw, 0.0f)')]}
+
+
+def usados(F, k):
+    """Qué números de la estructura FXU mira un kernel (él y las funciones a las que llama): si no cambian ellos ni las texturas, su resultado tampoco."""
+    ix, n = {}, 0
+    for f in re.findall(r'float\s+([^;]+);', F.structs['FXU']):
+        for v in f.split(','): ix[v.strip()] = n; n += 1
+    vistas, cola, sale = set(), [k['body']], set()
+    while cola:
+        b = cola.pop(); sale |= {ix[v] for v in re.findall(r'\bU\.(\w+)', b)}
+        for w in set(re.findall(r'\b(\w+)\s*\(', b)) & set(F.fn): 
+            if w not in vistas: vistas.add(w); cola.append(F.fn[w]['body'])
+    return sorted(sale)
 
 
 def fija(b, sabe):
@@ -361,8 +381,13 @@ if __name__ == '__main__':
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); metas = {}
     for f in ('Develop', 'DreamBake', 'StyleFX'):
         F = File(f)
+        for n, l in SOLO_AQUI.items():
+            for a, b in l:
+                if n in F.fn: assert a in F.fn[n]['body'], a; F.fn[n]['body'] = F.fn[n]['body'].replace(a, b)
         for n, k in F.kern.items():
-            g, metas[n] = Kernel(F, k).glsl(); open(f'{out}/{n}.comp', 'w').write(g)
+            g, metas[n] = Kernel(F, k).glsl()
+            if f == 'StyleFX': metas[n]['usa'] = usados(F, k)
+            open(f'{out}/{n}.comp', 'w').write(g)
         for n, (de, sabe, cambia) in LIGEROS.items():
             if de not in F.kern: continue
             b = F.kern[de]['body']

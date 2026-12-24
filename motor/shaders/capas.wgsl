@@ -1794,92 +1794,94 @@ fn applyLayers_u0028_vf3_u003b_vf2_u003b_i1_u003b_vf2_u003b_f1_u003b_f1_u003b(c_
                 } else {
                     let _e576 = kind;
                     if (_e576 == 3i) {
-                        let _e578 = i_5;
-                        param_157 = _e578;
-                        let _e579 = (*fuvDown_1);
-                        param_158 = _e579;
+                        let _e578 = (*fuvDown_1);
+                        let _e579 = Bp;
+                        let _e582 = Bp;
+                        let _e585 = i_5;
+                        param_157 = _e585;
+                        param_158 = ((_e578 - _e579.xy) * _e582.zw);
                         param_159 = 0f;
-                        let _e580 = lyTex_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_157), (&param_158), (&param_159));
-                        S_2 = _e580.xyz;
+                        let _e586 = lyTex_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_157), (&param_158), (&param_159));
+                        S_2 = _e586.xyz;
                         a_2 = 1f;
-                        let _e582 = mode_1;
-                        if (_e582 == 0i) {
-                            let _e584 = (*c_11);
-                            let _e585 = S_2;
-                            let _e586 = op;
-                            (*c_11) = mix(_e584, _e585, vec3(clamp(_e586, 0f, 1f)));
+                        let _e588 = mode_1;
+                        if (_e588 == 0i) {
+                            let _e590 = (*c_11);
+                            let _e591 = S_2;
+                            let _e592 = op;
+                            (*c_11) = mix(_e590, _e591, vec3(clamp(_e592, 0f, 1f)));
                             continue;
                         }
                     } else {
-                        let _e590 = fuv_1;
-                        let _e591 = (*outSize_1);
-                        let _e594 = (*outSize_1)[0u];
-                        let _e596 = (*outSize_1)[1u];
-                        let _e600 = i_5;
-                        param_160 = _e600;
-                        param_161 = ((_e590 * _e591) / vec2(max(_e594, _e596)));
-                        let _e601 = (*dustLod);
-                        param_162 = _e601;
-                        let _e602 = lyTex_1_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_160), (&param_161), (&param_162));
-                        D_1 = _e602;
-                        let _e604 = Bp[0u];
-                        amt = _e604;
-                        let _e605 = amt;
-                        w1_ = smoothstep(0f, 0.5f, _e605);
-                        let _e607 = amt;
-                        w2_ = smoothstep(0.3f, 1f, _e607);
-                        let _e610 = D_1[0u];
-                        let _e611 = w1_;
-                        let _e614 = D_1[1u];
-                        let _e615 = w2_;
-                        lt = clamp(((_e610 * _e611) + (_e614 * _e615)), 0f, 1f);
-                        let _e620 = D_1[2u];
-                        let _e621 = w1_;
-                        let _e624 = D_1[3u];
-                        let _e625 = w2_;
-                        dk = clamp(((_e620 * _e621) + (_e624 * _e625)), 0f, 1f);
-                        let _e629 = (*c_11);
-                        let _e630 = mode_1;
-                        param_163 = _e630;
-                        let _e631 = Bc;
-                        param_164 = _e631;
+                        let _e596 = fuv_1;
+                        let _e597 = (*outSize_1);
+                        let _e600 = (*outSize_1)[0u];
+                        let _e602 = (*outSize_1)[1u];
+                        let _e606 = i_5;
+                        param_160 = _e606;
+                        param_161 = ((_e596 * _e597) / vec2(max(_e600, _e602)));
+                        let _e607 = (*dustLod);
+                        param_162 = _e607;
+                        let _e608 = lyTex_1_u0028_i1_u003b_vf2_u003b_f1_u003b((&param_160), (&param_161), (&param_162));
+                        D_1 = _e608;
+                        let _e610 = Bp[0u];
+                        amt = _e610;
+                        let _e611 = amt;
+                        w1_ = smoothstep(0f, 0.5f, _e611);
+                        let _e613 = amt;
+                        w2_ = smoothstep(0.3f, 1f, _e613);
+                        let _e616 = D_1[0u];
+                        let _e617 = w1_;
+                        let _e620 = D_1[1u];
+                        let _e621 = w2_;
+                        lt = clamp(((_e616 * _e617) + (_e620 * _e621)), 0f, 1f);
+                        let _e626 = D_1[2u];
+                        let _e627 = w1_;
+                        let _e630 = D_1[3u];
+                        let _e631 = w2_;
+                        dk = clamp(((_e626 * _e627) + (_e630 * _e631)), 0f, 1f);
+                        let _e635 = (*c_11);
+                        let _e636 = mode_1;
+                        param_163 = _e636;
+                        let _e637 = Bc;
+                        param_164 = _e637;
                         param_165 = vec3<f32>(1f, 0.97f, 0.92f);
-                        let _e632 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_163), (&param_164), (&param_165));
-                        let _e633 = lt;
-                        let _e634 = amt;
-                        let _e638 = op;
-                        (*c_11) = mix(_e629, _e632, vec3(clamp(((_e633 * (0.3f + (0.55f * _e634))) * _e638), 0f, 1f)));
-                        let _e643 = dk;
-                        let _e644 = amt;
-                        let _e648 = op;
-                        let _e651 = (*c_11);
-                        (*c_11) = (_e651 * (1f - ((_e643 * (0.3f + (0.45f * _e644))) * _e648)));
+                        let _e638 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_163), (&param_164), (&param_165));
+                        let _e639 = lt;
+                        let _e640 = amt;
+                        let _e644 = op;
+                        (*c_11) = mix(_e635, _e638, vec3(clamp(((_e639 * (0.3f + (0.55f * _e640))) * _e644), 0f, 1f)));
+                        let _e649 = dk;
+                        let _e650 = amt;
+                        let _e654 = op;
+                        let _e657 = (*c_11);
+                        (*c_11) = (_e657 * (1f - ((_e649 * (0.3f + (0.45f * _e650))) * _e654)));
                         continue;
                     }
                 }
             }
-            let _e653 = (*c_11);
-            let _e654 = S_2;
-            let _e656 = mode_1;
-            param_166 = _e656;
-            let _e657 = Bc;
-            param_167 = _e657;
-            param_168 = clamp(_e654, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
-            let _e658 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_166), (&param_167), (&param_168));
-            let _e659 = a_2;
-            let _e660 = op;
-            (*c_11) = mix(_e653, _e658, vec3(clamp((_e659 * _e660), 0f, 1f)));
+            let _e659 = (*c_11);
+            let _e660 = S_2;
+            let _e662 = mode_1;
+            param_166 = _e662;
+            let _e663 = Bc;
+            param_167 = _e663;
+            param_168 = clamp(_e660, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
+            let _e664 = lyBlend_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_166), (&param_167), (&param_168));
+            let _e665 = a_2;
+            let _e666 = op;
+            (*c_11) = mix(_e659, _e664, vec3(clamp((_e665 * _e666), 0f, 1f)));
             continue;
         } else {
             break;
         }
         continuing {
-            let _e665 = i_5;
-            i_5 = (_e665 + 1i);
+            let _e671 = i_5;
+            i_5 = (_e671 + 1i);
         }
     }
-    let _e667 = (*c_11);
-    return _e667;
+    let _e673 = (*c_11);
+    return _e673;
 }
 
 fn frTxt_u0028_i1_u003b_vf2_u003b_f1_u003b_vf4_u003b_f1_u003b(row: ptr<function, i32>, q_3: ptr<function, vec2<f32>>, h_1: ptr<function, f32>, tw4_: ptr<function, vec4<f32>>, zoom: ptr<function, f32>) -> f32 {
@@ -3989,10 +3991,10 @@ fn main_1() {
     var gain: f32;
     var local_24: f32;
     var param_425: vec3<f32>;
-    var phi_5343_: bool;
-    var phi_5443_: bool;
+    var phi_5349_: bool;
     var phi_5449_: bool;
     var phi_5455_: bool;
+    var phi_5461_: bool;
 
     let _e332 = gl_GlobalInvocationID_1;
     let _e335 = unnamed_2.TILE;
@@ -4000,13 +4002,13 @@ fn main_1() {
     let _e339 = gid[0u];
     let _e342 = unnamed_2.FULL[0u];
     let _e343 = (_e339 >= _e342);
-    phi_5343_ = _e343;
+    phi_5349_ = _e343;
     if !(_e343) {
         let _e346 = gid[1u];
         let _e349 = unnamed_2.FULL[1u];
-        phi_5343_ = (_e346 >= _e349);
+        phi_5349_ = (_e346 >= _e349);
     }
-    let _e352 = phi_5343_;
+    let _e352 = phi_5349_;
     if _e352 {
         return;
     }
@@ -4053,24 +4055,24 @@ fn main_1() {
     r_4 = _e423;
     let _e425 = fuv_2[0u];
     let _e426 = (_e425 >= 0f);
-    phi_5443_ = _e426;
+    phi_5449_ = _e426;
     if _e426 {
         let _e428 = fuv_2[0u];
-        phi_5443_ = (_e428 <= 1f);
+        phi_5449_ = (_e428 <= 1f);
     }
-    let _e431 = phi_5443_;
-    phi_5449_ = _e431;
+    let _e431 = phi_5449_;
+    phi_5455_ = _e431;
     if _e431 {
         let _e433 = fuv_2[1u];
-        phi_5449_ = (_e433 >= 0f);
+        phi_5455_ = (_e433 >= 0f);
     }
-    let _e436 = phi_5449_;
-    phi_5455_ = _e436;
+    let _e436 = phi_5455_;
+    phi_5461_ = _e436;
     if _e436 {
         let _e438 = fuv_2[1u];
-        phi_5455_ = (_e438 <= 1f);
+        phi_5461_ = (_e438 <= 1f);
     }
-    let _e441 = phi_5455_;
+    let _e441 = phi_5461_;
     if _e441 {
         keep = 0f;
         let _e443 = fg.on;

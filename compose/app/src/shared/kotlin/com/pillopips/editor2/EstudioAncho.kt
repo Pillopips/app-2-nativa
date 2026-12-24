@@ -68,7 +68,7 @@ class Mesa(val ambito: CoroutineScope) {
 @Composable fun EstudioAncho(e: Mesa, entra: (List<Entrada>) -> Unit, abre: (FotoGuardada) -> Unit) {
     val elige = Sistema.selector(entra); val eligeCarpeta = Sistema.selectorCarpeta { l -> if (l.isEmpty()) e.aviso = "En esa carpeta no hay fotos que se puedan abrir" else entra(l) }
     var nombra by remember { mutableStateOf<String?>(null) }; var hoja by remember { mutableStateOf("") }; val foco = remember { FocusRequester() }
-    val l by remember { derivedStateOf { val q = e.q.trim(); Estudio.ordena(Estudio.fotos.filter { f -> (when (e.ver) { "*" -> true; "-" -> f.carpeta == null; "!" -> !f.edicion.value.limpia; else -> f.carpeta == e.carpeta }) && (q.isEmpty() || f.nombre.contains(q, true)) }, Estudio.orden) } }
+    val l by remember { derivedStateOf { val q = e.q.trim(); Estudio.ordena(Estudio.fotos.filter { f -> (when (e.ver) { "*" -> true; "-" -> f.carpeta == null; "!" -> !f.limpia; else -> f.carpeta == e.carpeta }) && (q.isEmpty() || f.nombre.contains(q, true)) }, Estudio.orden) } }
     fun elegidas() = l.filter { it.id in e.sel }
     fun crea() { if (nombra == null) nombra = "" }
     fun edita() { elegidas().firstOrNull()?.let(abre) }
@@ -122,7 +122,7 @@ class Mesa(val ambito: CoroutineScope) {
     val s = rememberScrollState()
     Box(Modifier.weight(1f)) {
         Column(Modifier.fillMaxSize().verticalScroll(s).padding(horizontal = 8.dp, vertical = 10.dp), Arrangement.spacedBy(2.dp)) {
-            Fija(e, "*", "Todas las fotos", Dibujos.todas, Estudio.fotos.size); Fija(e, "!", "Editadas", Dibujos.ajustes, Estudio.fotos.count { !it.edicion.value.limpia }); Fija(e, "-", "Sin carpeta", Dibujos.suelta, Estudio.fotos.count { it.carpeta == null })
+            Fija(e, "*", "Todas las fotos", Dibujos.todas, Estudio.fotos.size); Fija(e, "!", "Editadas", Dibujos.ajustes, Estudio.fotos.count { !it.limpia }); Fija(e, "-", "Sin carpeta", Dibujos.suelta, Estudio.fotos.count { it.carpeta == null })
             Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Texto("Tus carpetas", 12f, D.suave, FontWeight.SemiBold); BotonDibujo(Dibujos.mas, "Nueva carpeta (Ctrl+Mayús+N)", 28.dp, 28.dp, 17.dp, f = crea) }
             Estudio.carpetas.forEach { c -> key(c) { if (nombra == c) Nombre(c) { n -> val t = n?.let { Estudio.renombra(c, it) }; if (t != null && e.carpeta == c) e.ve("c:$t"); ponNombra(null) } else Carpeta(e, c) { ponNombra(c) } } }
             if (nombra == "") Nombre("") { n -> n?.let { Estudio.nuevaCarpeta(it) }?.let { e.ve("c:$it") }; ponNombra(null) }
@@ -196,7 +196,7 @@ class Mesa(val ambito: CoroutineScope) {
     }, Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).aro(on, 0.dp, 3.dp).clip(RoundedCornerShape(4.dp)).background(C.alto)) {
             Estudio.minis[f.id]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }; if (h) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.07f)))
-            val ed = f.edicion.value; if (!ed.limpia) Box(Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 7.dp, vertical = 2.dp)) { Texto(ed.filtro?.let { Datos.todos[it]?.nombre } ?: "Editada", 11f, Color.White) }
+            val ed = f.edicion.value; if (!f.limpia) Box(Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 7.dp, vertical = 2.dp)) { Texto(ed.filtro?.let { Datos.todos[it]?.nombre } ?: "Editada", 11f, Color.White) }
             if (on) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Color.White), Alignment.Center) { Dibujo(Dibujos.visto, 14.dp, D.negro, 2.6f) }
         }
         Texto(f.nombre, 12f, if (on) Color.White else D.apagado, m = Modifier.fillMaxWidth())

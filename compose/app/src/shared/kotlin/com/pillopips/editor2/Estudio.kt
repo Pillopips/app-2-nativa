@@ -23,7 +23,11 @@ import java.util.UUID
 /** Una foto que llega: los bytes se leen al guardarla, no antes (una carpeta entera no cabe en memoria). `carpeta` = la carpeta del PC de la que viene. */
 class Entrada(val nombre: String, val carpeta: String? = null, val fecha: Long = 0, val lee: () -> ByteArray)
 /** `fecha` = cuándo se hizo la foto, como 20261224183000 (0 = sin mirar). */
-class FotoGuardada(val id: String, val nombre: String, edicion: Edicion, carpeta: String? = null, var fecha: Long = 0) { var edicion = mutableStateOf(edicion); var carpeta by mutableStateOf(carpeta) }
+class FotoGuardada(val id: String, val nombre: String, edicion: Edicion, carpeta: String? = null, var fecha: Long = 0) { var edicion = mutableStateOf(edicion); var carpeta by mutableStateOf(carpeta)
+    /** ¿Lleva algo pintado con el pincel? (va en su propio archivo) */
+    var pintada by mutableStateOf(false)
+    /** Tal como se importó. */
+    val limpia get() = edicion.value.limpia && !pintada }
 class Formula(val nombre: String, val edicion: Edicion)
 
 /** Las fotos importadas, con su edición y su miniatura, en la carpeta de la app. El original no se toca nunca. */
@@ -47,6 +51,10 @@ object Estudio {
             j.getJSONArray("fotos").mapa { val f = it as JSONObject; fotos.add(FotoGuardada(f.getString("id"), f.getString("nombre"), Edicion.de(f.getString("edicion")), if (f.has("carpeta")) f.getString("carpeta") else null, f.optLong("fecha"))) }
             fotos.mapNotNull { it.carpeta }.distinct().filter { it !in carpetas }.forEach { carpetas.add(it) }
         }.onFailure { runCatching { indice.copyTo(File(dir, "indice-roto.json"), true) } }
+        Motor.carpetaCapas(dir.absolutePath)
+        val hay = dir.list()?.toSet() ?: emptySet(); fotos.forEach { it.pintada = "${it.id}.pincel" in hay }
+        // fotos de capas que ya no usa ninguna: solo las que llevan un rato así (la de una foto abierta puede no estar guardada todavía)
+        if (indice.exists()) { val usa = fotos.flatMap { f -> f.edicion.value.capas.mapNotNull { it.img } }.toSet(); kotlin.concurrent.thread { runCatching { dir.listFiles()?.filter { it.name.startsWith("capa-") && it.name !in usa && System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() } } } }
         runCatching { val j = JSONObject(prefs.readText()); j.getJSONArray("favoritos").mapa { favoritos.add(it.toString()) }; j.getJSONArray("formulas").mapa { val f = it as JSONObject; formulas.add(Formula(f.getString("nombre"), Edicion.de(f.getString("edicion")))) }
             j.getJSONObject("usos").let { u -> u.keys().forEach { k -> usos[k] = u.getInt(k) } }
             j.optJSONArray("abiertas")?.let { a -> abiertas.clear(); a.mapa { if (it != "Luna") abiertas.add(it.toString()) } }; orden = j.optString("orden", orden); tam = j.optDouble("tam", tam.toDouble()).toFloat().coerceIn(130f, 300f); revelado = j.optInt("revelado", 1) }
@@ -63,7 +71,16 @@ object Estudio {
     fun importa(e: Entrada): FotoGuardada { val b = e.lee(); val f = FotoGuardada(UUID.randomUUID().toString(), e.nombre, Edicion(), fecha = Motor.fecha(b).takeIf { it > 0 } ?: e.fecha); original(f).writeBytes(b); return f }
     /** `sitio` = su puesto en la lista: varias fotos de una vez entran en su orden. */
     fun anade(f: FotoGuardada, sitio: Int = 0) { fotos.add(sitio.coerceIn(0, fotos.size), f) }
-    fun borra(l: Collection<FotoGuardada>) { fotos.removeAll(l.toSet()); l.forEach { minis.remove(it.id); original(it).delete(); mini(it.id).delete() }; guarda() }
+    fun borra(l: Collection<FotoGuardada>) { fotos.removeAll(l.toSet()); l.forEach { minis.remove(it.id); original(it).delete(); mini(it.id).delete(); pincel(it).delete() }; guarda() }
+
+    // ---------- capas y pincel ----------
+    private fun pincel(f: FotoGuardada) = File(dir, "${f.id}.pincel")
+    fun mascara(f: FotoGuardada): ByteArray? = if (f.pintada) runCatching { pincel(f).readBytes() }.getOrNull() else null
+    fun ponMascara(f: FotoGuardada, b: ByteArray) { if (b.isEmpty()) pincel(f).delete() else pincel(f).writeBytes(b); f.pintada = b.isNotEmpty() }
+    /** Guarda una foto para ponerla encima de otra. Devuelve su archivo. */
+    fun guardaCapa(b: ByteArray, toma: Boolean): String { val j = Motor.paraCapa(b, if (toma) 4096 else 3072, if (toma) 95 else 92); val n = "capa-${UUID.randomUUID().toString().uppercase()}.jpg"; File(dir, n).writeBytes(j); return n }
+    private val minisCapa = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+    fun miniCapa(n: String): ImageBitmap? = minisCapa[n] ?: runCatching { Sistema.imagen(Motor.mini(File(dir, n).readBytes(), 200)) }.getOrNull()?.also { minisCapa[n] = it }
 
     // ---------- miniaturas ----------
     private val puestas = ArrayDeque<String>()
@@ -76,14 +93,14 @@ object Estudio {
         if (withContext(Dispatchers.IO) { runCatching { Sistema.imagen(mini(f.id).readBytes())!! }.getOrNull() }?.also { pon(f.id, it) } == null) withContext(taller) { runCatching { haceMini(f) } }
     }
     private fun haceMini(f: FotoGuardada) {
-        val b = Sistema.prepara(original(f).readBytes()); if (f.edicion.value.limpia) { ponMini(f, Motor.mini(b, 720)); return }
-        val s = Motor.abre(b, 1024); try { val buf = ByteBuffer.allocateDirect(1100 * 1100 * 4 * 2).order(ByteOrder.nativeOrder()); val r = Motor.vista(s, f.edicion.value.json(), false, false, buf); if (r > 0) Sistema.imagen(buf, (r shr 32).toInt(), (r and 0xffffffffL).toInt()).let { ponMini(f, Sistema.jpg(it, 720)) } } finally { Motor.cierra(s) }
+        val b = Sistema.prepara(original(f).readBytes()); if (f.limpia) { ponMini(f, Motor.mini(b, 720)); return }
+        val s = Motor.abre(b, 1024); try { mascara(f)?.let { Motor.ponMascara(s, it) }; val buf = ByteBuffer.allocateDirect(1100 * 1100 * 4 * 2).order(ByteOrder.nativeOrder()); val r = Motor.vista(s, f.edicion.value.paraMotor(), false, 0, buf); if (r > 0) Sistema.imagen(buf, (r shr 32).toInt(), (r and 0xffffffffL).toInt()).let { ponMini(f, Sistema.jpg(it, 720)) } } finally { Motor.cierra(s) }
     }
 
-    /** Pone la edición de otra foto, menos el recorte y el sitio de la luna. */
+    /** Pone la edición de otra foto, menos lo que es de cada una (ver `Edicion.para`). */
     fun pega(f: FotoGuardada, e: Edicion) { f.edicion.value = e.para(f.edicion.value); guarda(); haceMini(f) }
     fun nombreSalida(f: FotoGuardada, png: Boolean) = f.nombre.substringBeforeLast('.').ifEmpty { "foto" } + "_editor2." + if (png) "png" else "jpg"
-    fun exporta(f: FotoGuardada, png: Boolean, calidad: Int) { val s = Motor.abre(Sistema.prepara(original(f).readBytes()), Sistema.ladoVista); try { Sistema.guarda(Motor.exporta(s, f.edicion.value.json(), png, calidad), nombreSalida(f, png)).let { if (it.startsWith("No se pudo")) error(it) } } finally { Motor.cierra(s) } }
+    fun exporta(f: FotoGuardada, png: Boolean, calidad: Int) { val s = Motor.abre(Sistema.prepara(original(f).readBytes()), Sistema.ladoVista); try { mascara(f)?.let { Motor.ponMascara(s, it) }; Sistema.guarda(Motor.exporta(s, f.edicion.value.paraMotor(), png, calidad), nombreSalida(f, png)).let { if (it.startsWith("No se pudo")) error(it) } } finally { Motor.cierra(s) } }
 
     // ---------- carpetas ----------
     private fun igual(a: String, b: String) = a.equals(b, ignoreCase = true)
@@ -98,7 +115,7 @@ object Estudio {
     private val abc = Collator.getInstance(Locale.forLanguageTag("es")); private val cifras = Regex("\\d+")
     /** Para ordenar por nombre: así IMG_9 va antes que IMG_10. */
     private fun clave(f: FotoGuardada) = abc.getCollationKey(cifras.replace(f.nombre) { it.value.padStart(12, '0') })
-    fun ordena(l: List<FotoGuardada>, como: String) = when (como) { "fecha" -> l.sortedByDescending { it.fecha }; "nombre" -> l.map { it to clave(it) }.sortedWith { a, b -> a.second.compareTo(b.second) }.map { it.first }; "editadas" -> l.sortedBy { it.edicion.value.limpia }; else -> l }
+    fun ordena(l: List<FotoGuardada>, como: String) = when (como) { "fecha" -> l.sortedByDescending { it.fecha }; "nombre" -> l.map { it to clave(it) }.sortedWith { a, b -> a.second.compareTo(b.second) }.map { it.first }; "editadas" -> l.sortedBy { it.limpia }; else -> l }
     private val sello = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
     fun fecha(milis: Long): Long = if (milis <= 0) 0 else Instant.ofEpochMilli(milis).atZone(ZoneId.systemDefault()).format(sello).toLong()
     /** Las fotos de antes de la 0.4 no tienen la fecha apuntada. */

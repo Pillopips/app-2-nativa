@@ -15,6 +15,10 @@ for m in re.finditer(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d
     if m[1]=='$1': print((int(m[2])+int(m[4]))//2,(int(m[3])+int(m[5]))//2); break"; }
 T() { X=$(B "$1"); echo "tocar $1: $X"; [ -n "$X" ] && adb shell input tap $X; }
 T AGA2; C filtro 6; T Efectos; sleep 2; T Dream; C efectos 6; T "Dream 2"; C dream2 10; T Herramientas; C herramientas 3; T Exposición; sleep 2; read X Y <<< "$(B Exposición)"; adb shell input swipe 400 $((Y-140)) 900 $((Y-140)) 6000 & C arrastrando 4; wait; C soltado 8; adb shell input keyevent 4; sleep 3; T Herramientas; sleep 2; T Bordes; C bordes 6; T Siguiente; C guardar 3
+# capas, doble exposición y pincel (✕ = atrás, que además lo deshace)
+at() { adb shell input keyevent 4; sleep 1; }; at; T Efectos; sleep 1; T Capas; C capas 3; T Añadir; C capa-hoja 3; T "Fuga de luz"; C capa-fuga 6; T Suave; sleep 2; T Contorno; C capa-fuga-otra 6; at; T Añadir; sleep 1; T "Filtro o efecto"; C capa-filtro 4; T AU5; C capa-filtro-au5 6; at
+T Herramientas; sleep 1; read X Y <<< "$(B Exposición)"; T "Doble exposición"; C doble 3; at; for i in 1 2 3 4 5 6 7 8 9; do [ -n "$(B "Sub y sobreexposición")" ] && break; adb shell input swipe 900 $Y 200 $Y 400; sleep 1; done
+T "Sub y sobreexposición"; C pincel 3; for i in 1 2 3 4; do adb shell input swipe 250 $((500 + i * 60)) 850 $((500 + i * 60)) 700; done; C pincel-oscuro 6; T Sobreexponer; for i in 1 2 3; do adb shell input swipe 300 1000 800 1000 700; done; C pincel-claro 6; at; C pincel-deshecho 4
 # el control «Luna», con una foto que tiene una: la ve sola, se toca otra cosa y se toca la luna
 adb push compose/pruebas/luna.jpg /data/local/tmp/luna.jpg; adb shell chmod 644 /data/local/tmp/luna.jpg; adb shell "run-as $P cp /data/local/tmp/luna.jpg files/luna.jpg"
 adb logcat -d > /tmp/antes.txt; adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --es prueba luna.jpg

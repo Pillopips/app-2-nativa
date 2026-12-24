@@ -9,7 +9,7 @@ const F16: TextureFormat = TextureFormat::Rgba16Float;
 static FALLO: Mutex<Option<String>> = Mutex::new(None);
 
 macro_rules! sombras { ($($n:literal),* $(,)?) => { &[$(($n, include_str!(concat!("../shaders/", $n, ".wgsl")))),*] } }
-static WGSL: &[(&str, &str)] = sombras!["develop", "developM", "developB", "capas", "grainNoise", "grainBlur", "grainFinal", "dreamPeak", "dreamBake", "fxPhoto", "maskFit", "maskCoef",
+static WGSL: &[(&str, &str)] = sombras!["develop", "developM", "developB", "developP", "developD", "capas", "grainNoise", "grainBlur", "grainFinal", "dreamPeak", "dreamBake", "fxPhoto", "maskFit", "maskCoef",
     "maskFine", "fxPrep", "fxMask", "ghostMask", "ghostCut", "ghostFill", "dreamLight", "dreamTone", "dreamColor", "d2Light", "d2Bright", "d2Split", "d2Color",
     "ghostPut", "impPeakY", "impSky", "hairLike", "hairEdge", "hairPut", "impBright", "impSpeck", "impMoon", "impFar", "impInk", "impLights", "fxMean", "impCut",
     "impOwn", "impMove", "impJoin", "impPaper", "fxBoxRow", "fxBoxCol", "fxFinal"];
@@ -69,7 +69,7 @@ pub struct Gpu {
     pub dev: Device, pub q: Queue, pub info: AdapterInfo, pub max_tex: u32,
     kernels: Mutex<HashMap<String, Arc<Kernel>>>, meta: serde_json::Value,
     util: Mutex<HashMap<&'static str, Arc<ComputePipeline>>>, util_mod: ShaderModule, util_lay: [BindGroupLayout; 2], lin: Sampler,
-    vacia: Tex, vacia3d: Tex, vacia_arr: Tex, tira: [Tex; 3], lector: Mutex<Option<Lector>>, con_cache: Vec<u32>, pub lectura: &'static str,
+    vacia: Tex, vacia3d: Tex, vacia_arr: Tex, tira: [Tex; 3], paso: Mutex<Vec<(u32, Tex)>>, lector: Mutex<Option<Lector>>, con_cache: Vec<u32>, pub lectura: &'static str,
 }
 
 /// Trozo de la salida que se calcula: esquina, tamaño de la salida entera y si la foto de entrada está en P3.
@@ -135,7 +135,7 @@ impl Gpu {
             meta: serde_json::from_str(include_str!("../shaders/kernels.json")).map_err(|e| e.to_string())?,
             lin: muestreo(&dev, "coord, filter::linear"), util_mod, util_lay,
             vacia: mk(1, 1, 1, TextureDimension::D2, rd), vacia3d: mk(1, 1, 1, TextureDimension::D3, rd), vacia_arr: mk(1, 1, 6, TextureDimension::D2, rd),
-            tira: std::array::from_fn(|_| mk(1, 1, 1, TextureDimension::D2, TextureUsages::STORAGE_BINDING)), lector: Mutex::new(None), con_cache, lectura, dev, q,
+            tira: std::array::from_fn(|_| mk(1, 1, 1, TextureDimension::D2, TextureUsages::STORAGE_BINDING)), paso: Default::default(), lector: Mutex::new(None), con_cache, lectura, dev, q,
         })
     }
 
@@ -143,6 +143,15 @@ impl Gpu {
 
     // ---------- texturas ----------
     pub fn tex(&self, w: u32, h: u32) -> Tex { self.tex_n(w, h, 1, 1, F16) }
+    /// Texturas de paso (lo que hay entre las dos mitades de un desenfoque…): se reutilizan, porque pedir memoria nueva en cada pasada cuesta en un móvil.
+    /// `n` distingue las que se usan a la vez. Cada lista de órdenes escribe la suya antes de leerla, así que da igual quién la usó antes.
+    fn de_paso(&self, w: u32, h: u32, n: u32) -> Tex {
+        if w as u64 * h as u64 > 3_500_000 { return self.tex(w, h); } let mut l = self.paso.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(i) = l.iter().position(|(k, t)| *k == n && t.w == w.max(1) && t.h == h.max(1)) { let x = l.remove(i); l.push(x.clone()); return x.1; }
+        let t = self.tex(w, h); if l.len() > 13 { l.remove(0); } l.push((n, t.clone())); t
+    }
+    /// Suelta las texturas de paso (después de exportar, o al cerrar la foto).
+    pub fn suelta(&self) { self.paso.lock().unwrap_or_else(|p| p.into_inner()).clear(); }
     pub fn tex_mips(&self, w: u32, h: u32) -> Tex { self.tex_n(w, h, 1, 32 - w.max(h).leading_zeros(), F16) }
     pub fn tex_n(&self, w: u32, h: u32, capas: u32, mips: u32, f: TextureFormat) -> Tex {
         let (w, h) = (w.max(1), h.max(1));
@@ -168,6 +177,19 @@ impl Gpu {
                 &px[o..o + (n * w * bpp) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: None }, Extent3d { width: w, height: n, depth_or_array_layers: 1 });
             self.q.submit([]); y += n;
         }
+    }
+    /// Unas cuantas filas de una textura de 8 bits.
+    pub fn escribe_filas(&self, t: &Tex, px: &[u8], y: u32, n: u32) { self.q.write_texture(TexelCopyTextureInfo { texture: &t.t, mip_level: 0, origin: Origin3d { x: 0, y, z: 0 }, aspect: TextureAspect::All }, px, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(t.w * 4), rows_per_image: None }, Extent3d { width: t.w, height: n, depth_or_array_layers: 1 }); }
+    /// Imagen de 8 bits con todos sus niveles de detalle, hechos en el procesador (la mitad cada vez).
+    pub fn sube_niveles(&self, mut a: Vec<u8>, w: u32, h: u32, max: u32) -> Tex {
+        let n = (32 - w.max(h).leading_zeros()).min(max); let t = self.tex_n(w, h, 1, n, TextureFormat::Rgba8Unorm); let (mut w, mut h) = (w, h); self.escribe(&t, &a, 4, w, h);
+        for l in 1..n {
+            let (o, p, m, k) = (w as usize, h as usize, (w / 2).max(1) as usize, (h / 2).max(1) as usize); let mut b = vec![0u8; m * k * 4]; let eje = |i: usize, de: usize, a: usize| { let c = (i as f32 + 0.5) * de as f32 / a as f32 - 0.5; let f = c.floor(); ((f.max(0.) as usize).min(de - 1), (f as usize + 1).min(de - 1), c - f) };
+            let xs: Vec<_> = (0..m).map(|x| eje(x, o, m)).collect();
+            for (y, fila) in b.chunks_exact_mut(m * 4).enumerate() { let (y0, y1, fy) = eje(y, p, k); for (d, (x0, x1, fx)) in fila.chunks_exact_mut(4).zip(&xs) { for c in 0..4 { let v = |x: usize, y: usize| a[(y * o + x) * 4 + c] as f32; let s = v(*x0, y0) * (1. - fx) + v(*x1, y0) * fx; let i = v(*x0, y1) * (1. - fx) + v(*x1, y1) * fx; d[c] = (s * (1. - fy) + i * fy + 0.5) as u8; } } }
+            self.q.write_texture(TexelCopyTextureInfo { mip_level: l, ..t.t.as_image_copy() }, &b, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(m as u32 * 4), rows_per_image: None }, Extent3d { width: m as u32, height: k as u32, depth_or_array_layers: 1 }); a = b; w = m as u32; h = k as u32;
+        }
+        t
     }
     pub fn sube_f(&self, a: &[f32], w: u32, h: u32) -> Tex {
         let t = self.tex(w, h); let b: Vec<half::f16> = a.iter().map(|v| half::f16::from_f32(v.clamp(-1000.0, 1000.0))).collect();
@@ -214,6 +236,11 @@ impl Gpu {
         self.kernels.lock().unwrap().insert(n.into(), k.clone()); Ok(k)
     }
 
+    /// Qué texturas escribe un kernel y qué números de FXU mira (los calcula el traductor).
+    pub fn sabe(&self, n: &str) -> (Vec<usize>, Vec<usize>) {
+        let m = &self.meta[n]; let mut o: Vec<usize> = m["tex"].as_object().map(|o| o.iter().filter(|(_, d)| d[1] == "write").filter_map(|(k, _)| k.parse().ok()).collect()).unwrap_or_default(); o.sort();
+        (o, m["usa"].as_array().map(|a| a.iter().filter_map(|v| v.as_u64().map(|v| v as usize)).collect()).unwrap_or_default())
+    }
     /// Un sombreador del iPhone. `ts` = texturas en el orden de sus huecos; `bs` = datos en el orden de los suyos.
     pub fn run(&self, e: &mut CommandEncoder, n: &str, ts: &[Option<&Tex>], bs: &[&[u8]], w: u32, h: u32, tz: Trozo) -> R<()> {
         use wgpu::util::DeviceExt;
@@ -257,13 +284,13 @@ impl Gpu {
 
     /// Cambia de tamaño con Lanczos. `luz`: la media se hace en luz lineal (abrir la foto); si no, sobre los valores tal cual.
     pub fn escala(&self, e: &mut CommandEncoder, src: &Tex, dst: &Tex, luz: bool, p3: bool) {
-        let m = self.tex(dst.w, src.h);
+        let m = self.de_paso(dst.w, src.h, 0);
         self.util(e, "escala", &src.v, &m.v, dst.w, src.h, [src.w as f32 / dst.w as f32, 0., 0., 0.], [1, 0, luz as i32, p3 as i32]);
         self.util(e, "escala", &m.v, &dst.v, dst.w, dst.h, [src.h as f32 / dst.h as f32, 0., 0., 0.], [0, 1, if luz { 2 } else { 0 }, 0]);
     }
     pub fn gauss(&self, e: &mut CommandEncoder, src: &Tex, dst: &Tex, sigma: f32) {
         if sigma < 0.35 { if src.w == dst.w && src.h == dst.h { self.copia(e, src, dst) } else { self.escala(e, src, dst, false, false) } return; }
-        let m = self.tex(src.w, src.h);
+        let m = self.de_paso(src.w, src.h, 0);
         self.util(e, "gauss", &src.v, &m.v, src.w, src.h, [sigma, 0., 0., 0.], [1, 0, 0, 0]);
         self.util(e, "gauss", &m.v, &dst.v, dst.w, dst.h, [sigma, 0., 0., 0.], [0, 1, 0, 0]);
     }
@@ -272,9 +299,11 @@ impl Gpu {
     }
     /// Máximo (`max`) o mínimo en una ventana de `k` píxeles (impar).
     pub fn extremo(&self, e: &mut CommandEncoder, src: &Tex, dst: &Tex, k: i32, max: bool) {
-        let m = self.tex(src.w, src.h);
-        self.util(e, "extremo", &src.v, &m.v, src.w, src.h, [0.; 4], [1, 0, max as i32, k / 2]);
-        self.util(e, "extremo", &m.v, &dst.v, dst.w, dst.h, [0.; 4], [0, 1, max as i32, k / 2]);
+        let r = k / 2; let pasa = |e: &mut CommandEncoder, s: &Tex, d: &Tex, x: i32, l: i32, paso: i32| self.util(e, "extremo", &s.v, &d.v, d.w, d.h, [0.; 4], [x, max as i32, l, paso]);
+        // con ventanas grandes, en dos veces: primero una pequeña y luego varias de esas repartidas. Da exactamente lo mismo (repetir un píxel no cambia un máximo)
+        let coste = |a: i32| 2 * a + 1 + (2 * (r - a) + 2 * a) / (2 * a + 1) + 1; let a = (1..r.max(2)).min_by_key(|a| coste(*a)).unwrap_or(1); let m = self.de_paso(src.w, src.h, 0);
+        if 2 * r + 1 < 24 { pasa(e, src, &m, 1, r, 1); pasa(e, &m, dst, 0, r, 1); return; }
+        let n = self.de_paso(src.w, src.h, 1); pasa(e, src, &m, 1, a, 1); pasa(e, &m, &n, 1, r - a, 2 * a + 1); pasa(e, &n, &m, 0, a, 1); pasa(e, &m, dst, 0, r - a, 2 * a + 1);
     }
     pub fn mips(&self, e: &mut CommandEncoder, t: &Tex) {
         let n = t.t.mip_level_count(); let v = |l| t.t.create_view(&TextureViewDescriptor { base_mip_level: l, mip_level_count: Some(1), ..Default::default() });

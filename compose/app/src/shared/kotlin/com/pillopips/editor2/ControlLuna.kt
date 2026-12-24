@@ -30,6 +30,7 @@ const val LUNA = 8f
 @Composable fun ControlLuna(m: Modelo, empieza: Boolean, barra: @Composable () -> Unit) {
     DisposableEffect(m) { m.abreLuna(); onDispose { m.cierraLuna() } }
     LaunchedEffect(m, m.edicion.lunaEn, m.otraLuna) { m.buscaLuna(empieza) }
+    if (m.conTomas) { Texto("Con una doble exposición la luna no se ajusta.", 12.5f, D.apagado, lineas = 2, centro = !Sistema.escritorio, m = Modifier.fillMaxWidth().padding(vertical = 10.dp)); return }
     val si = m.veLuna != VeLuna.NO && m.veLuna != VeLuna.NI_AHI
     Box { Box(Modifier.alpha(if (si) 1f else 0.35f)) { barra() }; if (!si) Box(Modifier.matchParentSize().pointerInput(Unit) {}) }
     val pc = Sistema.escritorio

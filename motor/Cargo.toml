@@ -1,6 +1,6 @@
 [package]
 name = "editor2"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "Motor de Editor 2 para Android y PC: las mismas cuentas que la app de iPhone, sobre wgpu"
 
@@ -19,6 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "tiff"] }
 jpeg-encoder = "0.7"
+flate2 = "1"
 moxcms = "0.7"
 pollster = "0.4"
 # HEIC y HEIF (las fotos del iPhone): van dentro de la app, sin depender de lo que tenga instalado Windows. Licencias libres (MIT)

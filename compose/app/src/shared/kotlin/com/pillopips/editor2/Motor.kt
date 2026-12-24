@@ -10,8 +10,20 @@ object Motor {
     external fun abre(b: ByteArray, lado: Int): Long
     external fun cierra(s: Long)
     external fun medidas(s: Long): FloatArray
-    /** `rapida`: a la mitad de tamaño, para mientras se mueve un control. */
-    external fun vista(s: Long, edicion: String, todo: Boolean, rapida: Boolean, b: ByteBuffer): Long
+    /** `rapida`: 1, a la mitad de tamaño; 2, a la tercera parte: para mientras se mueve un control. */
+    external fun vista(s: Long, edicion: String, todo: Boolean, rapida: Int, b: ByteBuffer): Long
+    /** Dónde están las fotos de las capas. */
+    external fun carpetaCapas(d: String)
+    /** Una foto preparada para ir encima de otra: derecha, en sRGB y a lo sumo de `lado` píxeles, en JPG. */
+    external fun paraCapa(b: ByteArray, lado: Int, calidad: Int): ByteArray
+    /** Pincel: puntos de la vista (x, y, x, y…, de 0 a 1). `tam`, de 0 a 1. */
+    external fun pinta(s: Long, edicion: String, xy: FloatArray, empieza: Boolean, tam: Float, oscurece: Boolean)
+    /** Termina el trazo: es la versión `v` de lo pintado. Con un número negativo lo descarta. */
+    external fun acabaTrazo(s: Long, v: Int)
+    external fun borraTrazos(s: Long, v: Int)
+    /** Lo pintado, para guardarlo con la foto (vacío si no hay nada), y al revés. */
+    external fun mascara(s: Long, v: Int): ByteArray
+    external fun ponMascara(s: Long, b: ByteArray): Boolean
     /** Va buscando a la persona por adelantado, a trocitos. Devuelve si queda algo por hacer. */
     external fun adelanta(s: Long): Boolean
     external fun miniatura(s: Long, filtro: String?, b: ByteBuffer): Long

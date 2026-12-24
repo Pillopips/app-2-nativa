@@ -36,13 +36,13 @@ import androidx.compose.ui.unit.dp
         Row(Modifier.weight(1f)) {
             Herramientas(tab) { ve(it) }; RayaV()
             Box(Modifier.width(340.dp).fillMaxHeight().background(D.panel)) { key(tab) { val s = rememberScrollState()
-                Column(Modifier.fillMaxSize().verticalScroll(s).padding(bottom = 32.dp)) { when (tab) { "ajustes" -> Ajustes(m); "efectos" -> EfectosAncho(m); "recortar" -> Recortar(m); "bordes" -> BordesAncho(m); else -> FormulasAncho(m) { hoja("formula") } } }
+                Column(Modifier.fillMaxSize().verticalScroll(s).padding(bottom = 32.dp)) { when (tab) { "ajustes" -> Ajustes(m); "efectos" -> EfectosAncho(m); "recortar" -> Recortar(m); "bordes" -> BordesAncho(m); "capas" -> CapasAncho(m); "pincel" -> PincelAncho(m); else -> FormulasAncho(m) { hoja("formula") } } }
                 Sistema.BarraScroll(s, Modifier.align(Alignment.CenterEnd)) } }
             RayaV()
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Lienzo(m, Modifier.fillMaxSize(), cam, PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 34.dp), true)
                 Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(30.dp).background(if (cam.z > 1f) D.fondo.copy(alpha = 0.72f) else Color.Transparent).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Texto(if (m.ocupado && m.ancho == 0) "" else "${m.ancho} × ${m.alto} · ${m.foto.nombre.substringAfterLast('.', "").uppercase()}", 12f, D.apagado); Texto(if (m.comparando) "Foto original" else if (m.recortando) "Arrastra las esquinas o mueve el marco" else if (m.lunaAbierta) "Clic: señalar la luna · Rueda: ampliar" else "Rueda: ampliar · Doble clic: 250 %", 12f, D.apagado) }
+                    Texto(if (m.ocupado && m.ancho == 0) "" else "${m.ancho} × ${m.alto} · ${m.foto.nombre.substringAfterLast('.', "").uppercase()}", 12f, D.apagado); Texto(if (m.comparando) "Foto original" else if (m.recortando) "Arrastra las esquinas o mueve el marco" else if (m.pintando) "Botón izquierdo: pintar · Derecho: mover la foto · Rueda: ampliar" else if (m.capaAbierta != null) "Arrastra para mover la capa · Botón derecho: mover la vista · Rueda: ampliar" else if (m.lunaAbierta) "Clic: señalar la luna · Rueda: ampliar" else "Rueda: ampliar · Doble clic: 250 %", 12f, D.apagado) }
             }
             RayaV(); Preajustes(m)
         }
@@ -66,13 +66,13 @@ import androidx.compose.ui.unit.dp
         Sistema.Pista("Acercar (Ctrl y +)") { Box(Modifier.size(34.dp).pulsa { cam.amplia(1.4f) }, Alignment.Center) { Texto("+", 18f) } }
     }
     Row(Modifier.align(Alignment.CenterEnd), Arrangement.spacedBy(8.dp)) {
-        BotonTexto("Restablecer todo", color = D.suave, si = !m.edicion.limpia) { m.pon(Edicion()) }; Sistema.Pista("Guardar o compartir (Ctrl+S)") { BotonBlanco("Guardar", si = !m.ocupado && m.error == null) { hoja("guardar") } }
+        BotonTexto("Restablecer todo", color = D.suave, si = m.tocada) { m.restablece() }; Sistema.Pista("Guardar o compartir (Ctrl+S)") { BotonBlanco("Guardar", si = !m.ocupado && m.error == null) { hoja("guardar") } }
     }
 }
 
 private class Tab(val id: String, val t: String, val d: String, val pista: String, val si: Boolean = true)
 private val tabs = listOf(Tab("ajustes", "Ajustes", Dibujos.ajustes, "Luz, color, detalle, grano y curvas"), Tab("efectos", "Efectos", Dibujos.efectos, "Flash, halación, fugas de luz…"), Tab("recortar", "Recortar", Dibujos.recortar, "Recortar, girar y enderezar"), Tab("bordes", "Bordes", Dibujos.bordes, "Marcos"),
-    Tab("capas", "Capas", Dibujos.capas, "Capas: llega en una próxima versión", false), Tab("pincel", "Pincel", Dibujos.pincel, "Pincel: llega en una próxima versión", false), Tab("formulas", "Fórmulas", Dibujos.formulas, "Tus ediciones guardadas"), Tab("historial", "Historial", Dibujos.historial, "Historial: llega en una próxima versión", false))
+    Tab("capas", "Capas", Dibujos.capas, "Otro filtro, una foto, una fuga o polvo encima, y la doble exposición"), Tab("pincel", "Pincel", Dibujos.pincel, "Oscurecer o aclarar pintando"), Tab("formulas", "Fórmulas", Dibujos.formulas, "Tus ediciones guardadas"), Tab("historial", "Historial", Dibujos.historial, "Historial: llega en una próxima versión", false))
 @Composable private fun Herramientas(tab: String, ve: (String) -> Unit) = Column(Modifier.width(72.dp).fillMaxHeight().background(D.panel).padding(horizontal = 6.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
     tabs.forEach { t -> val on = t.id == tab; val c = if (!t.si) D.no else if (on) Color.White else D.suave
         Sistema.Pista(t.pista) { Column(Modifier.fillMaxWidth().height(56.dp).pulsa(t.si, if (on) D.puesto else Color.Transparent, if (on) D.puesto else D.encima, 8.dp) { ve(t.id) }, Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { Dibujo(t.d, 21.dp, c); Texto(t.t, 11f, c, if (on) FontWeight.SemiBold else FontWeight.Normal) } } }
@@ -157,7 +157,7 @@ private fun bits(e: Edicion, ids: List<String>) = e.tocado(ids)
     }
     if (st > 0) { Raya(); Seccion("Medidas", bits(e, listOf("frThick", "frRound", "frShadow", "frRough"))) { BarraAjuste(m, "frThick", "Grosor"); BarraAjuste(m, "frRound", "Esquinas"); BarraAjuste(m, "frShadow", "Sombra"); if (st >= 6) { BarraAjuste(m, "frRough", "Irregularidad"); SemillaAncha(m, "frSeed", "Variante") } } }
 }
-private fun cuenta(e: Edicion): String { val n = e.v.size + (if (e.curvas.any { it != RECTA }) 1 else 0) + (if (e.luna != null) 1 else 0); return listOfNotNull(e.filtro?.let { Datos.todos[it]?.nombre }, if (n == 1) "1 ajuste" else if (n > 1) "$n ajustes" else null).joinToString(" · ") }
+private fun cuenta(e: Edicion): String { val n = e.v.size + (if (e.curvas.any { it != RECTA }) 1 else 0) + (if (e.luna != null) 1 else 0) + e.capas.size; return listOfNotNull(e.filtro?.let { Datos.todos[it]?.nombre }, if (n == 1) "1 ajuste" else if (n > 1) "$n ajustes" else null).joinToString(" · ") }
 @Composable private fun FormulasAncho(m: Modelo, nueva: () -> Unit) = Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(6.dp)) {
     BotonBlanco("Guardar esta edición como fórmula", Modifier.fillMaxWidth(), 38.dp, !m.edicion.limpia, nueva)
     if (Estudio.formulas.isEmpty()) Texto("Una fórmula guarda todos los ajustes de una foto para ponerlos en otras con un clic.", 13f, D.apagado, lineas = 3, renglon = 19f, m = Modifier.padding(top = 10.dp))

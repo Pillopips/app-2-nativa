@@ -69,7 +69,28 @@ def estad(a):
     p = e * sst(.14, .26, sat) * (1 - sst(.52, .70, sat)) * sst(.10, .20, hr) * (1 - sst(.52, .66, hr)) * sst(.07, .20, y) * (1 - sst(.93, 1, y)) * sst(-.01, .03, r - g) * sst(-.01, .04, g - b)
     return [l.mean(), q[max(0, math.ceil(.02 * n) - 1)], q[max(0, math.ceil(.98 * n) - 1)], np.sqrt(((s - l[..., None]) ** 2).sum(-1)).mean()], float(sst(.002, .012, p.mean()))
 
-def original(a, e):
+def pila(capas, fotos={}, filtros={}):          # LayerRun.make: 68 números y hasta 4 texturas
+    u = np.zeros(68, np.float32); t = []; base = False
+    for i, L in enumerate(capas):
+        if not L.get('vis', True) or L.get('op', 1) <= .001 or len(t) > 3: continue
+        n = len(t); A, B, Cc, D = 4 + n * 4, 20 + n * 4, 36 + n * 4, 52 + n * 4; k = L['kind']; x = None
+        if k == 'photo': x = Tex(rgba(fotos[L['img']]).a, mips=True); u[B:B + 4] = [2 ** L.get('s', 0), np.radians(L.get('rot', 0)), L.get('x', 0), L.get('y', 0)]; u[Cc:Cc + 4] = [-1 if L.get('fx') else 1, -1 if L.get('fy') else 1, x.w, x.h]; u[D] = bool(L.get('mono')); u[D + 1] = L.get('ev', 0)
+        if k == 'photo' and L.get('blend', 0) >= 15 and not base: u[D + 2] = L.get('bev', 0); base = True
+        if k == 'leak': u[B:B + 4] = [L.get('type', 6), L.get('hue', 0), L.get('seed', 1), L.get('angle', 0)]; u[Cc] = L.get('amt', .8)
+        if k == 'look': x = filtros[i]
+        u[A:A + 4] = [dict(photo=0, leak=1, dust=2, look=3)[k], L.get('op', 1), L.get('blend', 0), 1 if L.get('over') or L.get('top') else 0]; t.append(x)
+    u[0] = len(t); return flt(*u), t + [None] * (4 - len(t))
+toma = lambda L: L['kind'] == 'photo' and L.get('blend', 0) >= 15
+
+def original(a, e, fotos={}, mascara=None, persona=None):
+    enc = [L for L in e.get('layers', []) if L.get('over')]
+    if enc:                     # capas: van encima del resultado ya terminado (addCaps y stack en ImageEngine.swift)
+        tomas = [L for L in e['layers'] if toma(L)]; r = original(a, {**e, 'layers': tomas}, fotos, mascara, persona); o, _ = efectiva(e); fl = {}; v = e.get('values', {})
+        for i, L in enumerate(enc):
+            if L['kind'] == 'look':
+                x = dict(filterId=L['look'], values={**v, 'frStyle': 0}, layers=tomas, **{k: e[k] for k in ('geo', 'curves', 'moon', 'moonAt') if k in e}); f = original(a, x, fotos, mascara, persona) if not L['look'].startswith('fx:') else dream(original(a, {**x, 'filterId': None}, fotos, mascara, persona), noise=1); fl[i] = rgba(f)
+        u, t = pila(enc, fotos, fl); H, W = r.shape[:2]; marco = o['frStyle'] > .5 and o['frThick'] > .001; hh, ww = (original(a, dict(geo=e['geo'])) if 'geo' in e else a).shape[:2]
+        d = Tex(w=W, h=H); DV('capas', [rgba(r), None, d, None, *t, None], W, H, [flt(*[o[q['id']] for q in PAR]), flt(ww, hh, W, H, marco, 0, 0, 0, 0, 0, 0, max(0, math.log2(3072 / max(ww, hh))), 0, 0, 0, 0), u]); return np.clip(d.a[..., :3], 0, 1)
     fid = e.get('filterId') or ''; H, W = a.shape[:2]
     o, cap = efectiva(e); g = e.get('geo', {}); ang, qr, fl = g.get('angle', 0), g.get('quarter', 0), -1 if g.get('flip') else 1; ph = math.radians(ang + 90 * qr); c, s = math.cos(ph), math.sin(ph); m = [c * fl, s, -s * fl, c]
     fr = (H, W) if qr % 2 else (W, H); w, h = fr
@@ -80,11 +101,13 @@ def original(a, e):
         if o['frFit'] > 1.5: cw = ch = max(cw, ch)
     es = fid and not fid.startswith(('look:', 'fx:')); lt = None; I = e.get('strength', 1); ve = e.get('moon', luna.EMPIEZA * min(1, 4 * I) if es else 0); T_ = None
     if es: t = lut(fid, e.get('fChar', 0), e.get('fWarm', 0)); lt = Tex(t.reshape(625, 25, 4)); T_ = t[:, :3] * 255
+    u, tx = pila([L for L in e.get('layers', []) if toma(L)], fotos)
+    if any(toma(L) and L.get('vis', True) for L in e.get('layers', [])): ve = 0
     mn = luna.extra((luna.toca(luna.reduce(a, 2048), *e['moonAt']) if 'moonAt' in e else luna.busca(luna.reduce(a))) if ve > 0 else None, T_, ve, I)
     gt = grano(o, L) if o['grain'] > 0 else None; cv = e.get('curves'); tb = [i % 256 / 255 for i in range(768)]
     if cv: f = [curva(cv.get(k, [[0, 0], [1, 1]])) for k in 'mrgb']; cl = lambda v: min(1, max(0, v)); tb = [cl(f[1 + i // 256](cl(f[0](i % 256 / 255)))) for i in range(768)]
-    hsl = any(abs(o[q]) > .001 for q in o if q.startswith('hsl')); X = [e.get('strength', 1) if es else 0, *cap, *st, hsl, 0, 1, 1, bool(cv), 0, 0, 1, 1, L, ow, oh, *m, 0, 0, piel, 0, 1, 0, cw if marco else 0, ch if marco else 0, 1, 1, 1, marco, marco, 1, .6, .15] + [0] * 8 + mn
-    d = Tex(w=cw, h=ch); T = [src, bl, lt, d, None, None, gt] + [None] * 10; DV('develop', T, cw, ch, [flt(*[o[q['id']] for q in PAR]), flt(*X), flt(*tb), flt(*[0] * 68), flt(*[0] * 63)]); return np.clip(d.a[..., :3], 0, 1)
+    hsl = any(abs(o[q]) > .001 for q in o if q.startswith('hsl')); X = [e.get('strength', 1) if es else 0, *cap, *st, hsl, 0, 1, 1, bool(cv), 0, 0, 1, 1, L, ow, oh, *m, 0, 0, piel, 0, 1, 0, cw if marco else 0, ch if marco else 0, 1, 1, 1, marco, marco, 1, .6, .15, 0, mascara is not None, 0, persona is not None, 0, 0, 0, 0] + mn
+    d = Tex(w=cw, h=ch); T = [src, bl, lt, d, None, None, gt] + [None] * 4 + tx + [mascara, persona]; DV('develop', T, cw, ch, [flt(*[o[q['id']] for q in PAR]), flt(*X), flt(*tb), u, flt(*[0] * 63)]); return np.clip(d.a[..., :3], 0, 1)
 
 G = lambda **v: dict(values=v)
 CASOS = {'sin ajustes': {}, 'luz': G(exposure=.4, contrast=.3, highlights=-.4, shadows=.4, whites=.2, blacks=-.2), 'contraste bajo': G(contrast=-.5), 'color': G(temp=.3, tint=-.2, saturation=.4, vibrance=-.3), 'tono de piel': G(skin=.8), 'detalle': G(sharpen=.6, clarity=.5),

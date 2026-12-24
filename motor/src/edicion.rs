@@ -6,12 +6,32 @@ use serde_json::{json, Value};
 pub struct Geo { pub angle: f32, pub quarter: i32, pub flip: bool, pub aspect: String, pub w: f32, pub h: f32, pub ox: f32, pub oy: f32 }
 impl Default for Geo { fn default() -> Self { Geo { angle: 0., quarter: 0, flip: false, aspect: "orig".into(), w: 0., h: 0., ox: 0., oy: 0. } } }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Clase { Filtro, Foto, Fuga, Polvo }
+/// Una capa encima del resultado (`encima`) o una toma de la doble exposición (una foto con modo 15 o más, que va antes del filtro). Es `Layer` en el iPhone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Capa { pub id: String, pub clase: Clase, pub ve: bool, pub op: f32, pub modo: i32, pub arriba: bool, pub encima: bool, pub look: Option<String>, pub img: Option<String>, pub s: f32, pub giro: f32, pub x: f32, pub y: f32, pub fx: bool, pub fy: bool, pub bn: bool,
+    pub tipo: i32, pub tono: f32, pub angulo: f32, pub cantidad: f32, pub semilla: i32, pub ev: f32, pub bev: f32 }
+impl Capa {
+    fn de(j: &Value) -> Option<Capa> {
+        let f = |k: &str, d: f32| j[k].as_f64().map_or(d, |x| x as f32); let t = |k: &str| j[k].as_str().map(|s| s.to_string()); let b = |k: &str, d: bool| j[k].as_bool().unwrap_or(d); if !j.is_object() { return None; }
+        let clase = match j["kind"].as_str()? { "look" => Clase::Filtro, "photo" => Clase::Foto, "leak" => Clase::Fuga, "dust" => Clase::Polvo, _ => return None };
+        Some(Capa { id: t("id").unwrap_or_default(), clase, ve: b("vis", true), op: f("op", 1.), modo: f("blend", 0.) as i32, arriba: b("top", false), encima: b("over", false), look: t("look"), img: t("img"), s: f("s", 0.), giro: f("rot", 0.), x: f("x", 0.), y: f("y", 0.), fx: b("fx", false), fy: b("fy", false), bn: b("mono", false),
+            tipo: f("type", 6.) as i32, tono: f("hue", 0.), angulo: f("angle", 0.), cantidad: f("amt", 0.8), semilla: f("seed", 1.) as i32, ev: f("ev", 0.), bev: f("bev", 0.) })
+    }
+    pub fn toma(&self) -> bool { self.clase == Clase::Foto && self.modo >= 15 }
+    /// ¿Hay algo que pintar encima del resultado?
+    pub fn pinta(&self) -> bool { self.encima && self.ve && self.op > 0.001 && (self.clase != Clase::Filtro || self.look.is_some()) }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edicion {
     pub v: Vec<f32>, pub filtro: Option<String>, pub fuerza: f32, pub car: f32, pub cal: f32,
     pub fx_sil: f32, pub fx_blur: f32, pub fx_sharp: f32, pub fx_pal: i32, pub fx_grain: f32, pub f_grain: f32, pub curvas: [Vec<[f32; 2]>; 4], pub geo: Geo,
     /// El control «Luna» (0 a 12; sin tocar, nada: ver `valor_luna`) y dónde ha tocado el usuario para señalarla (fracción de la foto).
     pub luna: Option<f32>, pub luna_en: Option<[f32; 2]>,
+    /// Capas y tomas, de abajo arriba; y la versión de lo pintado con el pincel (solo mientras la foto está abierta: la máscara va en su archivo).
+    pub capas: Vec<Capa>, pub mascara: i32,
 }
 /// Límite de teñido de los looks: activo, y, z.
 pub type Tope = (f32, f32, f32);
@@ -19,7 +39,7 @@ pub type Tope = (f32, f32, f32);
 impl Default for Edicion {
     fn default() -> Self {
         let id = || vec![[0., 0.], [1., 1.]];
-        Edicion { v: datos().ajustes.iter().map(|a| a.def).collect(), filtro: None, fuerza: 1., car: 0., cal: 0., fx_sil: 0., fx_blur: 1., fx_sharp: 0., fx_pal: 0, fx_grain: 1., f_grain: 1., curvas: [id(), id(), id(), id()], geo: Geo::default(), luna: None, luna_en: None }
+        Edicion { v: datos().ajustes.iter().map(|a| a.def).collect(), filtro: None, fuerza: 1., car: 0., cal: 0., fx_sil: 0., fx_blur: 1., fx_sharp: 0., fx_pal: 0, fx_grain: 1., f_grain: 1., curvas: [id(), id(), id(), id()], geo: Geo::default(), luna: None, luna_en: None, capas: vec![], mascara: 0 }
     }
 }
 
@@ -34,6 +54,7 @@ impl Edicion {
         e.fx_pal = (f(&j["fxPal"], 0.) as i32).clamp(0, 15); e.fx_grain = f(&j["fxGrain"], 1.).clamp(0., 2.); e.f_grain = f(&j["fGrain"], 1.);
         for (i, k) in ["m", "r", "g", "b"].iter().enumerate() { if let Ok(p) = serde_json::from_value::<Vec<[f32; 2]>>(j["curves"][k].clone()) { if p.len() >= 2 { e.curvas[i] = p; } } }
         e.luna = j["moon"].as_f64().map(|v| (v as f32).clamp(0., 12.)); e.luna_en = serde_json::from_value(j["moonAt"].clone()).ok();
+        e.capas = j["layers"].as_array().map(|a| a.iter().filter_map(Capa::de).collect()).unwrap_or_default(); e.mascara = f(&j["maskVer"], 0.) as i32;
         let g = &j["geo"];
         if g.is_object() { e.geo = Geo { angle: f(&g["angle"], 0.), quarter: f(&g["quarter"], 0.) as i32, flip: g["flip"] == true, aspect: g["aspect"].as_str().unwrap_or("orig").into(), w: f(&g["w"], 0.), h: f(&g["h"], 0.), ox: f(&g["ox"], 0.), oy: f(&g["oy"], 0.) }; }
         e
@@ -116,13 +137,23 @@ impl Geo {
     }
 }
 
+/// Lo que ocupa el marco a los lados, arriba y abajo (frMargins).
+fn margenes(e: &Edicion, w: f64, h: f64) -> (f64, f64, f64, f64) {
+    let t = w.min(h) * (0.012 + 0.2 * e.p("frThick") as f64);
+    let (x, a, b) = match e.p("frStyle").round() as i32 { 2 => (0.85, 0.85, 2.89), 3 => (1.7, 1.7, 1.7), 4 => (1.1, 1.1, 3.6), 5 => (1.3, 1.3, 1.3), 6 => (1.25, 1.25, 1.25), 7 => (1., 1., 1.9),
+        9 => if h > w { (1.9, 0.35, 0.35) } else { (0.35, 1.9, 1.9) }, _ => (1., 1., 1.) }; (x, a, b, t)
+}
 /// Tamaño del lienzo con marco (FrameCanvas.size).
 pub fn lienzo(e: &Edicion, w: u32, h: u32, marco: bool) -> (u32, u32) {
     if !(marco && con_marco(e)) || e.p("frFit") <= 0.5 { return (w, h); }
-    let (fw, fh) = (w as f64, h as f64); let t = fw.min(fh) * (0.012 + 0.2 * e.p("frThick") as f64);
-    let (x, a, b) = match e.p("frStyle").round() as i32 { 2 => (0.85, 0.85, 2.89), 3 => (1.7, 1.7, 1.7), 4 => (1.1, 1.1, 3.6), 5 => (1.3, 1.3, 1.3), 6 => (1.25, 1.25, 1.25), 7 => (1., 1., 1.9),
-        9 => if h > w { (1.9, 0.35, 0.35) } else { (0.35, 1.9, 1.9) }, _ => (1., 1., 1.) };
-    let (cw, ch) = (((fw + 2. * x * t + 0.5).floor() as u32).max(1), ((fh + (a + b) * t + 0.5).floor() as u32).max(1));
+    let (fw, fh) = (w as f64, h as f64); let (x, a, b, t) = margenes(e, fw, fh); let (cw, ch) = (((fw + 2. * x * t + 0.5).floor() as u32).max(1), ((fh + (a + b) * t + 0.5).floor() as u32).max(1));
     if e.p("frFit") > 1.5 { let s = cw.max(ch); (s, s) } else { (cw, ch) }
+}
+/// Qué parte de la foto (w × h, en píxeles) se ve en un trozo del lienzo: esquina y tamaño (frGeometry al revés).
+pub fn en_lienzo(e: &Edicion, w: u32, h: u32, lz: (u32, u32), marco: bool, tz: [u32; 4]) -> [u32; 4] {
+    if !(marco && con_marco(e)) { return tz; } let (fw, fh) = (w as f64, h as f64); let (x, a, b, t) = margenes(e, fw, fh); let (x, a, b) = (x * t, a * t, b * t); let ig = e.p("frFit") > 0.5; let (cw, ch) = if ig { (lz.0 as f64, lz.1 as f64) } else { (fw, fh) };
+    let sc = if ig { 1. } else { ((fw - 2. * x) / fw).min((fh - a - b) / fh).max(0.05) }; let cy = (b - a) * 0.5; let px = |v: f64| (v - cw / 2.) / sc + fw / 2.; let py = |v: f64| fh / 2. + (v - ch / 2. + cy) / sc;
+    let lim = |a: f64, b: f64, m: u32| { let i = ((a - 3.).floor().max(0.) as u32).min(m - 1); (i, ((b + 3.).ceil().max(0.) as u32).clamp(i + 1, m) - i) };
+    let (x0, w1) = lim(px(tz[0] as f64), px((tz[0] + tz[2]) as f64), w); let (y0, h1) = lim(py(tz[1] as f64), py((tz[1] + tz[3]) as f64), h); [x0, y0, w1, h1]
 }
 pub fn con_marco(e: &Edicion) -> bool { e.p("frStyle") > 0.5 && e.p("frThick") > 0.001 }

@@ -58,14 +58,14 @@ fn gauss(@builtin(global_invocation_id) g: vec3<u32>) {
     textureStore(dst, g.xy, acc / ws);
 }
 
-// Máximo (i.z = 1) o mínimo (i.z = 0) en una ventana de 2·i.w + 1 píxeles, en una dirección.
+// Máximo (i.y = 1) o mínimo (i.y = 0) en horizontal (i.x = 1) o vertical (i.x = 0): de −i.z a +i.z píxeles, de i.w en i.w (y siempre el último).
 @compute @workgroup_size(8, 8)
 fn extremo(@builtin(global_invocation_id) g: vec3<u32>) {
     let mx = vec2<i32>(textureDimensions(src)) - 1; let p = vec2<i32>(g.xy); if (any(p > mx)) { return; }
-    var v = textureLoad(src, p, 0);
-    for (var k = -u.i.w; k <= u.i.w; k++) {
-        let t = textureLoad(src, clamp(p + u.i.xy * k, vec2(0), mx), 0);
-        if (u.i.z == 1) { v = max(v, t); } else { v = min(v, t); }
+    let d = vec2(u.i.x, 1 - u.i.x); var v = textureLoad(src, clamp(p + d * u.i.z, vec2(0), mx), 0);
+    for (var k = -u.i.z; k < u.i.z; k += u.i.w) {
+        let t = textureLoad(src, clamp(p + d * k, vec2(0), mx), 0);
+        if (u.i.y == 1) { v = max(v, t); } else { v = min(v, t); }
     }
     textureStore(dst, g.xy, v);
 }

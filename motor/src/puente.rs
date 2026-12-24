@@ -1,6 +1,6 @@
 //! Puente con la interfaz (Kotlin): com.pillopips.editor2.Motor. Las sesiones viajan como un número.
 use crate::{datos::datos, edicion::Edicion, foto, gpu::gpu, sesion::Sesion};
-use jni::{objects::{JByteArray, JByteBuffer, JObject, JString}, sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jstring}, JNIEnv};
+use jni::{objects::{JByteArray, JByteBuffer, JFloatArray, JObject, JString}, sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jstring}, JNIEnv};
 use std::{panic::{catch_unwind, AssertUnwindSafe}, ptr::null_mut, sync::{atomic::{AtomicU32, Ordering}, Mutex}};
 
 type S = Mutex<Sesion>;
@@ -41,9 +41,9 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_medidas(env: JNIEnv, _o:
     env.new_float_array(4).and_then(|a| env.set_float_array_region(&a, 0, &v).map(|_| a.into_raw())).unwrap_or(null_mut())
 }
 #[no_mangle]
-pub extern "system" fn Java_com_pillopips_editor2_Motor_vista(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString, todo: jboolean, rapida: jboolean, b: JByteBuffer) -> jlong {
+pub extern "system" fn Java_com_pillopips_editor2_Motor_vista(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString, todo: jboolean, rapida: jint, b: JByteBuffer) -> jlong {
     let _t = Trabajo::nuevo(); let j = texto(&mut env, &ed).unwrap_or_default(); let e2 = unsafe { env.unsafe_clone() };
-    let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); s.vista(&Edicion::de_json(&j), todo != 0, rapida != 0, |p, w, h| copia(&e2, &b, p, w, h))? })); lanza(&mut env, r, 0)
+    let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); s.vista(&Edicion::de_json(&j), todo != 0, rapida.clamp(0, 2) as u8, |p, w, h| copia(&e2, &b, p, w, h))? })); lanza(&mut env, r, 0)
 }
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_miniatura(mut env: JNIEnv, _o: JObject, s: jlong, id: JString, b: JByteBuffer) -> jlong {
@@ -55,6 +55,34 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_exporta(mut env: JNIEnv,
     let j = texto(&mut env, &ed).unwrap_or_default();
     let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); s.exporta(&Edicion::de_json(&j), png != 0, q.clamp(1, 100) as u8) }));
     let v = lanza(&mut env, r, vec![]); if v.is_empty() { return null_mut(); } env.byte_array_from_slice(&v).map(|a| a.into_raw()).unwrap_or(null_mut())
+}
+/// Dónde están las fotos de las capas.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_carpetaCapas(mut env: JNIEnv, _o: JObject, d: JString) { if let Some(d) = texto(&mut env, &d) { crate::sesion::carpeta_fotos(&d); } }
+/// Una foto preparada para ir encima de otra: derecha, en sRGB y a lo sumo de `lado` píxeles, en JPG.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_paraCapa(mut env: JNIEnv, _o: JObject, b: JByteArray, lado: jint, calidad: jint) -> jbyteArray {
+    let v = env.convert_byte_array(&b).map_err(|e| e.to_string()); let r = catch_unwind(AssertUnwindSafe(|| foto::para_capa(&v?, lado as u32, calidad.clamp(1, 100) as u8))); let v = lanza(&mut env, r, vec![]); if v.is_empty() { return null_mut(); } env.byte_array_from_slice(&v).map(|a| a.into_raw()).unwrap_or(null_mut())
+}
+/// Pincel: `xy` = puntos de la vista (0…1). El primero, con `empieza`, abre un trazo.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_pinta(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString, xy: JFloatArray, empieza: jboolean, tam: jfloat, oscurece: jboolean) {
+    let _t = Trabajo::nuevo(); let j = texto(&mut env, &ed).unwrap_or_default(); let mut v = vec![0f32; env.get_array_length(&xy).unwrap_or(0) as usize]; let _ = env.get_float_array_region(&xy, 0, &mut v);
+    let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); let e = Edicion::de_json(&j); let mut v = &v[..]; if empieza != 0 && v.len() > 1 { s.pincel_empieza(&e, v[0], v[1], tam, oscurece != 0); v = &v[2..]; } s.pincel_mueve(&e, v); Ok(()) })); lanza(&mut env, r, ())
+}
+/// Termina el trazo como versión `v` de lo pintado (negativo: lo descarta).
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_acabaTrazo(_env: JNIEnv, _o: JObject, s: jlong, v: jint) { let _ = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).pincel_acaba(v))); }
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_borraTrazos(_env: JNIEnv, _o: JObject, s: jlong, v: jint) { let _ = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).pincel_borra(v))); }
+/// Lo pintado en la versión `v`, para guardarlo con la foto. Vacío si no hay nada.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_mascara(mut env: JNIEnv, _o: JObject, s: jlong, v: jint) -> jbyteArray {
+    let r = catch_unwind(AssertUnwindSafe(|| Ok(unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).mascara(v)))); let v = lanza(&mut env, r, vec![]); env.byte_array_from_slice(&v).map(|a| a.into_raw()).unwrap_or(null_mut())
+}
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_ponMascara(env: JNIEnv, _o: JObject, s: jlong, b: JByteArray) -> jboolean {
+    let Ok(v) = env.convert_byte_array(&b) else { return 0 }; catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).pon_mascara(&v))).unwrap_or(false) as jboolean
 }
 /// La luna de esta edición: centro (fracción de la foto) y radio (fracción del lado largo). Vacío si no hay.
 #[no_mangle]

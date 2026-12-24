@@ -62,7 +62,7 @@ import kotlinx.coroutines.withContext
                     LaunchedEffect(f.id, f.id in Estudio.minis) { Estudio.leeMini(f) }; val on = f.id in sel; fun marca() { sel = if (on) sel - f.id else sel + f.id }
                     Box(Modifier.aspectRatio(0.75f).background(C.alto).combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { marca() }) { if (sel.isEmpty()) abre(f) else marca() }) {
                         Estudio.minis[f.id]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                        if (!f.edicion.value.limpia) Icono("i-adjust", 16.dp, Color.White, 2f, Modifier.align(Alignment.BottomStart).padding(8.dp))
+                        if (!f.limpia) Icono("i-adjust", 16.dp, Color.White, 2f, Modifier.align(Alignment.BottomStart).padding(8.dp))
                         if (on) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).border(3.dp, Color.White)) { Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(Color.White), Alignment.Center) { Icono("i-check", 16.dp, Color.Black, 2.4f) } }
                     }
                 }

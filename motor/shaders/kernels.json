@@ -67,7 +67,13 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+41,
+42,
+43,
+44
+]
 },
 "d2Color": {
 "buf": {
@@ -1115,7 +1121,14 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+0,
+1,
+6,
+17,
+31
+]
 },
 "d2Light": {
 "buf": {
@@ -1135,7 +1148,13 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+2,
+41,
+42,
+43
+]
 },
 "d2Split": {
 "buf": {
@@ -1167,7 +1186,14 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+41,
+42,
+43,
+44,
+45
+]
 },
 "develop": {
 "buf": {
@@ -1498,6 +1524,128 @@
 },
 "tiled": true
 },
+"developD": {
+"buf": {
+"0": "P",
+"1": "X",
+"2": "CRV",
+"3": "LY",
+"4": "HB"
+},
+"line": false,
+"smp": [
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest"
+],
+"tablas": [
+0.0,
+0.083,
+0.156,
+0.227,
+0.304,
+0.375,
+0.451,
+0.522,
+0.588,
+0.655,
+0.716,
+0.771,
+0.833,
+0.874,
+0.908,
+0.944,
+0.968,
+0.986,
+0.996,
+1.0,
+0.989,
+0.966,
+0.943,
+0.908,
+0.864,
+0.81,
+0.746,
+0.667,
+0.585,
+0.493,
+0.385,
+0.275,
+0.146
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture3d",
+"read"
+],
+"3": [
+"texture2d",
+"write"
+],
+"4": [
+"texture2d",
+"write"
+],
+"5": [
+"texture2d",
+"write"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+],
+"8": [
+"texture2d",
+"read"
+],
+"9": [
+"texture2d_array",
+"read"
+],
+"10": [
+"texture2d",
+"read"
+],
+"11": [
+"texture2d",
+"read"
+],
+"12": [
+"texture2d",
+"read"
+],
+"13": [
+"texture2d",
+"read"
+],
+"14": [
+"texture2d",
+"read"
+],
+"15": [
+"texture2d",
+"read"
+],
+"16": [
+"texture2d",
+"read"
+]
+},
+"tiled": true
+},
 "developM": {
 "buf": {
 "0": "P",
@@ -1510,6 +1658,126 @@
 "smp": [
 "coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
 "coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
+"coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest"
+],
+"tablas": [
+0.0,
+0.083,
+0.156,
+0.227,
+0.304,
+0.375,
+0.451,
+0.522,
+0.588,
+0.655,
+0.716,
+0.771,
+0.833,
+0.874,
+0.908,
+0.944,
+0.968,
+0.986,
+0.996,
+1.0,
+0.989,
+0.966,
+0.943,
+0.908,
+0.864,
+0.81,
+0.746,
+0.667,
+0.585,
+0.493,
+0.385,
+0.275,
+0.146
+],
+"tex": {
+"0": [
+"texture2d",
+"read"
+],
+"1": [
+"texture2d",
+"read"
+],
+"2": [
+"texture3d",
+"read"
+],
+"3": [
+"texture2d",
+"write"
+],
+"4": [
+"texture2d",
+"write"
+],
+"5": [
+"texture2d",
+"write"
+],
+"6": [
+"texture2d",
+"read"
+],
+"7": [
+"texture2d",
+"read"
+],
+"8": [
+"texture2d",
+"read"
+],
+"9": [
+"texture2d_array",
+"read"
+],
+"10": [
+"texture2d",
+"read"
+],
+"11": [
+"texture2d",
+"read"
+],
+"12": [
+"texture2d",
+"read"
+],
+"13": [
+"texture2d",
+"read"
+],
+"14": [
+"texture2d",
+"read"
+],
+"15": [
+"texture2d",
+"read"
+],
+"16": [
+"texture2d",
+"read"
+]
+},
+"tiled": true
+},
+"developP": {
+"buf": {
+"0": "P",
+"1": "X",
+"2": "CRV",
+"3": "LY",
+"4": "HB"
+},
+"line": false,
+"smp": [
 "coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear",
 "coord::normalized, address::repeat, min_filter::nearest, mag_filter::linear, mip_filter::nearest"
 ],
@@ -1901,7 +2169,10 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+17
+]
 },
 "dreamLight": {
 "buf": {},
@@ -1917,7 +2188,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "dreamPeak": {
 "buf": {
@@ -2031,7 +2303,14 @@
 "read"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+0,
+1,
+6,
+17,
+31
+]
 },
 "fxBoxCol": {
 "buf": {
@@ -2049,7 +2328,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "fxBoxRow": {
 "buf": {
@@ -2067,7 +2347,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "fxFinal": {
 "buf": {
@@ -2211,7 +2492,32 @@
 "read"
 ]
 },
-"tiled": true
+"tiled": true,
+"usa": [
+0,
+1,
+4,
+5,
+6,
+17,
+22,
+23,
+24,
+25,
+26,
+27,
+30,
+31,
+32,
+33,
+34,
+35,
+36,
+37,
+38,
+39,
+40
+]
 },
 "fxMask": {
 "buf": {
@@ -2231,7 +2537,20 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+6,
+7,
+8,
+9,
+10,
+11,
+12,
+13,
+14,
+15,
+16
+]
 },
 "fxMean": {
 "buf": {},
@@ -2247,7 +2566,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "fxPhoto": {
 "buf": {
@@ -2267,7 +2587,19 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+7,
+8,
+9,
+10,
+11,
+12,
+13,
+14,
+15,
+16
+]
 },
 "fxPrep": {
 "buf": {
@@ -2287,7 +2619,11 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+2,
+3
+]
 },
 "ghostCut": {
 "buf": {},
@@ -2307,7 +2643,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "ghostFill": {
 "buf": {
@@ -2343,7 +2680,10 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+5
+]
 },
 "ghostMask": {
 "buf": {},
@@ -2359,7 +2699,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "ghostPut": {
 "buf": {
@@ -2899,7 +3240,14 @@
 "read"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+5,
+17,
+20,
+21,
+27
+]
 },
 "grainBlur": {
 "buf": {
@@ -2977,7 +3325,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "hairLike": {
 "buf": {
@@ -3017,7 +3366,10 @@
 "read"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+46
+]
 },
 "hairPut": {
 "buf": {},
@@ -3063,7 +3415,8 @@
 "read"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "impBright": {
 "buf": {},
@@ -3079,7 +3432,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "impCut": {
 "buf": {
@@ -3103,7 +3457,13 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+0,
+1,
+6,
+31
+]
 },
 "impFar": {
 "buf": {},
@@ -3125,7 +3485,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "impInk": {
 "buf": {
@@ -3488,7 +3849,12 @@
 "read"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+17,
+18,
+19
+]
 },
 "impJoin": {
 "buf": {
@@ -3540,7 +3906,14 @@
 "read"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+0,
+1,
+6,
+19,
+31
+]
 },
 "impLights": {
 "buf": {},
@@ -3578,7 +3951,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "impMoon": {
 "buf": {
@@ -3618,7 +3992,12 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+0,
+1,
+18
+]
 },
 "impMove": {
 "buf": {
@@ -3666,7 +4045,14 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+0,
+1,
+6,
+31,
+47
+]
 },
 "impOwn": {
 "buf": {},
@@ -3688,7 +4074,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "impPaper": {
 "buf": {},
@@ -3706,7 +4093,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "impPeakY": {
 "buf": {},
@@ -3722,7 +4110,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "impSky": {
 "buf": {
@@ -3754,7 +4143,11 @@
 "read"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": [
+19,
+46
+]
 },
 "impSpeck": {
 "buf": {},
@@ -3774,7 +4167,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "maskCoef": {
 "buf": {},
@@ -3790,7 +4184,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "maskFine": {
 "buf": {},
@@ -3820,7 +4215,8 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 },
 "maskFit": {
 "buf": {},
@@ -3840,6 +4236,7 @@
 "write"
 ]
 },
-"tiled": false
+"tiled": false,
+"usa": []
 }
 }

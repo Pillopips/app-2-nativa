@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -60,6 +62,10 @@ object Sistema {
     fun lee(u: Uri): Entrada? = runCatching { val r = app.contentResolver; val n = r.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "foto.jpg"; Entrada(n) { r.openInputStream(u)!!.use { it.readBytes() } } }.getOrNull()
     @Composable fun selector(f: (List<Entrada>) -> Unit): () -> Unit {
         val a = rememberCoroutineScope(); val l = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { us -> if (us.isNotEmpty()) a.launch { f(withContext(Dispatchers.IO) { us.mapNotNull { lee(it) } }) } }
+        return { l.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    }
+    @Composable fun selectorUna(f: (Entrada) -> Unit): () -> Unit {
+        val a = rememberCoroutineScope(); val cf by rememberUpdatedState(f); val l = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) a.launch { withContext(Dispatchers.IO) { lee(u) }?.let { cf(it) } } }
         return { l.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
     @Composable fun Atras(si: Boolean, f: () -> Unit) = BackHandler(si, f)

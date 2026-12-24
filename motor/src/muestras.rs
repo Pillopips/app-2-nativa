@@ -9,7 +9,7 @@ pub fn comprueba() -> R<Vec<(String, f32, u8)>> {
     let c: Vec<serde_json::Value> = serde_json::from_str(include_str!("../muestras/casos.json")).map_err(|e| e.to_string())?; let mut s = Sesion::abre(FOTO.to_vec(), 2048)?; let mut o = vec![];
     for (e, b) in c.iter().zip(ESPERADO) {
         let r = image::load_from_memory(b).map_err(|e| e.to_string())?.into_rgb8();
-        let (a, x) = s.vista(&Edicion::de_json(&e.to_string()), false, false, |p, _, _| { let (mut t, mut x) = (0u64, 0u8); for (p, q) in p.chunks_exact(4).zip(r.pixels()) { for k in 0..3 { let d = p[k].abs_diff(q[k]); t += d as u64; x = x.max(d); } } (t as f32 / (r.len() as f32), x) })?;
+        let (a, x) = s.vista(&Edicion::de_json(&e.to_string()), false, 0, |p, _, _| { let (mut t, mut x) = (0u64, 0u8); for (p, q) in p.chunks_exact(4).zip(r.pixels()) { for k in 0..3 { let d = p[k].abs_diff(q[k]); t += d as u64; x = x.max(d); } } (t as f32 / (r.len() as f32), x) })?;
         o.push((e["filterId"].as_str().unwrap_or("ajustes").to_string(), a, x));
     }
     Ok(o)

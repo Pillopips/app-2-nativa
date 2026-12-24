@@ -58,11 +58,11 @@ object Datos {
     val marcoIds = listOf("frStyle", "frThick", "frFit", "frHue", "frSat", "frLum", "frRound", "frShadow", "frRough", "frSeed")
     val divididoIds = listOf("shHue", "shSat", "midHue", "midSat", "hiHue", "hiSat")
     val herramientas = listOf(
-        Herramienta("crop", "Ajustar", "i-crop", emptyList()), Herramienta("exposure", "Exposición", "t-exp"), Herramienta("contrast", "Contraste", "t-contrast"), Herramienta("sharpen", "Afilar", "t-sharp"),
+        Herramienta("crop", "Ajustar", "i-crop", emptyList()), Herramienta("double", "Doble exposición", "i-layers", emptyList()), Herramienta("exposure", "Exposición", "t-exp"), Herramienta("contrast", "Contraste", "t-contrast"), Herramienta("sharpen", "Afilar", "t-sharp"),
         Herramienta("clarity", "Claridad", "t-clar"), Herramienta("saturation", "Saturación", "t-sat"), Herramienta("vibrance", "Vibrance", "t-vib"), Herramienta("highlights", "Altas luces", "t-high"), Herramienta("shadows", "Sombras", "t-shadows"),
         Herramienta("whites", "Blancos", "t-whites"), Herramienta("blacks", "Negros", "t-blacks"), Herramienta("luna", "Luna", "t-moon", emptyList()), Herramienta("wb", "Balance de blancos", "t-temp", listOf("temp", "tint")), Herramienta("skinT", "Tono de piel", "t-skin", listOf("skin", "skinRange")),
         Herramienta("vignette", "Estampa", "t-vig"), Herramienta("grainT", "Grano", "i-grain", granoIds), Herramienta("fade", "Descoloración", "t-fade"), Herramienta("rolloff", "Suavizar luces", "t-roll"), Herramienta("split", "Tono dividido", "t-split", divididoIds),
-        Herramienta("borders", "Bordes", "i-frame", marcoIds), Herramienta("hsl", "HSL", "t-hsl", hslIds), Herramienta("curves", "Curvas", "i-curves", emptyList()))
+        Herramienta("borders", "Bordes", "i-frame", marcoIds), Herramienta("hsl", "HSL", "t-hsl", hslIds), Herramienta("curves", "Curvas", "i-curves", emptyList()), Herramienta("brush", "Sub y sobreexposición", "i-brush", emptyList()))
 
     private val paletas: Map<String, List<Pair<String, List<String>>>> = mapOf(
         "fx:dream" to listOf("Original" to listOf("#1b4a7a", "#b01c14", "#ffcc94"), "Petróleo" to listOf("#125c58", "#b01c14", "#ffd699"), "Violeta" to listOf("#3a1c8a", "#c22a50", "#ffc7b8"), "Brasa" to listOf("#5a0f22", "#d0480e", "#ffc26b"), "Esmeralda" to listOf("#0f5a34", "#b8300e", "#ffe08f"), "Térmico" to listOf("#c8200e", "#f0c020", "#86e6d0")),
