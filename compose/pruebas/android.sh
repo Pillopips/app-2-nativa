@@ -1,5 +1,6 @@
 # Abre la app en el Android simulado de GitHub, mide y saca capturas.
 P=com.pillopips.editor2; mkdir -p cap; C() { sleep "$2"; adb exec-out screencap -p > /tmp/c.png; convert /tmp/c.png -resize 540x -quality 80 cap/$1.jpg 2>/dev/null || python3 -c "from PIL import Image;i=Image.open('/tmp/c.png').convert('RGB');i.thumbnail((540,1300));i.save('cap/$1.jpg',quality=80)"; }
+adb shell settings put global hide_error_dialogs 1   # los avisos de «no responde» del propio simulador tapaban las capturas
 adb install -r sal/emulador.apk; adb shell settings put global window_animation_scale 0
 adb shell am start -W -n $P/.MainActivity; C estudio 6
 adb push foto.jpg /data/local/tmp/foto.jpg; adb shell chmod 644 /data/local/tmp/foto.jpg; adb shell run-as $P mkdir -p files; adb shell "run-as $P cp /data/local/tmp/foto.jpg files/foto.jpg"
@@ -13,5 +14,5 @@ t=sys.stdin.read()
 for m in re.finditer(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',t):
     if m[1]=='$1': print((int(m[2])+int(m[4]))//2,(int(m[3])+int(m[5]))//2); break"; }
 T() { X=$(B "$1"); echo "tocar $1: $X"; [ -n "$X" ] && adb shell input tap $X; }
-T AGA2; C filtro 6; T Efectos; sleep 2; T Dream; C efectos 6; T "Dream 2"; C dream2 10; T Herramientas; C herramientas 3; T Bordes; C bordes 6; T Siguiente; C guardar 3
+T AGA2; C filtro 6; T Efectos; sleep 2; T Dream; C efectos 6; T "Dream 2"; C dream2 10; T Herramientas; C herramientas 3; T Exposición; sleep 2; read X Y <<< "$(B Exposición)"; adb shell input swipe 400 $((Y-140)) 900 $((Y-140)) 6000 & C arrastrando 4; wait; C soltado 8; adb shell input keyevent 4; sleep 3; T Herramientas; sleep 2; T Bordes; C bordes 6; T Siguiente; C guardar 3
 cat sal/medida.txt; adb logcat -d | grep -vE 'androidemu' | grep -E "AndroidRuntime|FATAL|DEBUG  :|editor2|EDITOR2|GPU:" | tail -60

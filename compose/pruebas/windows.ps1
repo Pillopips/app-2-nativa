@@ -19,7 +19,7 @@ function Rueda([int]$n) { [U]::mouse_event(0x800, 0, 0, $n * 120, 0); Start-Slee
 function Teclas($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds 300 }
 Captura "windows-1-estudio"
 Teclas "^+n"; Teclas "Viajes{ENTER}"; Start-Sleep 1; Captura "windows-2-carpeta-nueva"; Clic 100 28; Clic 90 72; Start-Sleep 1
-Clic 120 366; Start-Sleep 6; Captura "windows-3-elegir-carpeta"; Teclas "{ESC}"; Start-Sleep 1
+Clic 120 303; Start-Sleep 8; Captura "windows-3-elegir-carpeta"; Teclas "{ESC}"; Start-Sleep 1
 Clic 350 190; Clic 350 190; Start-Sleep 30; Captura "windows-4-editor"
 Clic 1280 82; Teclas "portra"; Start-Sleep 12; Captura "windows-5-buscar"; Teclas "{ESC}"
 Va 250 400; 1..5 | ForEach-Object { Rueda -1 }; Start-Sleep 1; Captura "windows-6-rueda-en-el-panel"; 1..8 | ForEach-Object { Rueda 1 }
