@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.43** (24-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.5** (24-12-2026).
+Última versión publicada en iPhone: **0.44** (24-12-2026; ver `nativa/project.yml`). Quien tenga la 0.43 no reinstala: solo cambia `develop.metal` y llega solo. En Android y PC: **0.6** (24-12-2026).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,9 +19,23 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** que el usuario pruebe la 0.5 en el Redmi y en el PC (la luna) y mida la velocidad en el Redmi, y la 0.43 en su iPhone. Después, según lo que salga, la velocidad o Capas, Doble exposición y Pincel en Android y PC. Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe la 0.6 en el Redmi y en el PC y mida la velocidad en el Redmi, y el orden nuevo y la luna en su iPhone. Después, según lo que salga, la velocidad o Capas, Doble exposición y Pincel en Android y PC. Los detalles, en `PENDIENTES.md`.
 
 **Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
+
+## 0.44 de iPhone y 0.6 de Android y PC (los ajustes, antes del filtro)
+Lo vio el usuario en el PC: al bajar la exposición con un filtro puesto, lo quemado por el filtro se ponía gris, y el tono de piel no hacía casi nada. Venía del primer editor web y estaba igual en los tres.
+
+- **El orden** (`Develop.metal`, «EL ORDEN»): exposición, balance, pincel, luces, sombras, blancos, negros, contraste, suavizar luces, saturación, piel y HSL → filtro de VSCO → flash y fugas, desvanecido, tono dividido, curvas, viñeta, capas y grano. La luna se ajusta lo primero, como si fuera parte de la foto.
+- **No cambia nada** sin filtro de VSCO (Dream, Impreso, looks de película), ni con filtro sin ajustes, ni con filtro y solo efectos: 39 casos comprobados contra la 0.43. Las fotos con filtro Y ajustes sí cambian de aspecto (el usuario lo sabe). En Android y PC sus miniaturas se rehacen solas; en el iPhone, al volver a guardar la foto.
+- **`motor/pruebas/orden.py`:** ajustar y filtrar de una vez tiene que dar lo mismo que ajustar, guardar, reabrir y filtrar. Pasarla siempre que se toque el revelado. **Lección:** comparar una versión con otra no encuentra los errores que están en las dos; hay que probar también filtro y ajustes a la vez y que el resultado tenga sentido.
+- No se sabe en qué orden lo hace VSCO. Para saberlo: exportar desde VSCO la misma foto con AU1, y con AU1 y exposición −3.
+
+**Windows (también en la 0.6):**
+- **Instalador nuevo** (`compose/instalador/editor2.iss`, Inno Setup, gratuito) en lugar del de jpackage, que se cerraba sin decir nada si la versión ya estaba puesta y, con la app abierta, preguntaba en inglés. Ahora cierra la app él mismo (lo que haya a medias se guarda como borrador), quita la versión vieja, avisa al acabar y abre la app. Las fotos están en otra carpeta (`Editor 2 datos`) y no se tocan. Prueba: `compose/pruebas/instalador.ps1`.
+- **HEIC, HEIF y AVIF** (`foto.rs`, `abre_heif`): dos lectores en Rust que van dentro de la app (`zune-heic`, que da lo mismo que libheif, y `heifer` para lo que ese no abre). Respetan los colores del iPhone y los datos de la foto. Todavía sin su HDR.
+- **Arrastrar** fotos y carpetas a cualquier sitio de la ventana (`Arrastre.kt`), también con una foto abierta. Siempre copia, nunca mueve. Si algo no se puede abrir, lo dice. Prueba con el ratón de verdad: `compose/pruebas/arrastrar.ps1`.
+- **Importar carpeta:** si no tiene fotos sueltas, mira en las carpetas de dentro.
 
 ## Android y PC (desde el 23-12-2026)
 El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere Android y PC «terminados y funcionales». Su móvil es un Redmi Note 12 Pro y su PC un 5700X3D con una 3070.

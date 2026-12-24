@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 24-12-2026, con la 0.43 de iPhone y la 0.5 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 24-12-2026, con la 0.44 de iPhone y la 0.6 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -40,15 +40,17 @@ Sin hacer nada más:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Por comprobar en el Redmi y en el PC
+- 0.6: ajustes con filtro (exposición, luces, saturación y tono de piel), también en el iPhone. En el PC: el instalador, los HEIC, arrastrar fotos e importar una carpeta.
+- «Los filtros de VSCO no van muy finos en el PC» (dicho por el usuario el 24-12-2026): medidos, dan lo mismo que en el iPhone, también en fotos P3. Puede que fuera el orden de los ajustes. Si sigue pasando, pedirle el filtro y la foto.
 - 0.5: el control «Luna» en fotos suyas: si el 8 de salida es bastante, tocar una luna pequeña o creciente y que ampliar y ver la original sigan bien con el control abierto.
 - 0.4: el HUD nuevo de Windows con carpetas.
 
 ## Funciones grandes
-- **Android y PC:** publicada la 0.5. Los detalles están en `ESTADO.md`. Falta, por orden:
-  1. **Volver a medir en el Redmi con la 0.5** (el usuario no llegó a medir la 0.4) (Más → Medir la velocidad; ahora dice en qué se va el tiempo). Hechos los arreglos: ver «Velocidad» en `ESTADO.md`. Para comparar, la 0.3 (Mali-G68, foto 5214 × 6952, vista 1632): sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s), Impreso arcoíris 770, exportar 3,4–3,6 s. Si aún va justo, mirar qué parte manda antes de tocar nada. En el PC (3070) ya iba sobrado.
+- **Android y PC:** publicada la 0.6. Los detalles están en `ESTADO.md`. Falta, por orden:
+  1. **Volver a medir en el Redmi con la 0.6** (el usuario no llegó a medir la 0.4) (Más → Medir la velocidad; ahora dice en qué se va el tiempo). Hechos los arreglos: ver «Velocidad» en `ESTADO.md`. Para comparar, la 0.3 (Mali-G68, foto 5214 × 6952, vista 1632): sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s), Impreso arcoíris 770, exportar 3,4–3,6 s. Si aún va justo, mirar qué parte manda antes de tocar nada. En el PC (3070) ya iba sobrado.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. Capas, Doble exposición y Pincel.
-  4. HDR (JPG «Ultra HDR») y RAW.
+  4. HDR (JPG «Ultra HDR», y el que traen los HEIC del iPhone) y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Capas, Pincel e Historial salen apagados hasta que se hagan. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
 - **iPhone 0.43:** hecha el 24-12-2026 (control «Luna», tocar la luna para señalarla y fotos a pantalla completa al importar). Los detalles, en `ESTADO.md`.
@@ -59,6 +61,8 @@ Sin hacer nada más:
 
 ## Baúl de secundarias
 ### Fallos
+- Fuga de luz aleatoria: en Android y PC no sale igual que en el iPhone (ya pasaba en la 0.4).
+- Tono de piel: en una foto con arena o roca del color de la piel, también las tiñe.
 - Luna: una persona en una cafetería se tomó por luna (relieve 0,378). En la 0.43 de iPhone se arregla pidiendo que sea bien redonda, sin bajar el límite de 0,45 (se perderían lunas llenas con mucho contraste); falta probarlo con esa foto. En Android y PC, igual desde la 0.5.
 - Luna: con AU1 y un cielo azul claro, a 8 las manchas ya salen muy planas (igual en iPhone). Mirarlo si al usuario le parece demasiado.
 - Dream 2 · sujeto nítido deja la cara morada en retratos con pared amarilla (igual en iPhone).
