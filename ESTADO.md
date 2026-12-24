@@ -19,6 +19,8 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
+**Lo siguiente:** la 0.43 de iPhone (control de la luna e importar a pantalla completa) y volver a medir la velocidad en el Redmi. Los detalles, en `PENDIENTES.md`.
+
 ## Android y PC (desde el 23-12-2026)
 El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere Android y PC «terminados y funcionales». Su móvil es un Redmi Note 12 Pro y su PC un 5700X3D con una 3070.
 

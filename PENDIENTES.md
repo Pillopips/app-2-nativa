@@ -47,8 +47,15 @@ Sin hacer nada más:
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Capas, Pincel e Historial salen apagados hasta que se hagan. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
-- **Luna:** hecha (0.42 de iPhone, 0.2 de Android y PC). El usuario casi no la nota (24-12-2026): solo actúa con filtro y con la luna grande (1,5 % del lado largo de diámetro, unos 3x de zoom).
-  - **Propuesto, falta su visto bueno:** control «Luna» de 0 a 12, también sin filtro (baja el brillo y marca las manchas, solo en el disco), y tocar la luna para señalarla cuando no la encuentra. En 0, todo como ahora; Dream no cambia si no se sube. Nada de lunas inventadas. Iría en los tres sitios (iPhone 0.43, con reinstalación).
+- **iPhone 0.43 (lo siguiente; pedido por el usuario el 24-12-2026, todo en una sola reinstalación):**
+  1. **Control «Luna»**, aprobado («el ajuste que vamos a añadir»). Lo que ha visto en la 0.42: en cuanto pone un filtro la luna sale muy brillante, y esperaba un ajuste mucho más fuerte, como en los ejemplos.
+     - Motivo: `Moon.fit` solo intenta que no quede más clara que en la foto (`techo` = brillo de la foto + 0,02); si ya era clara, sigue clara. Además no actúa si mide menos del 1,5 % del lado largo (con la cámara a 1x, siempre), si es creciente o si está casi toda quemada.
+     - De 0 a 12, también sin filtro: baja el brillo de la luna y marca las manchas, solo dentro del disco. Que empiece ya subido (a lo automático le falta fuerza) y que en 0 no toque nada.
+     - Tocar la luna para señalarla cuando la app no la encuentra (pequeña, creciente, cielo claro).
+     - Dream e Impreso no cambian si no se toca el control. Nada de lunas inventadas: si está blanca del todo, solo se puede oscurecer.
+     - Mirar también con el botón HDR encendido y apagado. Va en los tres sitios (`Luna.swift`, `luna.rs`, `luna.py`, `Develop.metal`) y en Android y PC.
+  2. **Importar: ver una foto a pantalla completa** (`ImportScreen` en `PhotoImport.swift`). Propuesto: mantener pulsada una foto la abre; ampliar con los dedos, deslizar a la siguiente y ✓ para elegirla; un toque y dos toques, como ahora. Falta que diga si le vale así; su mensaje llegó cortado («y si…»).
+- **Luna:** lo automático, hecho en la 0.42 de iPhone y la 0.2 de Android y PC.
 - **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
