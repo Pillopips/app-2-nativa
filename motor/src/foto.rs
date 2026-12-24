@@ -15,10 +15,37 @@ pub fn abre(b: &[u8]) -> R<Foto> {
         if b.len() < 16 + w as usize * h as usize * 4 { return Err("foto incompleta".into()); }
         return Ok(Foto { px: b[16..16 + w as usize * h as usize * 4].to_vec(), w, h, p3: n(12) == 1 });
     }
+    if es_heif(b) { return abre_heif(b); }
     let err = |e: image::ImageError| format!("No se puede abrir la foto: {e}");
     let mut r = ImageReader::new(Cursor::new(b)).with_guessed_format().map_err(|e| e.to_string())?; r.no_limits(); let mut d = r.into_decoder().map_err(err)?;
     let icc = d.icc_profile().ok().flatten(); let o = d.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut im = DynamicImage::from_decoder(d).map_err(err)?; im.apply_orientation(o); let mut px = im.into_rgba8(); let (w, h) = px.dimensions();
+    let mut im = DynamicImage::from_decoder(d).map_err(err)?; im.apply_orientation(o); let px = im.into_rgba8(); let (w, h) = px.dimensions(); Ok(con_perfil(px.into_raw(), w, h, icc))
+}
+
+/// HEIC, HEIF y AVIF: por la marca del archivo, no por el nombre (el iPhone a veces manda un HEIC que se llama .jpg).
+pub fn es_heif(b: &[u8]) -> bool { b.len() > 16 && &b[4..8] == b"ftyp" && [&b"heic"[..], b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis"].contains(&&b[8..12]) }
+/// El primer lector da lo mismo que el de referencia (libheif); el segundo sabe abrir lo que ese no (10 bits, 4:2:2, AVIF). La foto ya sale derecha.
+fn abre_heif(b: &[u8]) -> R<Foto> {
+    use zune_heic::{zune_core::bytestream::ZCursor, HeifDecoder}; let sin_susto = |f: &mut dyn FnMut() -> Option<Foto>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok().flatten();
+    let icc = heif_datos(b).1;
+    if let Some(f) = sin_susto(&mut || { let mut d = HeifDecoder::new(ZCursor::new(b)); let p = d.decode().ok()?; let (w, h) = (d.width()?, d.height()?); if w * h == 0 || p.len() % (w * h) != 0 { return None; }
+        let px = match p.len() / (w * h) { 4 => p, 3 => p.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(), 2 => p.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(), 1 => p.iter().flat_map(|c| [*c, *c, *c, 255]).collect(), _ => return None };
+        Some(con_perfil(px, w as u32, h as u32, icc.clone())) }) { return Ok(f); }
+    let mut mal = String::from("el archivo está dañado o es de un tipo raro");
+    sin_susto(&mut || match heifer::decode_rgba8(b, &Default::default()) { Ok(i) => Some(con_perfil(i.data, i.width, i.height, icc.clone())), Err(e) => { mal = e.to_string(); None } }).ok_or_else(|| format!("No se puede abrir la foto: {mal}"))
+}
+/// EXIF y perfil de color de un HEIC, sin abrir la imagen.
+fn heif_datos(b: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    use zune_heic::{zune_core::bytestream::ZCursor, HeifDecoder};
+    std::panic::catch_unwind(|| { let mut d = HeifDecoder::new(ZCursor::new(b)); let _ = d.decode_headers(); (d.exif_data().cloned(), d.icc_data().cloned()) }).unwrap_or((None, None))
+}
+/// El EXIF tal como viene (desde «II» o «MM»).
+fn exif_crudo(b: &[u8]) -> Option<Vec<u8>> {
+    if es_heif(b) { let e = heif_datos(b).0?; let i = e.windows(4).take(16).position(|v| v == b"II*\0" || v == b"MM\0*")?; return Some(e[i..].to_vec()); }
+    ImageReader::new(Cursor::new(b)).with_guessed_format().ok()?.into_decoder().ok()?.exif_metadata().ok()?
+}
+
+fn con_perfil(mut px: Vec<u8>, w: u32, h: u32, icc: Option<Vec<u8>>) -> Foto {
     let mut p3 = false;
     if let Some(p) = icc.and_then(|i| ColorProfile::new_from_slice(&i).ok()) {
         let cerca = |q: &ColorProfile| { let a = [(p.red_colorant, q.red_colorant), (p.green_colorant, q.green_colorant), (p.blue_colorant, q.blue_colorant)]; a.iter().all(|(a, b)| (a.x - b.x).abs() < 0.004 && (a.y - b.y).abs() < 0.004 && (a.z - b.z).abs() < 0.004) };
@@ -27,7 +54,7 @@ pub fn abre(b: &[u8]) -> R<Foto> {
             if let Ok(t) = p.create_transform_8bit(Layout::Rgba, &d, Layout::Rgba, TransformOptions::default()) { let n = w as usize * 4; for f in px.chunks_exact_mut(n) { let a = f.to_vec(); let _ = t.transform(&a, f); } p3 = true; }
         }
     }
-    Ok(Foto { px: px.into_raw(), w, h, p3 })
+    Foto { px, w, h, p3 }
 }
 
 /// Si la foto no cabe en la tarjeta gráfica, se reduce a la mitad las veces que haga falta.
@@ -50,7 +77,7 @@ pub fn mini(b: &[u8], lado: u32) -> R<Vec<u8>> {
 }
 /// Cuándo se hizo la foto según ella misma, como 20261224183000. 0 si no lo dice.
 pub fn fecha(b: &[u8]) -> u64 { (|| {
-    let e = ImageReader::new(Cursor::new(b)).with_guessed_format().ok()?.into_decoder().ok()?.exif_metadata().ok()??; let le = e.starts_with(b"II");
+    let e = exif_crudo(b)?; let le = e.starts_with(b"II");
     let r16 = |i: usize| e.get(i..i + 2).map(|v| if le { u16::from_le_bytes([v[0], v[1]]) } else { u16::from_be_bytes([v[0], v[1]]) }); let r32 = |i: usize| e.get(i..i + 4).map(|v| { let v = [v[0], v[1], v[2], v[3]]; (if le { u32::from_le_bytes(v) } else { u32::from_be_bytes(v) }) as usize });
     let busca = |o: usize, t: u16| -> Option<usize> { for k in 0..r16(o)? as usize { let i = o + 2 + k * 12; if r16(i)? == t { return r32(i + 8); } } None };
     let o = r32(4)?; let s = busca(o, 0x8769).and_then(|x| busca(x, 0x9003)).or_else(|| busca(o, 0x0132))?; let t: String = e.get(s..s + 19)?.iter().filter(|c| c.is_ascii_digit()).map(|c| *c as char).collect();
@@ -60,7 +87,7 @@ pub fn fecha(b: &[u8]) -> u64 { (|| {
 /// El bloque EXIF de la foto original, con la orientación puesta a «normal» (la foto ya sale derecha).
 fn exif(b: &[u8]) -> Option<Vec<u8>> {
     if b.starts_with(CRUDO) { return None; }
-    let mut e = ImageReader::new(Cursor::new(b)).with_guessed_format().ok()?.into_decoder().ok()?.exif_metadata().ok()??; let le = e.starts_with(b"II");
+    let mut e = exif_crudo(b)?; let le = e.starts_with(b"II");
     let r16 = |e: &[u8], i: usize| e.get(i..i + 2).map(|v| if le { u16::from_le_bytes([v[0], v[1]]) } else { u16::from_be_bytes([v[0], v[1]]) });
     let r32 = |e: &[u8], i: usize| e.get(i..i + 4).map(|v| { let v = [v[0], v[1], v[2], v[3]]; if le { u32::from_le_bytes(v) } else { u32::from_be_bytes(v) } });
     let o = r32(&e, 4)? as usize; for k in 0..r16(&e, o)? as usize { let i = o + 2 + k * 12; if r16(&e, i)? == 0x112 { let v = if le { [1, 0] } else { [0, 1] }; e.get_mut(i + 8..i + 10)?.copy_from_slice(&v); } }

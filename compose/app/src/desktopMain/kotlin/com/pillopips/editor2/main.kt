@@ -51,7 +51,7 @@ fun main(args: Array<String>) {
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(480, 560); Sistema.ventana = window.windowHandle
             }
-            Arrastre({ llegan = it }) { App(llegan) { llegan = emptyList() } }
+            Arrastre(window, { llegan = it }) { App(llegan) { llegan = emptyList() } }
         }
     }
 }

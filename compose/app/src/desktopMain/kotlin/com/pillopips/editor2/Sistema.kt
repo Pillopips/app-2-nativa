@@ -49,7 +49,9 @@ object Sistema {
     val aparato get() = "${System.getProperty("os.name")} · ${Runtime.getRuntime().availableProcessors()} hilos"
     const val ladoVista = 2048
     var teclas: (String) -> Unit = {}
-    val extensiones = listOf("jpg", "jpeg", "png", "webp", "tif", "tiff")
+    val extensiones = listOf("jpg", "jpeg", "heic", "heif", "hif", "avif", "png", "webp", "tif", "tiff")
+    /** Para decirlo cuando algo se queda fuera. */
+    const val tipos = "JPG, HEIC, PNG, WebP, AVIF y TIFF"; var avisa: (String) -> Unit = {}
     fun cargaMotor() { val n = System.mapLibraryName("editor2"); val d = System.getProperty("compose.application.resources.dir") ?: System.getProperty("editor2.motor") ?: "."; System.load(File(d, n).absolutePath) }
     fun carpeta(): File = File(System.getenv("EDITOR2_CARPETA") ?: System.getenv("LOCALAPPDATA")?.let { "$it/Editor 2 datos" } ?: "${System.getProperty("user.home")}/.editor2").apply { mkdirs() }
 
@@ -60,12 +62,13 @@ object Sistema {
 
     private fun deArchivo(f: File, carpeta: String? = null) = Entrada(f.name, carpeta, Estudio.fecha(f.lastModified())) { f.readBytes() }
     private fun vale(f: File) = f.isFile && f.extension.lowercase() in extensiones
-    /** Las fotos de una carpeta del PC (sin mirar en las de dentro), por nombre. */
-    fun deCarpeta(d: File) = (d.listFiles() ?: emptyArray()).filter { vale(it) }.sortedBy { it.name.lowercase() }.map { deArchivo(it, d.name.ifEmpty { "Fotos" }) }
+    /** Las fotos de una carpeta del PC, por nombre. Solo si no tiene ninguna suelta mira en las de dentro (así las copia el iPhone: por meses). */
+    fun deCarpeta(d: File): List<Entrada> { fun de(x: File) = (x.listFiles() ?: emptyArray()).filter { vale(it) }.sortedBy { it.name.lowercase() }; val n = d.name.ifEmpty { "Fotos" }
+        return de(d).ifEmpty { d.walkTopDown().maxDepth(3).filter { it.isDirectory && it != d }.sortedBy { it.path.lowercase() }.flatMap { de(it) }.toList() }.map { deArchivo(it, n) } }
     fun lee(fs: List<File>) = fs.flatMap { if (it.isDirectory) deCarpeta(it) else if (vale(it)) listOf(deArchivo(it)) else emptyList() }
     @Composable fun selector(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); return { a.launch { val l = withContext(Dispatchers.IO) { val d = FileDialog(null as Frame?, "Elige tus fotos", FileDialog.LOAD); d.isMultipleMode = true; d.file = extensiones.joinToString(";") { "*.$it" }; d.isVisible = true; lee(d.files.toList()) }; if (l.isNotEmpty()) f(l) } } }
     /** La ventana de Windows de «elegir carpeta» (la abre el motor: Java solo trae la suya, muy antigua). */
-    @Composable fun selectorCarpeta(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); val cf by rememberUpdatedState(f); return { a.launch { val l = withContext(Dispatchers.IO) { runCatching { Motor.eligeCarpeta(ventana, "Elige la carpeta que quieres añadir")?.let { deCarpeta(File(it)) } }.getOrNull() }; if (l != null) cf(l) } } }
+    @Composable fun selectorCarpeta(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); val cf by rememberUpdatedState(f); return { a.launch { val l = withContext(Dispatchers.IO) { runCatching { Motor.eligeCarpeta(ventana, "Elige la carpeta que quieres añadir")?.let { deCarpeta(File(it)) } }.getOrNull() }; if (l != null) { if (l.isEmpty()) avisa("En esa carpeta no hay fotos que Editor 2 pueda abrir ($tipos).") else cf(l) } } } }
     var ventana = 0L; var alCerrar: () -> Unit = {}
 
     /** Qué hace Esc: lo último que se haya abierto. */
