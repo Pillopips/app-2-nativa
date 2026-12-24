@@ -63,8 +63,12 @@ object Sistema {
     private fun deArchivo(f: File, carpeta: String? = null) = Entrada(f.name, carpeta, Estudio.fecha(f.lastModified())) { f.readBytes() }
     private fun vale(f: File) = f.isFile && f.extension.lowercase() in extensiones
     /** Las fotos de una carpeta del PC, por nombre. Solo si no tiene ninguna suelta mira en las de dentro (así las copia el iPhone: por meses). */
-    fun deCarpeta(d: File): List<Entrada> { fun de(x: File) = (x.listFiles() ?: emptyArray()).filter { vale(it) }.sortedBy { it.name.lowercase() }; val n = d.name.ifEmpty { "Fotos" }
-        return de(d).ifEmpty { d.walkTopDown().maxDepth(3).filter { it.isDirectory && it != d }.sortedBy { it.path.lowercase() }.flatMap { de(it) }.toList() }.map { deArchivo(it, n) } }
+    fun deCarpeta(d: File): List<Entrada> {
+        fun de(x: File): List<File> = (x.listFiles() ?: emptyArray()).filter { vale(it) }.sortedBy { it.name.lowercase() }
+        val n = d.name.ifEmpty { "Fotos" }
+        val fs = de(d).ifEmpty { d.walkTopDown().maxDepth(3).filter { it.isDirectory && it != d }.sortedBy { it.path.lowercase() }.toList().flatMap { de(it) } }
+        return fs.map { deArchivo(it, n) }
+    }
     fun lee(fs: List<File>) = fs.flatMap { if (it.isDirectory) deCarpeta(it) else if (vale(it)) listOf(deArchivo(it)) else emptyList() }
     @Composable fun selector(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); return { a.launch { val l = withContext(Dispatchers.IO) { val d = FileDialog(null as Frame?, "Elige tus fotos", FileDialog.LOAD); d.isMultipleMode = true; d.file = extensiones.joinToString(";") { "*.$it" }; d.isVisible = true; lee(d.files.toList()) }; if (l.isNotEmpty()) f(l) } } }
     /** La ventana de Windows de «elegir carpeta» (la abre el motor: Java solo trae la suya, muy antigua). */

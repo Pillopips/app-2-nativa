@@ -18,7 +18,7 @@ SIN_HDR = {'X.hdr < 0.5f': 1, 'X.hdr > 0.5f': 0, 'X.r1 > 0.5f': 0, 'LY[0].x > 0.
 LIGEROS = {
     'developM': ('develop', SIN_HDR, []),                                                                 # todo menos HDR, pincel y capas
     'developB': ('develop', {**SIN_HDR, 'fg.on': 0, '!fg.on': 1, 'X.r0 > 0.5f': 0, 'P[P_aberration] > 0.0f': 0, 'P[P_glow] > 0.0f || P[P_halation] > 0.0f': 0, 'P[P_dream] > 0.0f': 0,
-        'P[P_flash] > 0.0f': 0, 'P[P_leak] > 0.0f': 0, 'P[P_dust] > 0.0f': 0, 'P[P_dzGrain] > 0.0f': 0},       # además, sin marco ni efectos
+        'riskX > 0.0f': 0, 'P[P_flash] > 0.0f': 0, 'P[P_leak] > 0.0f': 0, 'P[P_dust] > 0.0f': 0, 'P[P_dzGrain] > 0.0f': 0},       # además, sin marco ni efectos
         [(r'base = applyDreamAberr\(.*?\);', ''), (r'X\.frOn > 0\.5f', 'false')]),
 }
 

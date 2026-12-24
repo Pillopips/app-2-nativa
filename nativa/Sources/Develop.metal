@@ -434,6 +434,26 @@ inline float3 applyLayers(float3 c, float2 fuvDown, int stage, float2 outSize, f
     return c;
 }
 
+// Flash directo: la luz se suma en lineal con el color de cada píxel y cae hacia los bordes
+inline float3 flashLight(float3 lin, float2 fuv, constant float *P) {
+    float fr = length(fuv - float2(0.5f, 0.52f)) * 1.4142f;
+    float fo = exp(-pow(fr / (0.35f + 0.65f * P[P_flashSize]), 2.0f));
+    float3 fl = pow(max(lin, float3(0.0f)), float3(0.72f));
+    float3 o = lin * (1.0f - 0.8f * P[P_flash] * (1.0f - fo)) + fl * (2.3f * P[P_flash] * fo);
+    return mix(lin, o, P[P_flashOp]);
+}
+// Con flash las luces fuertes se queman hacia blanco
+inline float3 flashBurn(float3 c, constant float *P) {
+    float gl2 = dot(c, LUMA);
+    return mix(c, float3(gl2), smoothstep(0.7f, 1.05f, gl2) * 0.55f * P[P_flash] * P[P_flashOp]);
+}
+// Desvanecido: levanta las sombras con el color del tono de sombras
+inline float3 fadeUp(float3 c, constant float *P, float imgBlack) {
+    float fd = P[P_fade] * clamp(1.0f - imgBlack / 0.14f, 0.3f, 1.0f);
+    float3 fog = mix(float3(1.0f), hue2rgb(P[P_shHue] / 360.0f) * 1.15f, clamp(P[P_shSat], 0.0f, 1.0f) * 0.8f);
+    return c * (1.0f - fd * 0.04f) + fd * 0.17f * pow(clamp(1.0f - c, float3(0.0f), float3(1.0f)), float3(2.0f)) * fog;
+}
+
 kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
                     texture2d<float> grainT [[texture(6)]],
                     texture2d<float> dustT [[texture(7)]],
@@ -596,29 +616,13 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         }
     }
 
-    // Filtro de VSCO: tabla de color 3D (25x25x25) medida en las exportaciones
-    if (X.lutAmt > 0.0f) {
-        float3 q = clamp(c, float3(0.0f), float3(1.0f)) * (24.0f / 25.0f) + 0.5f / 25.0f;
-        float3 lc = lut.sample(sLin, q).rgb;
-        float3 o = c + (lc - c) * X.lutAmt;
-        // Por encima del 100 % se exagera el filtro, pero el color nunca cruza el gris hacia el lado contrario
-        // (en los de blanco y negro salían zonas de color: el rojo se volvía cian).
-        if (X.lutAmt > 1.0f) {
-            const float3 W = float3(0.2126f, 0.7152f, 0.0722f);
-            float yo = dot(o, W);
-            float3 cc = c - dot(c, W), co = o - yo;
-            float n = length(cc);
-            if (n > 1e-5f) {
-                float3 u = cc / n;
-                float pf = min(dot(lc - dot(lc, W), u), 0.0f);
-                float po = dot(co, u);
-                if (po < pf) co += (pf - po) * u;
-            }
-            o = yo + co;
-        }
-        c = clamp(o, float3(0.0f), float3(1.0f));
-    }
-
+    // EL ORDEN: primero se ajusta la foto (exposición, balance de blancos, pincel, luces, sombras, contraste, saturación, piel y HSL) y
+    // DESPUÉS se le pone el filtro, como si se hubiera hecho así con la cámara. Los efectos (flash, fugas), el desvanecido, el tono
+    // dividido, las curvas y el grano van encima del filtro. Hasta la 0.43 los ajustes iban después: al bajar la exposición, lo que el
+    // filtro había quemado se ponía gris, y el tono de piel no encontraba la piel. Sin filtro de VSCO (looks, Dream) no cambia nada.
+    bool withLut = X.lutAmt > 0.0f;
+    float riskX = P[P_flash] * P[P_flashOp] + 0.5f * P[P_leak] * P[P_leakOp] + 0.4f * P[P_halation] * P[P_halOp] + 0.3f * P[P_glow] * P[P_glowOp]
+                + 0.25f * P[P_dream] * P[P_dreamOp];
     // Exposición y balance de blancos en lineal
     float3 lin = toLin22(c);
     lin *= exp2(P[P_exposure]);
@@ -643,18 +647,11 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         float3 lc2 = clamp(lin, float3(0.0f), float3(1.0f));
         lin += (1.0f - pow(1.0f - lc2, float3(1.0f + 1.9f * mk.r))) - lc2;
     }
-    // Flash directo: la luz se suma en lineal con el color de cada píxel y cae hacia los bordes
-    if (P[P_flash] > 0.0f) {
-        float3 lin0 = lin;
-        float fr = length(fuv - float2(0.5f, 0.52f)) * 1.4142f;
-        float fo = exp(-pow(fr / (0.35f + 0.65f * P[P_flashSize]), 2.0f));
-        float3 fl = pow(max(lin, float3(0.0f)), float3(0.72f));
-        lin = lin * (1.0f - 0.8f * P[P_flash] * (1.0f - fo)) + fl * (2.3f * P[P_flash] * fo);
-        lin = mix(lin0, lin, P[P_flashOp]);
+    if (!withLut) {
+        if (P[P_flash] > 0.0f) lin = flashLight(lin, fuv, P);
+        if (P[P_leak] > 0.0f) lin += leakLightP(fuv, outSize, P) * P[P_leakOp];
     }
-    if (P[P_leak] > 0.0f) lin += leakLightP(fuv, outSize, P) * P[P_leakOp];
-    float risk = clamp(P[P_flash] * P[P_flashOp] + 0.35f * max(P[P_exposure], 0.0f) + 0.5f * P[P_leak] * P[P_leakOp] + 0.4f * P[P_halation] * P[P_halOp]
-                       + 0.3f * P[P_glow] * P[P_glowOp] + 0.25f * P[P_dream] * P[P_dreamOp], 0.0f, 1.0f);
+    float risk = clamp(0.35f * max(P[P_exposure], 0.0f) + (withLut ? 0.0f : riskX), 0.0f, 1.0f);
     if (risk > 0.0f) lin = highlightCompress(lin, 1.0f - 0.45f * risk);
     c = toSrgb22(lin);
 
@@ -690,11 +687,8 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         c = c - over + (1.0f - kn) * precise::tanh(over / (1.0f - kn));
     }
 
-    // Desvanecido: levanta las sombras con el color del tono de sombras
-    if (P[P_fade] > 0.0f) {
-        float fd = P[P_fade] * clamp(1.0f - X.imgBlack / 0.14f, 0.3f, 1.0f);
-        float3 fog = mix(float3(1.0f), hue2rgb(P[P_shHue] / 360.0f) * 1.15f, clamp(P[P_shSat], 0.0f, 1.0f) * 0.8f);
-        c = c * (1.0f - fd * 0.04f) + fd * 0.17f * pow(clamp(1.0f - c, float3(0.0f), float3(1.0f)), float3(2.0f)) * fog;
+    if (!withLut) {
+        if (P[P_fade] > 0.0f) c = fadeUp(c, P, X.imgBlack);
     }
 
     // Saturación y vibrance
@@ -705,9 +699,8 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (dk > 0.0f) dk *= 1.0f - 0.22f * smoothstep(0.78f, 1.0f, g0) - 0.18f * (1.0f - smoothstep(0.0f, 0.12f, g0));
     k = 1.0f + dk;
     c = max(mix(float3(g0), c, k), float3(0.0f));
-    if (P[P_flash] > 0.0f) {   // con flash las luces fuertes se queman hacia blanco
-        float gl2 = dot(c, LUMA);
-        c = mix(c, float3(gl2), smoothstep(0.7f, 1.05f, gl2) * 0.55f * P[P_flash] * P[P_flashOp]);
+    if (!withLut) {
+        if (P[P_flash] > 0.0f) c = flashBurn(c, P);
     }
 
     // Tono de piel: gira el matiz solo en lo que parece piel
@@ -730,6 +723,38 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         hsv.y = clamp(hsv.y * (1.0f + d.y * sw), 0.0f, 1.0f);
         hsv.z = clamp(hsv.z * (1.0f + d.z * sw * 0.5f), 0.0f, 1.0f);
         c = hsv2rgb(hsv);
+    }
+
+    // Filtro de VSCO: tabla de color 3D (25x25x25) medida en las exportaciones
+    if (withLut) {
+        float3 q = clamp(c, float3(0.0f), float3(1.0f)) * (24.0f / 25.0f) + 0.5f / 25.0f;
+        float3 lc = lut.sample(sLin, q).rgb;
+        float3 o = c + (lc - c) * X.lutAmt;
+        // Por encima del 100 % se exagera el filtro, pero el color nunca cruza el gris hacia el lado contrario
+        // (en los de blanco y negro salían zonas de color: el rojo se volvía cian).
+        if (X.lutAmt > 1.0f) {
+            const float3 W = float3(0.2126f, 0.7152f, 0.0722f);
+            float yo = dot(o, W);
+            float3 cc = c - dot(c, W), co = o - yo;
+            float n = length(cc);
+            if (n > 1e-5f) {
+                float3 u = cc / n;
+                float pf = min(dot(lc - dot(lc, W), u), 0.0f);
+                float po = dot(co, u);
+                if (po < pf) co += (pf - po) * u;
+            }
+            o = yo + co;
+        }
+        c = clamp(o, float3(0.0f), float3(1.0f));
+        // lo que va encima del filtro
+        if (riskX > 0.0f) {
+            float3 l2 = toLin22(c);
+            if (P[P_flash] > 0.0f) l2 = flashLight(l2, fuv, P);
+            if (P[P_leak] > 0.0f) l2 += leakLightP(fuv, outSize, P) * P[P_leakOp];
+            c = toSrgb22(highlightCompress(l2, 1.0f - 0.45f * min(riskX, 1.0f)));
+        }
+        if (P[P_fade] > 0.0f) c = fadeUp(c, P, X.imgBlack);
+        if (P[P_flash] > 0.0f) c = flashBurn(c, P);
     }
 
     // Tono dividido (multiplicativo, conserva la luminosidad)

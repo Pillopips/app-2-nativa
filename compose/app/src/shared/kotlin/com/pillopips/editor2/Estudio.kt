@@ -37,6 +37,7 @@ object Estudio {
     /** Apartados abiertos en el panel de edición (ventana ancha), orden y tamaño de la galería. */
     val abiertas = mutableStateListOf("Luz", "Color", "Enderezar", "Medidas", "Flash"); var orden by mutableStateOf("nuevas"); var tam by mutableStateOf(190f)
     var portapapeles by mutableStateOf<Edicion?>(null)
+    private var revelado = 1
 
     init {
         runCatching {
@@ -48,12 +49,14 @@ object Estudio {
         }.onFailure { runCatching { indice.copyTo(File(dir, "indice-roto.json"), true) } }
         runCatching { val j = JSONObject(prefs.readText()); j.getJSONArray("favoritos").mapa { favoritos.add(it.toString()) }; j.getJSONArray("formulas").mapa { val f = it as JSONObject; formulas.add(Formula(f.getString("nombre"), Edicion.de(f.getString("edicion")))) }
             j.getJSONObject("usos").let { u -> u.keys().forEach { k -> usos[k] = u.getInt(k) } }
-            j.optJSONArray("abiertas")?.let { a -> abiertas.clear(); a.mapa { if (it != "Luna") abiertas.add(it.toString()) } }; orden = j.optString("orden", orden); tam = j.optDouble("tam", tam.toDouble()).toFloat().coerceIn(130f, 300f) }
+            j.optJSONArray("abiertas")?.let { a -> abiertas.clear(); a.mapa { if (it != "Luna") abiertas.add(it.toString()) } }; orden = j.optString("orden", orden); tam = j.optDouble("tam", tam.toDouble()).toFloat().coerceIn(130f, 300f); revelado = j.optInt("revelado", 1) }
+        // desde la 0.6 los ajustes van antes del filtro: las miniaturas de las fotos con las dos cosas se rehacen solas al verlas
+        if (revelado < 2) { fotos.filter { f -> f.edicion.value.let { e -> e.v.isNotEmpty() && Datos.filtros.any { it.id == e.filtro } } }.forEach { mini(it.id).delete() }; revelado = 2; guardaPrefs() }
     }
     private fun escribe(f: File, s: String) { val t = File(f.path + ".tmp"); t.writeText(s); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } }
     @Synchronized fun guarda() = escribe(indice, JSONObject().put("carpetas", JSONArray(carpetas.toList())).put("fotos", JSONArray(fotos.map { f -> JSONObject().put("id", f.id).put("nombre", f.nombre).put("edicion", f.edicion.value.json()).put("fecha", f.fecha).also { j -> f.carpeta?.let { j.put("carpeta", it) } } })).toString())
     @Synchronized fun guardaPrefs() = escribe(prefs, JSONObject().put("favoritos", JSONArray(favoritos.toList())).put("usos", JSONObject(usos.toMap() as Map<*, *>)).put("formulas", JSONArray(formulas.map { JSONObject().put("nombre", it.nombre).put("edicion", it.edicion.json()) }))
-        .put("abiertas", JSONArray(abiertas.toList())).put("orden", orden).put("tam", tam.toDouble()).toString())
+        .put("abiertas", JSONArray(abiertas.toList())).put("orden", orden).put("tam", tam.toDouble()).put("revelado", revelado).toString())
     fun abre(seccion: String) { if (!abiertas.remove(seccion)) abiertas.add(seccion); guardaPrefs() }
 
     fun original(f: FotoGuardada) = File(dir, "${f.id}.orig"); private fun mini(id: String) = File(dir, "$id.jpg")
