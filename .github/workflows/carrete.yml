@@ -1,0 +1,47 @@
+name: Carrete (app de prueba para iPhone)
+
+on:
+  push:
+    branches: [carrete]
+    paths: ["carrete/app/**", ".github/workflows/carrete.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - name: Modelo de distancias (Depth Anything V2 Small de Apple, Apache 2.0)
+        run: |
+          M=DepthAnythingV2SmallF16; U=https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main/$M.mlpackage; mkdir -p $M.mlpackage/Data/com.apple.CoreML/weights
+          for f in Manifest.json Data/com.apple.CoreML/model.mlmodel Data/com.apple.CoreML/weights/weight.bin; do curl -sfL --retry 3 -o $M.mlpackage/$f $U/$f; done
+          xcrun coremlcompiler compile $M.mlpackage carrete/app/Resources; du -sh carrete/app/Resources/*
+      - name: Proyecto
+        run: brew install xcodegen > /dev/null 2>&1; cd carrete/app && xcodegen generate
+      - name: App para el iPhone simulado
+        run: |
+          mkdir -p sal; set -o pipefail
+          xcodebuild -project carrete/app/Carrete.xcodeproj -scheme Carrete -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build 2>&1 | tee sim.log | grep -E "error|warning: |BUILD" | sort -u | tee sal/compila.txt
+      - name: Pantallas y un carrete revelado de verdad
+        run: bash carrete/app/pruebas/simulador.sh
+      - name: App para el iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project carrete/app/Carrete.xcodeproj -scheme Carrete -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee ipa.log | grep -E "error|BUILD" | sort -u | tee -a sal/compila.txt
+          mkdir -p Payload; cp -R build/Build/Products/Release-iphoneos/Carrete.app Payload/; zip -qr Carrete.ipa Payload; ls -la Carrete.ipa | tee -a sal/compila.txt; ls Payload/Carrete.app | tee -a sal/compila.txt
+      - name: Publicar el IPA
+        if: "!contains(github.event.head_commit.message, '[solo prueba]')"
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(grep -m1 MARKETING_VERSION carrete/app/project.yml | sed 's/.*"\(.*\)".*/\1/')
+          gh release delete carrete-latest -y --cleanup-tag || true; sleep 3
+          gh release create carrete-latest Carrete.ipa --target "$GITHUB_SHA" --prerelease --latest=false -t "Carrete $V (de prueba)" -n "Cámara de película virtual. Compilada desde $(git rev-parse --short HEAD). Se instala con Sideloadly." && echo "IPA $V publicada" >> sal/compila.txt
+      - name: Dejar capturas y registro en la rama carrete-pruebas
+        if: always()
+        run: |
+          mkdir -p sal; tail -c 60000 sim.log > sal/sim.log || true; tail -c 20000 ipa.log > sal/ipa.log || true
+          cd sal && git init -q -b carrete-pruebas && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && git add -A && git commit -qm "Pruebas de ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" carrete-pruebas

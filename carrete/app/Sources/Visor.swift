@@ -1,0 +1,147 @@
+import AVFoundation
+import AVKit
+import CoreMotion
+import ImageIO
+import SwiftUI
+
+// MARK: - La cámara de verdad: el gran angular del iPhone, en RAW
+
+final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
+    let sesion = AVCaptureSession()
+    private let salida = AVCapturePhotoOutput()
+    private let cola = DispatchQueue(label: "camara")
+    private var disp: AVCaptureDevice?
+    private var alAcabar: ((Data, Foto) -> Void)?
+    private var foto = Foto()
+    private var mitad = false                     // se expuso a la mitad para no quemar las luces
+    private var focal = 35.0
+    @Published var denegado = false
+    @Published var sinCamara = false
+    @Published var disparando = false
+    @Published var base = 24.0                    // focal equivalente del iPhone, por el ancho
+
+    func arranca(focal f: Double) {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: cola.async { self.monta(f) }
+        case .notDetermined: AVCaptureDevice.requestAccess(for: .video) { ok in if ok { self.cola.async { self.monta(f) } } else { DispatchQueue.main.async { self.denegado = true } } }
+        default: denegado = true
+        }
+    }
+    func para() { cola.async { if self.sesion.isRunning { self.sesion.stopRunning() } } }
+
+    private func monta(_ f: Double) {
+        guard let d = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { DispatchQueue.main.async { self.sinCamara = true }; return }
+        focal = f
+        sesion.beginConfiguration()
+        if disp == nil {
+            guard let e = try? AVCaptureDeviceInput(device: d), sesion.canAddInput(e), sesion.canAddOutput(salida) else { sesion.commitConfiguration(); DispatchQueue.main.async { self.sinCamara = true }; return }
+            sesion.addInput(e); sesion.addOutput(salida); disp = d
+        }
+        sesion.sessionPreset = .photo
+        // con el 50 mm solo se usa la mitad del encuadre: ahí hacen falta los 48 MP, que el iPhone solo da en ProRAW
+        let grande = { (x: AVCaptureDevice.Format) in x.supportedMaxPhotoDimensions.contains { $0.width >= 8000 } }
+        let quiere48 = f >= 45 && salida.isAppleProRAWSupported && d.formats.contains(where: grande)
+        if quiere48, !grande(d.activeFormat), let g = d.formats.first(where: grande), (try? d.lockForConfiguration()) != nil { d.activeFormat = g; d.unlockForConfiguration() }
+        if salida.isAppleProRAWSupported { salida.isAppleProRAWEnabled = quiere48 }
+        let m = d.activeFormat.supportedMaxPhotoDimensions.sorted { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }
+        if let x = quiere48 ? m.last : (m.last { $0.width <= 4100 } ?? m.first) { salida.maxPhotoDimensions = x }
+        salida.maxPhotoQualityPrioritization = .quality
+        sesion.commitConfiguration()
+        if (try? d.lockForConfiguration()) != nil {
+            if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+            if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+            d.isSubjectAreaChangeMonitoringEnabled = true; d.unlockForConfiguration()
+        }
+        let fov = Double(d.activeFormat.videoFieldOfView) * .pi / 180, b = fov > 0.3 ? 36 / (2 * tan(fov / 2)) : 24
+        if !sesion.isRunning { sesion.startRunning() }
+        DispatchQueue.main.async { self.base = b }
+    }
+
+    func enfoca(_ p: CGPoint) {
+        cola.async {
+            guard let d = self.disp, (try? d.lockForConfiguration()) != nil else { return }
+            if d.isFocusPointOfInterestSupported, d.isFocusModeSupported(.autoFocus) { d.focusPointOfInterest = p; d.focusMode = .autoFocus }
+            if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = p; d.exposureMode = .continuousAutoExposure }
+            d.unlockForConfiguration()
+        }
+    }
+
+    func dispara(flash: Bool, foto f: Foto, angulo: CGFloat, _ hecho: @escaping (Data, Foto) -> Void) {
+        guard !disparando else { return }
+        disparando = true
+        cola.async {
+            guard let d = self.disp, self.sesion.isRunning else { DispatchQueue.main.async { self.disparando = false }; return }
+            self.foto = f; self.alAcabar = hecho; self.mitad = false
+            let tipos = self.salida.availableRawPhotoPixelFormatTypes
+            let pro = self.salida.isAppleProRAWEnabled ? tipos.first { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) } : nil
+            let bayer = tipos.first { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
+            let a: AVCapturePhotoSettings
+            if let t = pro ?? bayer { a = AVCapturePhotoSettings(rawPixelFormatType: t); self.foto.raw = true } else { a = AVCapturePhotoSettings(); self.foto.raw = false }
+            a.photoQualityPrioritization = pro == nil && bayer != nil ? .speed : .balanced
+            a.maxPhotoDimensions = self.salida.maxPhotoDimensions
+            let conFlash = flash && self.salida.supportedFlashModes.contains(.on)
+            a.flashMode = conFlash ? .on : .off; self.foto.flash = conFlash
+            if let c = self.salida.connection(with: .video), c.isVideoRotationAngleSupported(angulo) { c.videoRotationAngle = angulo }
+            let ya = { self.salida.capturePhoto(with: a, delegate: self) }
+            // una sola toma RAW: medio paso atrás de luz para no quemar el cielo (la película aguanta más que el sensor)
+            let t = CMTimeMultiplyByFloat64(d.exposureDuration, multiplier: 0.5)
+            if pro == nil, bayer != nil, !conFlash, d.isExposureModeSupported(.custom), t >= d.activeFormat.minExposureDuration, (try? d.lockForConfiguration()) != nil {
+                self.mitad = true; var salio = false
+                let una = { self.cola.async { if !salio { salio = true; ya() } } }
+                d.setExposureModeCustom(duration: t, iso: min(max(d.iso, d.activeFormat.minISO), d.activeFormat.maxISO)) { _ in una() }
+                d.unlockForConfiguration()
+                self.cola.asyncAfter(deadline: .now() + 0.8) { if !salio { salio = true; ya() } }
+            } else { ya() }
+        }
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto p: AVCapturePhoto, error: Error?) {
+        let datos = error == nil ? p.fileDataRepresentation() : nil
+        var f = foto; let ex = p.metadata[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue ?? (v as? [NSNumber])?.first?.doubleValue }
+        if let N = n(ex[kCGImagePropertyExifFNumber as String]), let t = n(ex[kCGImagePropertyExifExposureTime as String]), let i = n(ex[kCGImagePropertyExifISOSpeedRatings as String]), t > 0, i > 0, N > 0 {
+            f.ev = log2(N * N / t) - log2(i / 100) - (mitad ? 1 : 0)
+        }
+        // a qué distancia enfocó: lo apunta el iPhone en la foto; si no, se calcula por la posición del objetivo
+        let ma = p.metadata[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any]
+        if let r = ma?["12"] as? [NSNumber], let m = r.map({ $0.doubleValue }).filter({ $0 > 0.03 && $0 < 1000 }).max() { f.metros = m }
+        else if let l = disp?.lensPosition { let q = max(0.02, (0.80 - Double(l)) * 7); f.metros = 1 / q }
+        let hecho = alAcabar; alAcabar = nil
+        DispatchQueue.main.async { if let datos { hecho?(datos, f) } }
+    }
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor s: AVCaptureResolvedPhotoSettings, error: Error?) {
+        cola.async {
+            if self.mitad, let d = self.disp, (try? d.lockForConfiguration()) != nil { if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }; d.unlockForConfiguration() }
+            DispatchQueue.main.async { self.disparando = false }
+        }
+    }
+}
+
+struct Previa: UIViewRepresentable {
+    let sesion: AVCaptureSession
+    let boton: () -> Void
+    final class V: UIView { override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }; var capa: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer } }
+    func makeUIView(context: Context) -> V {
+        let v = V(); v.capa.session = sesion; v.capa.videoGravity = .resizeAspectFill; v.backgroundColor = .black
+        if #available(iOS 17.2, *) { v.addInteraction(AVCaptureEventInteraction { e in if e.phase == .ended { boton() } }) }   // los botones de volumen disparan
+        return v
+    }
+    func updateUIView(_ v: V, context: Context) {}
+}
+
+/// De pie o tumbado, por la gravedad: la pantalla no gira, pero la foto sí.
+final class Postura: ObservableObject {
+    private let mm = CMMotionManager()
+    @Published var angulo: CGFloat = 90           // 90 de pie; 0 y 180 tumbado
+    func empieza() {
+        guard mm.isDeviceMotionAvailable else { return }
+        mm.deviceMotionUpdateInterval = 0.2
+        mm.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
+            guard let g = m?.gravity, let self, abs(g.z) < 0.85 else { return }
+            let a: CGFloat = g.x < -0.65 ? 0 : g.x > 0.65 ? 180 : abs(g.y) > 0.65 ? 90 : self.angulo
+            if a != self.angulo { self.angulo = a }
+        }
+    }
+    func acaba() { mm.stopDeviceMotionUpdates() }
+    var giro: Angle { .degrees(angulo == 0 ? 90 : angulo == 180 ? -90 : 0) }
+}
