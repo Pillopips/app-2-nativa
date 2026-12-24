@@ -41,18 +41,26 @@ Sin hacer nada más:
 
 ## Funciones grandes
 - **Android y PC:** publicada la 0.3. Los detalles están en `ESTADO.md`. Falta, por orden:
-  1. Probarla en el Redmi y en el PC del usuario (Más → Medir la velocidad). En la 0.3, mirar cuánto tarda en encontrar a la persona la primera vez.
+  1. **Velocidad en el Redmi** (medida por el usuario el 24-12-2026, 0.3.0, Mali-G68, foto 5214 × 6952, vista 1632): colores iguales que en el iPhone (máximo 1 de 255). Sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s, busca a la persona), Impreso arcoíris 770, exportar 3,4–3,6 s. Sin ajustes tarda lo mismo que con filtro: hay unos 100 ms fijos en cada vista (unas 10 imágenes por segundo al mover un control). Falta averiguar en qué se van; primer sospechoso, sin comprobar: la vuelta de los píxeles de la gráfica (`lee8` en `gpu.rs`). Ideas: vista más pequeña mientras se arrastra el control y buscar a la persona al abrir la foto. Falta la medida del PC.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. Capas, Doble exposición y Pincel.
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
-  6. En PC: aprovechar mejor la columna de la derecha.
+  6. **HUD nuevo de Windows, que será el del navegador en ventanas de 1000 px o más** (pedido el 24-12-2026: el actual se confunde, el scroll es raro y parece táctil). Maqueta que se puede tocar: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ — **enseñada, a la espera del visto bueno; no tocar la app hasta tenerlo.** Va antes que Capas.
+     - Izquierda: todos los preajustes en rejilla con títulos de grupo, buscador y categorías, con scroll vertical normal. Nada de scroll horizontal.
+     - Centro: la foto; la rueda amplía y se arrastra para moverla.
+     - Derecha: el preajuste puesto con todos sus controles a la vista (Silueta, Sujeto nítido y Paleta incluidos), y debajo Luz, Color, Detalle… plegables, con número que se puede escribir. La rueda sobre un control solo mueve el panel.
+     - Extremo derecho: herramientas con su nombre.
+     - Estudio con carpetas propias (también pedido el 24-12-2026): crear, cambiar el nombre, quitar sin borrar las fotos, arrastrar fotos a una carpeta, «Mover a», ordenar (añadidas, fecha, nombre, editadas, por carpetas), importar una carpeta del PC. Ahora `Estudio.kt` no guarda carpetas: añadirlas a `indice.json`.
+     - Por debajo de 1000 px, la distribución del móvil.
 - **Luna:** hecha (0.42 de iPhone, 0.2 de Android y PC).
 - **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
 ## Baúl de secundarias
 ### Fallos
+- Luna: una persona en una cafetería se tomó por luna (relieve 0,378). Bajar el límite de 0,45 a 0,35 en `Luna.swift`, `luna.rs` y `luna.py` y volver a probar las fotos con luna; en iPhone necesita versión nueva.
+- Dream 2 · sujeto nítido deja la cara morada en retratos con pared amarilla (igual en iPhone).
 - Dream Original: cerco verde cuando el cielo pasa de amarillo a azul. No se toca: el usuario quiere ese look como está.
 - Impreso: entre las ramas de un árbol muy tupido el cielo se queda sin pintar.
 
