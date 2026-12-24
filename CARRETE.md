@@ -2,13 +2,39 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (24-12-2026):** paso 2, repaso del revelado y películas nuevas, hecho. **No hay nada de la app.** Se espera a que el usuario vea las pruebas y diga qué películas se quedan y si el revelado le convence.
+**Ahora (24-12-2026):** paso 3, la foto analógica ENTERA, hecha (motor 4). **No hay nada de la app.** Se espera a que el usuario vea las pruebas nuevas y diga si le convence.
 
-- Pruebas nuevas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP
+- Pruebas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP (14 fotos en grande, prueba a ciegas con Gold 200 real, microscopio)
 - Estudio anterior: https://claude.ai/artifact/1UroqoYAyzv5GUMGmUSE49
+- Lo que pidió, y en lo que se quedó corto el motor 3 ("parece un simple filtro"): que se simule TODO, cámara, película grano a grano, revelado y escáner, y que al ver la foto uno piense "¿con qué cámara la han hecho?".
 - Pidió ver las pruebas ANTES de la app. Antes de la app: enseñarle las pantallas.
 - C-41 es solo la idea que le llamó la atención, no el modelo a copiar. La referencia es la película real. No subir aquí sus capturas.
 - No usar el navegador en la nube si se puede evitar: pide permiso en cada paso.
+
+## La app: idea del usuario (24-12-2026, "no sé, es solo una idea")
+- Se elige **carrete y número de fotos**. Al disparar se ve una **vista previa** que no es la calidad final. Al acabar el carrete **se revela entero, tardando lo que haga falta** (dijo que no importa que tarde un buen rato).
+- Encaja con el motor: vista previa = `analogica(..., liso=True)` a 1500 px (sin cristales); al disparar se guarda RAW + profundidad + exposición; el revelado bueno se hace al final, foto a foto, guardando por dónde va.
+- Comprobar: iOS puede parar el trabajo si se sale de la app. Tiene que poder seguir donde iba.
+- App aparte: nombre e identificador propios, gratis, IPA desde GitHub. En un chat nuevo, empezando por las pantallas.
+
+## Motor 4 (`carrete/motor4/`, usa también lo de `motor3/`)
+1. **`escenas.py`**: la luz de partida. RAW tal cual. A la foto de móvil se le deshace antes el HDR (mapa de ganancia) y la nitidez (`desmovil`).
+2. **`prof.py`**: distancia de cada punto (Depth Anything V2 Small, ONNX de `fabio-sim/Depth-Anything-ONNX`). En el iPhone, la suya.
+3. **`camara.py`**: réflex 50 mm, compacta 35 mm y desechable 30 mm. Diafragma y tiempo según la luz real de la escena (EV), error del fotómetro, enfoque y círculo de confusión por distancia, pulso, esquinas blandas, astigmatismo, bordes de color, barril, reflejos (solo lámparas y sol), velo y viñeteo.
+4. **`emulsion.py` + `cristales.c`**: cada capa son hasta 5 emulsiones, de rápidas a lentas, elegidas para que la curva publicada SALGA de los cristales. Cada cristal tiene sitio, tamaño y umbral (4 fotones), se revela o no, y deja su mancha de tinte. Unos 8 millones por mm² y capa: 14-32 mil millones por foto en color, unos 3 mil millones en blanco y negro. `lupa()` dibuja esos mismos cristales uno a uno. Compilar: `gcc -O3 -march=native -ffast-math -fopenmp -shared -fPIC cristales.c -o cristales.so -lm`.
+5. **`laboratorio.py`**: `negativo` (frenos entre capas, revelado desigual), `polvo`, `noritsu` (contraste y curva sacados de escaneos Noritsu reales; aclara sombras grandes y sujeta cielos), `escanea` (3130 px, algo torcido y recortado, nitidez de laboratorio).
+6. **`analogica.py`** lo junta (`toma(foto, camara, pelicula)`); `rueda.py` hace las fotos a tamaño final, `vista.py` una hoja rápida, `ciegas.py` las parejas, `micro.py` el microscopio, `monta4.py` + `pagina.html` la página.
+
+Tarda 60-85 s por foto con 2 núcleos y sin GPU. En el iPhone, sin medir.
+
+### Medido
+- Grano contra los negativos de Gold 200: el espectro queda a 1,2 dB o menos en girasoles y gladiolo. En las calabazas el simulado sale 2-5 dB más nítido en lo fino: su foto real está algo más blanda.
+- Tri-X: RMS 17 a densidad 1, el dato de Kodak. HP5, con el mismo factor.
+- El color de cada pareja a ciegas usa el ajuste que no vio esa escena. La cantidad de grano y el escáner se ajustaron mirando las tres.
+- A ojo: parámetros de las tres cámaras, `BASE` de Superia, corrección de luz de bombilla, `kodak800` (sin hoja publicada: UltraMax con grano de 800).
+
+### Lo que no puede
+El flash donde no lo hubo; el desenfoque falla a veces en pelo y bordes finos; los JPG ya retocados quedan peor que los RAW.
 
 ## Motor 3 (`carrete/motor3/`)
 1. **`pelis.py`**: de la hoja publicada de cada película saca lo que ve cada capa. Términos `r g b √rg √gb √rb`: no cambian con la exposición. Esto arregló el rojo naranja: la capa roja no se puede imitar con una matriz 3×3.
@@ -30,6 +56,3 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - Los programas usan `/home/claude/est` y `/home/claude/ext`. Orden: primero `film.py real.py dig.py corr.py datos_lisas.py mano.py ajuste.py nori.py grano_mide.py grano_fit.py comp2.py` de `carrete/estudio/`, luego `ajuste2.py luzmide.py prueba1.py medida3.py carta3.py tanda.py 0|1 extra.py`.
 - Película real: https://github.com/DhaliwalX/gold200-dataset (el ZIP de 555 MB está en Releases). Datos: https://github.com/DhaliwalX/fotufilm-engine (perfiles CC BY-SA 4.0: citar a Fotufilm y MUAStudio Inc.).
 - RAW: `immich-app/test-assets`, `lclevy/canon_cr3`. JPG libres: `tools/looks/fotos_reales.py`.
-
-## Lo siguiente, si le convence
-App aparte (nombre e identificador propios, gratis, IPA desde GitHub): pantallas primero, luego cámara RAW, carrete puesto, acceso directo y guardado en Fotos. En un chat nuevo.

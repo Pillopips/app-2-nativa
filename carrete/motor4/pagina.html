@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pruebas de Carrete</title>
+<meta name="claude:search" content="Visor de fotos hechas con una cámara analógica simulada entera: objetivo, disparo, película cristal a cristal, revelado y escáner. Se elige una foto, se acerca a tamaño real y se compara con la digital. Incluye una prueba a ciegas de tres parejas contra película Kodak Gold 200 real y un viaje al microscopio hasta los cristales. Fondo gris neutro.">
+<style>
+/* Mesa de luz: gris neutro para no engañar al ojo; el naranja del negativo como único color */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f3,#151515);--ink:light-dark(#131313,#f2f2f0);--dim:light-dark(#555553,#aeaeaa);--rule:light-dark(#cdcdc9,#3b3b39);--neg:light-dark(#b0441a,#f07f49);--mesa:light-dark(#dededb,#0c0c0c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Archivo",system-ui,sans-serif;overflow-x:clip}
+section,header{padding:clamp(26px,4vw,56px) max(4vw,16px)}section>*,header>*{max-width:1240px;margin-inline:auto}
+h1{font:600 clamp(32px,5vw,48px)/1.05 "Archivo Narrow","Archivo",sans-serif;margin:0 auto 10px}h2{font:600 clamp(25px,3.4vw,34px)/1.12 "Archivo Narrow","Archivo",sans-serif;margin:0 auto 10px}h3{font:600 21px/1.2 "Archivo Narrow","Archivo",sans-serif;margin:0 0 6px}
+p{margin:0 auto 14px}p>span{display:block;max-width:68ch}figure{margin:0}img{display:block;max-width:100%;height:auto}figcaption{padding:7px 0 0;font-size:15px;color:var(--dim)}figcaption b{color:var(--ink);font-weight:600}a{color:var(--neg)}
+button{font:inherit;font-size:16px;color:inherit;background:none;border:1px solid var(--rule);min-height:44px;padding:8px 14px;cursor:pointer;border-radius:3px}button:focus-visible{outline:3px solid var(--neg);outline-offset:2px}button.n{border-color:var(--neg);color:var(--neg);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&family=Archivo+Narrow:wght@600&display=swap"></head><body>
+<style>
+#top{padding-bottom:0}#ver{padding-top:16px}
+#caja{position:relative;background:var(--mesa);height:min(74vh,820px);display:flex;overflow:auto;cursor:zoom-in;overscroll-behavior:contain}
+#caja img{margin:auto;max-height:100%;flex:none}#caja.real{cursor:zoom-out}#caja.real img{max-width:none;max-height:none}
+@media(max-width:620px){#caja:not(.real){height:auto}#caja:not(.real) img{max-height:74vh}}
+#eti{padding-block:12px 2px}#eti b{font:600 26px/1.1 "Archivo Narrow","Archivo",sans-serif;display:block}#eti span{color:var(--dim)}
+#bot{display:flex;flex-wrap:wrap;gap:8px;padding-block:10px}#dig{touch-action:none;user-select:none;-webkit-user-select:none}
+#fot{display:flex;gap:8px;overflow-x:auto;padding-block:4px 10px}#fot button{flex:none;padding:0;width:84px;height:84px;border:3px solid transparent;overflow:hidden}#fot button[aria-pressed=true]{border-color:var(--neg)}#fot img{width:100%;height:100%;object-fit:cover}
+</style>
+<header id="top"><h1>Disparadas y reveladas enteras</h1><p><span>Objetivo, enfoque, pulso, película cristal a cristal, revelado y escáner de laboratorio. Toca una foto para verla a tamaño real.</span></p></header>
+<section id="ver"><div id="caja" tabindex="0" aria-label="Foto. Toca para verla a tamaño real"><img id="img" src="m50.jpg" alt="Pareja bailando, retrato en interior"></div>
+<div id="eti"><b id="pel">Kodak Portra 400</b><span id="cam"></span></div>
+<div id="bot"><button id="dig" class="n">Mantén para ver la digital</button><button id="ant">Anterior</button><button id="sig">Siguiente</button></div>
+<div id="fot" role="group" aria-label="Fotos"></div>
+<p style="font-size:15px;color:var(--dim)"><span id="nota"></span></p></section>
+
+<style>
+.par{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-block:22px 8px;align-items:start}.par.v{max-width:820px;margin-inline:auto}.mas{margin:0 auto 34px}
+.par button{padding:0;border:0;display:block;width:100%;text-align:left;border-radius:0}.par img{width:100%;background:var(--mesa)}.par span{display:block;padding:9px 0;color:var(--dim)}.par .si{color:var(--ink);font-weight:600}.par .real img{outline:5px solid var(--neg);outline-offset:-5px}
+@media(max-width:620px){.par{gap:10px}.par.h{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section><h2>¿Cuál es película de verdad?</h2>
+<p><span>En cada pareja, una es un negativo de Kodak Gold 200 real y la otra sale de la foto digital del mismo sitio. Toca la que creas que es la real.</span></p>
+<div id="pares"></div><p style="font-size:20px"><b id="res" role="status"></b></p>
+<p style="font-size:15px;color:var(--dim)"><span>Las dos cámaras no estaban en el mismo punto y por eso cambia el encuadre. Los dos negativos pasan por el mismo escáner simulado. El color de cada pareja se ajustó sin ver esa foto; la cantidad de grano, mirando las tres.</span></p></section>
+
+<style>#mic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 14px;margin-block:20px}#mic img{width:100%;aspect-ratio:3/2;object-fit:cover}@media(max-width:760px){#mic{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:460px){#mic{grid-template-columns:minmax(0,1fr)}}</style>
+<section><h2>Del retrato a los cristales</h2>
+<p><span>Es la misma foto, cada vez más cerca. El grano no va puesto encima: cada cristal tiene su sitio y su tamaño, recibe su luz, y se revela o no. Los que se revelan dejan una mancha de tinte, y esas manchas son la foto.</span></p>
+<div id="mic"></div></section>
+
+<style>#pas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px;border-top:2px solid var(--ink);padding-top:18px}#pas p,#lim li{font-size:16px}@media(max-width:860px){#pas{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){#pas{grid-template-columns:minmax(0,1fr);gap:12px}}#lim{padding-left:20px;margin-top:0}#lim li{max-width:68ch;margin-bottom:8px}</style>
+<section><h2>Lo que pasa en cada foto</h2>
+<div id="pas"><div><h3>La cámara</h3><p>Elige diafragma y tiempo según la luz, enfoca a una distancia y se equivoca un poco. Esquinas blandas, reflejos y pulso según la cámara.</p></div><div><h3>La película</h3><p>Tres capas de color, cada una con cristales rápidos y lentos. La luz rebota por dentro y hace el halo.</p></div><div><h3>El revelado</h3><p>Los cristales tocados por la luz se vuelven tinte. Cada capa frena a las de al lado, y de ahí salen los colores.</p></div><div><h3>El escáner</h3><p>Como un Noritsu de tienda: invierte el negativo, corrige el tono y saca 3130 píxeles. Con sus motas de polvo.</p></div></div></section>
+
+<section><h2>Lo que aún no es perfecto</h2>
+<ul id="lim"><li>La luz es la que había. No puede poner el flash de una desechable donde no lo hubo.</li><li>El fondo borroso usa una distancia calculada. En pelo y bordes finos puede fallar.</li><li>Solo Gold 200 está medida con negativos reales. Portra y UltraMax las comprobé con una carta de color. Las demás salen de datos publicados, y la de la desechable no tiene ficha: es UltraMax con grano de 800.</li><li>Aquí tarda alrededor de un minuto por foto. En el iPhone no lo he medido.</li><li>Falta probar una noche en RAW y tus propias fotos de iPhone.</li></ul>
+<p style="font-size:15px;color:var(--dim)"><span>Película real: <a href="https://github.com/DhaliwalX/gold200-dataset">DhaliwalX/gold200-dataset</a>, CC BY-SA 4.0, revelada y recortada. Datos de las películas y escaneos Noritsu de referencia: <a href="https://fotufilm.com">Fotufilm</a>, © MUAStudio Inc., CC BY-SA 4.0, adaptados. Carta de color real: <a href="https://www.analog.cafe/app/film-compare">Analog.Cafe</a>. Distancias: Depth Anything V2 Small. RAW: <a href="https://github.com/immich-app/test-assets">immich</a> y <a href="https://github.com/lclevy/canon_cr3">canon_cr3</a>. Fotos de móvil: <a href="https://github.com/MishaalRahmanGH/Ultra_HDR_Samples">Ultra_HDR_Samples</a> de Mishaal Rahman, CC BY 4.0, reveladas de nuevo. Las otras fotos son libres.</span></p></section>
+<script>{
+const $=i=>document.getElementById(i),T={raw:'Desde RAW.',mov:'Foto de un móvil, ya procesada. Antes de dispararla se deshace el HDR y la nitidez que le puso el teléfono.',jpg:'Esta sale de un JPG ya retocado, no de un RAW: es menos fiel.'};
+const P=/*FOTOS*/[{"k": "m50", "t": "Pareja bailando", "o": "raw", "pel": "Kodak Portra 400", "cam": "Réflex con 50 mm. f/2,8, 1/65 s. 23 mil millones de cristales."}, {"k": "g12", "t": "Casas de colores junto al mar", "o": "raw", "pel": "Kodak 800 de desechable", "cam": "Cámara desechable, 30 mm. f/10, 1/100 s. 14 mil millones de cristales."}, {"k": "d80", "t": "Lago entre montañas", "o": "raw", "pel": "Kodak Gold 200", "cam": "Compacta de los 90, 35 mm. f/11, 1/333 s. 19 mil millones de cristales."}, {"k": "px06", "t": "Patos junto a un árbol", "o": "mov", "pel": "Kodak Gold 200", "cam": "Compacta de los 90, 35 mm. f/5,6, 1/369 s. 19 mil millones de cristales."}, {"k": "70d", "t": "Montaña con nieve", "o": "raw", "pel": "Kodak Portra 400", "cam": "Réflex con 50 mm. f/8, 1/776 s. 23 mil millones de cristales."}, {"k": "guitarra", "t": "Concierto", "o": "jpg", "pel": "Kodak Tri-X 400", "cam": "Réflex con 50 mm. f/2, 1/91 s. 3 mil millones de cristales."}, {"k": "coche", "t": "Coche amarillo", "o": "jpg", "pel": "Kodak Kodachrome 64", "cam": "Réflex con 50 mm. f/4, 1/82 s. 32 mil millones de cristales."}, {"k": "tokio", "t": "Calle de noche con lluvia", "o": "jpg", "pel": "CineStill 800T", "cam": "Réflex con 50 mm. f/1,8, 1/79 s. 15 mil millones de cristales."}, {"k": "palmeras", "t": "Palmeras al atardecer", "o": "jpg", "pel": "Kodak 800 de desechable", "cam": "Cámara desechable, 30 mm. f/10, 1/100 s. 14 mil millones de cristales."}, {"k": "a7ii", "t": "Hielo y hojas", "o": "raw", "pel": "Fujifilm Superia 400", "cam": "Réflex con 50 mm. f/4, 1/91 s. 25 mil millones de cristales."}, {"k": "jersey", "t": "Retrato con jersey rojo", "o": "jpg", "pel": "Kodak Portra 400", "cam": "Réflex con 50 mm. f/5,6, 1/522 s. 23 mil millones de cristales."}, {"k": "px07", "t": "Lago con nubes", "o": "mov", "pel": "Kodak UltraMax 400", "cam": "Compacta de los 90, 35 mm. f/16, 1/362 s. 17 mil millones de cristales."}, {"k": "skate", "t": "Chico en monopatín", "o": "jpg", "pel": "Kodak UltraMax 400", "cam": "Compacta de los 90, 35 mm. f/8, 1/362 s. 17 mil millones de cristales."}, {"k": "d700", "t": "Fuentes a contraluz", "o": "raw", "pel": "Fujifilm Superia 400", "cam": "Compacta de los 90, 35 mm. f/16, 1/388 s. 25 mil millones de cristales."}];
+let p=0,dig=false;const im=$('img'),caja=$('caja');
+const pinta=()=>{const b=P[p];im.src=b.k+(dig?'-digital':'')+'.jpg';im.alt=b.t+(dig?', digital sin película':', con '+b.pel);$('pel').textContent=dig?'Digital, sin película':b.pel;$('cam').textContent=dig?'Tal como la dejó la cámara o el móvil':b.cam;$('nota').textContent=T[b.o];document.querySelectorAll('#fot button').forEach((e,i)=>e.setAttribute('aria-pressed',i===p))};
+const lejos=()=>{caja.classList.remove('real');im.style.width=''};
+const ve=i=>{p=(i+P.length)%P.length;dig=false;lejos();pinta();const c=$('fot').children[p];$('fot').scrollTo(c.offsetLeft-$('fot').offsetLeft-90,0);new Image().src=P[p].k+'-digital.jpg'};
+const zoom=(x,y)=>{if(caja.classList.contains('real')){lejos();return}const r=im.getBoundingClientRect(),u=Math.min(1,Math.max(0,(x-r.left)/r.width)),v=Math.min(1,Math.max(0,(y-r.top)/r.height));im.style.width=im.naturalWidth/Math.min(2,devicePixelRatio||1)+'px';caja.classList.add('real');caja.scrollTo(u*im.offsetWidth-caja.clientWidth/2,v*im.offsetHeight-caja.clientHeight/2)};
+caja.addEventListener('click',e=>zoom(e.clientX,e.clientY));caja.addEventListener('keydown',e=>{if(e.key==='Enter'){const r=im.getBoundingClientRect();zoom(r.left+r.width/2,r.top+r.height/2)}});
+$('fot').innerHTML=P.map((b,i)=>`<button data-p="${i}" aria-label="${b.t}, ${b.pel}"><img src="mini-${b.k}.jpg" alt=""></button>`).join('');
+$('fot').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b)ve(+b.dataset.p)});$('ant').onclick=()=>ve(p-1);$('sig').onclick=()=>ve(p+1);
+const o=$('dig'),pon=v=>{if(dig!==v){dig=v;pinta()}};
+o.addEventListener('pointerdown',()=>pon(true));['pointerup','pointercancel','pointerleave','blur'].forEach(t=>o.addEventListener(t,()=>pon(false)));o.addEventListener('contextmenu',e=>e.preventDefault());
+o.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();pon(true)}});o.addEventListener('keyup',()=>pon(false));
+// a ciegas
+const C=[[13,'h','Puesto de calabazas'],[17,'v','Girasoles'],[18,'v','Gladiolo morado']],orden=C.map(()=>Math.random()<.5);let hechas=0,bien=0;
+$('pares').innerHTML=C.map((c,i)=>{const L=orden[i]?['a','b']:['b','a'];return `<div class="par ${c[1]}" data-i="${i}">${L.map((x,j)=>`<button data-x="${x}"><img src="par${c[0]}${x}.jpg" alt="${c[2]}, foto ${j+1}" loading="lazy"><span>Foto ${j+1}</span></button>`).join('')}</div><div class="mas" style="max-width:${c[1]==='v'?820:1240}px"><button data-c="${i}" aria-pressed="false">Ver un trozo a tamaño real</button></div>`}).join('');
+$('pares').addEventListener('click',e=>{const m=e.target.closest('[data-c]');
+ if(m){const on=m.getAttribute('aria-pressed')!=='true',i=+m.dataset.c;m.setAttribute('aria-pressed',on);m.textContent=on?'Ver la foto entera':'Ver un trozo a tamaño real';document.querySelectorAll(`.par[data-i="${i}"] button`).forEach(b=>b.firstChild.src=`par${C[i][0]}${b.dataset.x}${on?'-trozo':''}.jpg`);return}
+ const b=e.target.closest('.par button');if(!b)return;const d=b.parentNode;if(d.dataset.ok)return;d.dataset.ok=1;hechas++;const ac=b.dataset.x==='a';if(ac)bien++;
+ for(const k of d.children){const r=k.dataset.x==='a',s=k.lastChild;k.classList.toggle('real',r);s.className='si';s.textContent=(r?'Película de verdad':'Simulada')+(k===b?(r?'. Has acertado.':'. La elegiste como real.'):'')}
+ $('res').textContent=hechas<3?'':`Has acertado ${bien} de 3. A cara o cruz saldrían 1 o 2.`});
+// microscopio
+$('mic').innerHTML=[['mic-foto','La foto','Kodak Portra 400'],['mic-negativo','El negativo','36 mm de ancho'],['mic-2400','El ojo de él, en el negativo','2,4 mm de ancho'],['mic-120','Las manchas de tinte de las tres capas','0,12 mm de ancho'],['mic-cristales','Los cristales de una capa, antes de revelar','0,045 mm de ancho'],['mic-revelados','Los mismos, revelados','El tinte sale donde hubo cristales con luz suficiente']].map(m=>`<figure><img src="${m[0]}.jpg" alt="${m[1]}" loading="lazy"><figcaption><b>${m[1]}.</b> ${m[2]}</figcaption></figure>`).join('');
+ve(0);
+}</script></body></html>
