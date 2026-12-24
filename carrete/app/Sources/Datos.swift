@@ -27,12 +27,13 @@ struct Pelicula: Identifiable, Hashable {
 }
 
 struct Camara: Identifiable, Hashable {
-    let id: String, nombre: String, focal: Double, dice: String
-    let enfoca: Bool, flash: Bool
+    let id: String, nombre: String, focales: [Double], dice: String
+    let enfoca: Bool, flash: Bool, zoom: Bool      // zoom: pasa por todas las focales; si no, se cambia de objetivo
+    var focal: Double { focales[0] }
     static let todas: [Camara] = [
-        .init(id: "compacta", nombre: "Compacta", focal: 35, dice: "De los 90, 35 mm. Enfoca sola, y a veces falla.", enfoca: true, flash: true),
-        .init(id: "reflex", nombre: "Réflex", focal: 50, dice: "50 mm. La más nítida, y desenfoca el fondo.", enfoca: true, flash: false),
-        .init(id: "desechable", nombre: "Desechable", focal: 30, dice: "De plástico, 30 mm. Con poca luz, flash.", enfoca: false, flash: true),
+        .init(id: "compacta", nombre: "Compacta", focales: [35, 50, 70, 105], dice: "De los 90, con zoom de 35 a 105 mm. Enfoca sola a la persona.", enfoca: true, flash: true, zoom: true),
+        .init(id: "reflex", nombre: "Réflex", focales: [50, 35, 85, 135], dice: "Cuatro objetivos, de 35 a 135 mm. La más nítida, y desenfoca el fondo.", enfoca: true, flash: false, zoom: false),
+        .init(id: "desechable", nombre: "Desechable", focales: [30], dice: "De plástico, 30 mm fijos. Con poca luz, flash.", enfoca: false, flash: true, zoom: false),
     ]
     static func de(_ id: String) -> Camara { todas.first { $0.id == id } ?? todas[0] }
 }
@@ -51,6 +52,8 @@ struct Foto: Codable, Identifiable, Hashable {
     var focoX = 0.5, focoY = 0.5    // en la foto ya recortada y derecha
     var metros = 0.0                // distancia enfocada; 0 = no se sabe
     var recorte = 1.0               // cuánto del lado largo se aprovecha
+    var focal: Double?              // mm del objetivo puesto (optativo: los carretes de la 0.1 no lo tienen)
+    var toque: Bool?                // el punto de enfoque lo eligió el dedo; si no, enfoca la cámara
     var alta = false                // vertical
     var revelada = false
     var fallo = false

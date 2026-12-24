@@ -39,7 +39,7 @@ struct PantallaCarretes: View {
                 Cartucho(p: r.peli).frame(width: 150, height: 132)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(r.peli.nombre).font(.titulo(24)).fixedSize(horizontal: false, vertical: true)
-                    Text("\(r.cam.nombre), \(Int(r.cam.focal)) mm").font(.system(size: 15)).foregroundStyle(Color.tenue)
+                    Text(r.cam.nombre).font(.system(size: 15)).foregroundStyle(Color.tenue)
                     Text("\(r.fotos.count) de \(r.total)").font(.titulo(30)).monospacedDigit().padding(.top, 6)
                 }
                 Spacer(minLength: 0)
@@ -143,7 +143,7 @@ struct PantallaRollo: View {
                         } label: { Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Más opciones")
                     }
                     Text(r.peli.nombre).font(.titulo(34))
-                    Text("\(r.cam.nombre), \(Int(r.cam.focal)) mm. \(r.fotos.count) \(r.fotos.count == 1 ? "foto" : "fotos"), \(r.fecha.dia)").font(.system(size: 16)).foregroundStyle(Color.tenue).padding(.bottom, 16)
+                    Text("\(r.cam.nombre). \(r.fotos.count) \(r.fotos.count == 1 ? "foto" : "fotos"), \(r.fecha.dia)").font(.system(size: 16)).foregroundStyle(Color.tenue).padding(.bottom, 16)
                     if r.listo { copias(r) } else { revelando(r) }
                 }.padding(.horizontal, 20).padding(.bottom, 40)
             }
@@ -250,7 +250,7 @@ struct PantallaFoto: View {
                 }.padding(.horizontal, 6)
                 TabView(selection: $foto) { ForEach(r.fotos.filter(\.revelada)) { q in Lupa(url: Almacen.archivo(rollo, q.id, digital && q.id == foto ? "digital.jpg" : "jpg")).tag(q.id) } }.tabViewStyle(.page(indexDisplayMode: .never))
                 VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) { Text(digital ? "La foto del móvil" : r.peli.nombre).font(.titulo(24)); Text(digital ? "Tal como la vio el sensor, sin película" : "\(r.cam.nombre), \(Int(r.cam.focal)) mm. \(f.ficha)").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true) }
+                    VStack(alignment: .leading, spacing: 2) { Text(digital ? "La foto del móvil" : r.peli.nombre).font(.titulo(24)); Text(digital ? "Como la habría hecho el iPhone, sin película" : "\(r.cam.nombre), \(Int((f.focal ?? r.cam.focal).rounded())) mm. \(f.ficha)").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true) }
                     HStack(spacing: 10) {
                         Button(f.enFotos ? "Guardada" : "Guardar") { Task { aviso = await Guardar.en(r, [f]) } }.buttonStyle(BotonLleno(fondo: .white, letra: .tinta)).disabled(f.enFotos).opacity(f.enFotos ? 0.55 : 1)
                         Text("Mantén: digital").font(.system(size: 17, weight: .medium)).frame(maxWidth: .infinity, minHeight: 52).overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.4), lineWidth: 1)).contentShape(Rectangle())

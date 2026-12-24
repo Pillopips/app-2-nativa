@@ -54,6 +54,7 @@ enum Prueba {
             carretes.wrappedValue = true; if let r = a.rollos.last { ruta.wrappedValue = [r.id] }
         }
         if modo == "camara" || modo == "carretes" { if a.puesto == nil { a.pon(.de("gold200"), .de("compacta"), 24); if let r = a.puesto { for u in fotos.prefix(3) { if let d = try? Data(contentsOf: u) { a.expon(Traida.foto(d), original: d, en: r.id) } } } } }
+        if modo == "objetivos" { if let r = a.puesto { a.borra(r.id) }; a.pon(.de("cinestill800t"), .de("reflex"), 12) }
         if modo == "nuevo" { nuevo.wrappedValue = true }
         if modo == "carretes" { carretes.wrappedValue = true }
         if modo == "copias", let r = a.rollos.last(where: \.listo) { ruta.wrappedValue = [r.id]; carretes.wrappedValue = true }
