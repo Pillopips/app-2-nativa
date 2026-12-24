@@ -1,0 +1,25 @@
+name: Prueba del azar de las fugas (gráfica de Apple)
+
+on:
+  push:
+    branches: [dev]
+    paths: ["tools/azar/**", "nativa/Sources/DreamLeakSkin.h", ".github/workflows/prueba-azar.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  azar:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          xcrun -sdk macosx metal -c tools/azar/azar.metal -o /tmp/a.air || (xcodebuild -downloadComponent MetalToolchain && xcrun -sdk macosx metal -c tools/azar/azar.metal -o /tmp/a.air)
+          xcrun -sdk macosx metallib /tmp/a.air -o /tmp/a.metallib
+          swiftc -O tools/azar/main.swift -o /tmp/azar && /tmp/azar /tmp/a.metallib
