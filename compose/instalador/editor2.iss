@@ -72,7 +72,7 @@ end;
 
 { Si está abierta, se cierra como con la X: la foto a medias se queda guardada como borrador }
 function PrepareToInstall(var Reiniciar: Boolean): String;
-var K: Integer; Codigo: String; R: Integer;
+var K: Integer; Codigo: String; R: Integer; V: HWND;
 begin
   Result := '';
   if Ventana <> 0 then begin
@@ -80,9 +80,14 @@ begin
       Result := 'Cierra Editor 2 y vuelve a abrir este instalador.';
       Exit;
     end;
-    PostMessage(Ventana, 16, 0, 0);
-    for K := 1 to 100 do begin
+    { puede haber más de una abierta: se le pide a cada una que se cierre }
+    V := 0;
+    for K := 1 to 200 do begin
       if Ventana = 0 then Break;
+      if Ventana <> V then begin
+        V := Ventana;
+        PostMessage(V, 16, 0, 0);
+      end;
       Sleep(200);
     end;
     if Ventana <> 0 then begin

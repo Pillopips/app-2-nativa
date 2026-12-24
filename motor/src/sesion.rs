@@ -1,5 +1,5 @@
 //! Una foto abierta: copia reducida para la vista previa, desenfoque para los efectos, y la exportación a tamaño completo por trozos.
-use crate::{datos::datos, dream, edicion::{con_marco, en_lienzo, lienzo, Capa, Clase, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{sello, Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, pincel::{self, Pincel}, polvo, red::{self, Carrera, Red}};
+use crate::{azar, datos::datos, dream, edicion::{con_marco, en_lienzo, lienzo, Capa, Clase, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{sello, Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, pincel::{self, Pincel}, polvo, red::{self, Carrera, Red}};
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 pub struct Sesion {
@@ -174,11 +174,11 @@ impl Sesion {
             l.w as f32, l.h as f32, l.m[0], l.m[1], l.m[2], l.m[3], l.ox, l.oy, self.piel, dl, dg, (polvo::LADO as f32 / l.w.max(l.h) as f32).log2().max(0.), if x.marco { l.cw as f32 } else { 0. }, if x.marco { l.ch as f32 } else { 0. },
             1., 1., 1., b(x.marco), b(x.marco && x.borde), 1., 0.6, 0.15, b(x.dz.is_some()), hay(&x.mascara), 0., hay(&x.persona), b(x.vivos), 0., 0., 0.]);
         let id: Vec<f32>; let cv = match &curvas { Some(c) => c, None => { id = (0..768).map(|i| (i % 256) as f32 / 255.).collect(); &id } }; let ly = x.tomas.as_ref().map_or(&nada, |t| &t.u); let hb = datos().hdr_base(e.filtro.as_deref());
-        let mut t: [Option<&Tex>; 17] = [None; 17]; t[0] = Some(src); t[1] = Some(&self.blur); t[2] = x.lut.as_ref(); t[3] = Some(dst); t[6] = x.grano.as_ref().map(|g| &g.tex); t[7] = x.polvo.as_ref(); t[8] = x.dzg.as_ref().map(|g| &g.tex); t[9] = x.dz.as_ref(); t[15] = x.mascara.as_ref(); t[16] = x.persona.as_ref(); if let Some(p) = &x.tomas { for (i, c) in p.t.iter().enumerate() { t[11 + i] = c.as_ref(); } }
+        let azar = azar::tabla(&[e.p("leakSeed")]); let mut t: [Option<&Tex>; 17] = [None; 17]; t[0] = Some(src); t[1] = Some(&self.blur); t[2] = x.lut.as_ref(); t[3] = Some(dst); t[6] = x.grano.as_ref().map(|g| &g.tex); t[7] = x.polvo.as_ref(); t[8] = x.dzg.as_ref().map(|g| &g.tex); t[9] = x.dz.as_ref(); t[15] = x.mascara.as_ref(); t[16] = x.persona.as_ref(); if let Some(p) = &x.tomas { for (i, c) in p.t.iter().enumerate() { t[11 + i] = c.as_ref(); } }
         // el revelado más ligero que sirva para esta edición: ver LIGEROS en traductor/metal2glsl.py
         let basico = !x.marco && x.dz.is_none() && ["aberration", "dzAberr", "glow", "halation", "dream", "flash", "leak", "dust", "dzGrain"].iter().all(|k| e.p(k) <= 0.);
         let cual = if x.tomas.is_some() || (x.mascara.is_some() && !basico) { "developD" } else if x.mascara.is_some() { "developP" } else if basico { "developB" } else { "developM" };
-        self.g.run(enc, cual, &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&ex), bytemuck::cast_slice(cv), bytemuck::cast_slice(ly), bytemuck::cast_slice(&hb)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
+        self.g.run(enc, cual, &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&ex), bytemuck::cast_slice(cv), bytemuck::cast_slice(ly), bytemuck::cast_slice(&hb), bytemuck::cast_slice(&azar)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
     }
 
     /// Calcula un look (Dream, Impreso) para una salida de `w` × `h`. Devuelve también la foto revelada sin él.
@@ -217,7 +217,7 @@ impl Sesion {
     #[allow(clippy::too_many_arguments)]
     fn apila(&self, enc: &mut wgpu::CommandEncoder, p: &Pila, e: &Edicion, l: Lugar, marco: bool, inp: &Tex, dst: &Tex, tz: Trozo) -> R<()> {
         let x = [l.w as f32, l.h as f32, l.cw as f32, l.ch as f32, marco as i32 as f32, 0., 0., 0., 0., 0., 0., (polvo::LADO as f32 / l.w.max(l.h) as f32).log2().max(0.), 0., 0., 0., 0.];
-        let t = [Some(inp), None, Some(dst), None, p.t[0].as_ref(), p.t[1].as_ref(), p.t[2].as_ref(), p.t[3].as_ref(), None]; self.g.run(enc, "capas", &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&x), bytemuck::cast_slice(&p.u)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
+        let fugas: Vec<f32> = (0..4).filter(|n| p.u[4 + n * 4] == 1.).map(|n| p.u[22 + n * 4]).collect(); let azar = azar::tabla(&fugas); let t = [Some(inp), None, Some(dst), None, p.t[0].as_ref(), p.t[1].as_ref(), p.t[2].as_ref(), p.t[3].as_ref(), None]; self.g.run(enc, "capas", &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&x), bytemuck::cast_slice(&p.u), bytemuck::cast_slice(&azar)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
     }
 
     fn pinta(&mut self, src: Tex, e0: &Edicion, todo: bool, marco: bool, modo: Modo) -> R<(wgpu::CommandEncoder, Tex)> {

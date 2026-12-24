@@ -2,7 +2,22 @@
 # errores de tipos y de escritura) y para ver el resultado de verdad.   uso: python3 build.py [StyleFX Develop DreamBake]
 import re,subprocess,sys,json,os
 AQUI=os.path.dirname(os.path.abspath(__file__)); SRC=os.path.normpath(AQUI+'/../../nativa/Sources'); OUT=AQUI+'/salida'
+# Los números al azar de la fuga «Aleatoria» cambian por completo con el último bit de cada cuenta. Aquí se hacen en el mismo orden y con el mismo
+# redondeo que una gráfica de Apple (medido con tools/azar; ver allí el LEEME). El mismo cálculo está en motor/src/azar.rs.
+AZAR='''inline float dl_sh1(float s, float k) { const float K = 0.1031f; float x, y; bool una = k == 1.0f;
+    if (una || k > 90.0f) { float e = una ? s - 1.0f : s; x = __builtin_fmaf(e, 12.9898f * K, (una ? 12.9898f * K : 0.0f) + (k * 78.233f) * K); y = __builtin_fmaf(e, 3.1731f * K, (una ? 3.1731f * K : 0.0f) + (k * 5.7131f) * K); }
+    else { x = __builtin_fmaf(k, 78.233f, s * 12.9898f) * K; y = __builtin_fmaf(k, 5.7131f, s * 3.1731f) * K; }
+    float p0 = x - __builtin_floorf(x), p1 = y - __builtin_floorf(y), p2 = p0, q0 = p1 + 33.33f, q1 = p2 + 33.33f, q2 = p0 + 33.33f, d = __builtin_fmaf(p2, q2, __builtin_fmaf(p1, q1, p0 * q0)), m = ((p0 + d) + (p1 + d)) * (p2 + d); return m - __builtin_floorf(m); }'''
+def con_azar(src,out):
+    d=f'{out}/apple'; os.makedirs(d,exist_ok=True); ya=0
+    for f in os.listdir(src):
+        if f.endswith(('.h','.metal')):
+            t=open(f'{src}/{f}').read()
+            if f=='DreamLeakSkin.h': t,ya=re.subn(r'inline float dl_sh1\(float s, float k\) \{[^\n]*\}',lambda _:AZAR,t)
+            open(f'{d}/{f}','w').write(t)
+    assert ya==1,'ha cambiado dl_sh1'; return d
 def build(name,src=SRC,out=OUT):
+    src=con_azar(src,out)
     s=open(f'{src}/{name}.metal').read(); w=[f'#include "{src}/{name}.metal"','using namespace metal;']; meta={}
     for m in re.finditer(r'kernel\s+void\s+(\w+)\s*\((.*?)\)\s*\{',s,re.S):
         body=re.sub(r'//[^\n]*','',m[2]); args=[]; one=False; info={'tex':{},'buf':{}}

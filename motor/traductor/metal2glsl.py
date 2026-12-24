@@ -27,7 +27,10 @@ LIGEROS = {
 }
 
 # Cambios que solo hacen falta aquí. La capa de filtro llega como un trozo de la foto (en el iPhone, entera): B dice qué parte del encuadre es.
-SOLO_AQUI = {'applyLayers': [('lyTex(i, t0, t1, t2, t3, sLin, fuvDown, 0.0f)', 'lyTex(i, t0, t1, t2, t3, sLin, (fuvDown - Bp.xy) * Bp.zw, 0.0f)')]}
+SOLO_AQUI = {'applyLayers': [('lyTex(i, t0, t1, t2, t3, sLin, fuvDown, 0.0f)', 'lyTex(i, t0, t1, t2, t3, sLin, (fuvDown - Bp.xy) * Bp.zw, 0.0f)')],
+    # los números al azar de las fugas vienen hechos: en cada gráfica salían distintos (ver azar.rs)
+    'leakLightV': [('dl_sh1(leakSeed, 91.0f), dl_sh1(leakSeed, 92.0f)', 'azar(leakSeed, 0.0f), azar(leakSeed, 1.0f)'), ('dl_sh1(s, 1.0f)', 'azar(leakSeed, 2.0f)')] + [(f'dl_sh1(s, {n}.0f + k)', f'azar(leakSeed, {n + 1}.0f + 1.2f * k)') for n in range(2, 14)]}
+AZAR = '''float azar(float semilla, float n) { int j = 0; while (j < 3 && AZAR[j * 40] != semilla) j++; return AZAR[j * 40 + 1 + int(n + 0.5)]; }'''
 
 
 def usados(F, k):
@@ -357,6 +360,8 @@ class Kernel:
             o.append(f'layout(set = 2, binding = {i}) uniform sampler {n};'); meta['smp'].append(s.f.samplers[n])
         if s.tiled: o.append('layout(std140, set = 3, binding = 0) uniform Trozo { uvec4 TILE; uvec4 FULL; };')
         if x.startswith('develop'): o.append(P3)
+        if 'azar(' in used:
+            n = max(meta['buf']) + 1; o.append(f'layout(std430, set = 1, binding = {n}) readonly buffer Azar {{ float AZAR[]; }};'); o.append(AZAR); meta['buf'][n] = 'AZAR'
         tab = []
         for t, n, dim, v in s.f.consts:
             if not re.search(r'\b' + n + r'\b', used): continue
