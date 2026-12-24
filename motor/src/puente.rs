@@ -1,6 +1,6 @@
 //! Puente con la interfaz (Kotlin): com.pillopips.editor2.Motor. Las sesiones viajan como un número.
 use crate::{datos::datos, edicion::Edicion, foto, gpu::gpu, sesion::Sesion};
-use jni::{objects::{JByteArray, JByteBuffer, JObject, JString}, sys::{jboolean, jbyteArray, jfloatArray, jint, jlong, jstring}, JNIEnv};
+use jni::{objects::{JByteArray, JByteBuffer, JObject, JString}, sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jlong, jstring}, JNIEnv};
 use std::{panic::{catch_unwind, AssertUnwindSafe}, ptr::null_mut, sync::{atomic::{AtomicU32, Ordering}, Mutex}};
 
 type S = Mutex<Sesion>;
@@ -9,6 +9,7 @@ fn lanza<T>(env: &mut JNIEnv, r: std::thread::Result<Result<T, String>>, mal: T)
     let _ = env.throw_new("java/lang/RuntimeException", m); mal
 }
 fn texto(env: &mut JNIEnv, s: &JString) -> Option<String> { if s.is_null() { None } else { env.get_string(s).ok().map(|s| s.into()) } }
+fn lista(env: &JNIEnv, v: &[f32]) -> jfloatArray { env.new_float_array(v.len() as i32).and_then(|a| env.set_float_array_region(&a, 0, v).map(|_| a.into_raw())).unwrap_or(null_mut()) }
 unsafe fn ses<'a>(p: jlong) -> &'a S { &*(p as *const S) }
 
 /// Cuenta lo que se está haciendo (solo lo mira la prueba automática).
@@ -54,6 +55,18 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_exporta(mut env: JNIEnv,
     let j = texto(&mut env, &ed).unwrap_or_default();
     let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); s.exporta(&Edicion::de_json(&j), png != 0, q.clamp(1, 100) as u8) }));
     let v = lanza(&mut env, r, vec![]); if v.is_empty() { return null_mut(); } env.byte_array_from_slice(&v).map(|a| a.into_raw()).unwrap_or(null_mut())
+}
+/// La luna de esta edición: centro (fracción de la foto) y radio (fracción del lado largo). Vacío si no hay.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_luna(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString) -> jfloatArray {
+    let _t = Trabajo::nuevo(); let j = texto(&mut env, &ed).unwrap_or_default();
+    let r = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).luna_de(&Edicion::de_json(&j)).map(|l| l.map_or(vec![], |l| vec![l.x, l.y, l.r])))); let v = lanza(&mut env, r, vec![]); lista(&env, &v)
+}
+/// La luna que hay donde se toca: centro, radio y, si no es la que ya veía la app, el sitio que hay que apuntar en la edición. Vacío si ahí no hay ninguna.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_tocaLuna(mut env: JNIEnv, _o: JObject, s: jlong, x: jfloat, y: jfloat) -> jfloatArray {
+    let _t = Trabajo::nuevo(); let r = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).toca_luna(x, y).map(|l| l.map_or(vec![], |(l, en)| [vec![l.x, l.y, l.r], en.map_or(vec![], |e| e.to_vec())].concat()))));
+    let v = lanza(&mut env, r, vec![]); lista(&env, &v)
 }
 /// Recorte que se aplica: ancho, alto y centro, en píxeles de la foto completa.
 #[no_mangle]

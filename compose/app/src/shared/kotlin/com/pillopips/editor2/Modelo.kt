@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.CompletableDeferred
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.locks.ReentrantLock
@@ -62,11 +63,40 @@ class Modelo(val foto: FotoGuardada) {
         } catch (e: Throwable) { error = e.message ?: e.toString(); ocupado = false } finally { if (s != 0L) Motor.cierra(s) }
     }
     fun espera() = hilo.join(5000)
+
+    // ---------- la luna (la herramienta: ControlLuna.kt) ----------
+    var lunaAbierta by mutableStateOf(false); private set
+    var veLuna by mutableStateOf(VeLuna.BUSCA); private set
+    var marcaLuna by mutableStateOf<MarcaLuna?>(null); private set
+    /** Cambia cuando hay que volver a buscarla aunque la edición siga señalando el mismo sitio. */
+    var otraLuna by mutableStateOf(0); private set
+    private var lunaMirada = false; private var lunaDe: Pair<Float, Float>? = null; private var lunaPrimera = true
+    private suspend fun <T> pregunta(f: (Long) -> T): T? { val r = CompletableDeferred<T?>(); tarea { s -> r.complete(runCatching { f(s) }.getOrNull()) }; return r.await() }
+    fun abreLuna() { lunaAbierta = true; veLuna = VeLuna.BUSCA; lunaMirada = false; lunaPrimera = true; if (edicion.conMarco) pide() }
+    fun cierraLuna() { lunaAbierta = false; marcaLuna = null; if (edicion.conMarco) pide() }
+    /** Busca la luna de esta edición y enseña cuál es. */
+    suspend fun buscaLuna(empieza: Boolean) {
+        if (!lunaAbierta || lunaMirada && lunaDe == edicion.lunaEn) return
+        val e = edicion; veLuna = VeLuna.BUSCA; val l = pregunta { Motor.luna(it, e.json()) }; if (!lunaAbierta || edicion.lunaEn != e.lunaEn) return
+        lunaMirada = true; lunaDe = e.lunaEn; val si = l != null && l.size >= 3; veLuna = if (si) VeLuna.SI else VeLuna.NO
+        if (si) { if (empieza && lunaPrimera && edicion.luna == null && edicion.valorLuna < LUNA) cambia(edicion.copy(luna = LUNA)); marcaLuna = MarcaLuna(l!![0], l[1], l[2]) }; lunaPrimera = false
+    }
+    /** Un toque en la foto (de 0 a 1): esa es la luna. Si ahí no hay ninguna, se queda la que había y lo dice. */
+    suspend fun tocaLuna(x: Float, y: Float) {
+        if (!lunaAbierta || veLuna == VeLuna.BUSCA || x <= 0f || x >= 1f || y <= 0f || y >= 1f) return
+        val antes = veLuna; veLuna = VeLuna.BUSCA; val l = pregunta { Motor.tocaLuna(it, x, y) }; if (!lunaAbierta) return
+        if (l == null || l.size < 3) { veLuna = if (antes == VeLuna.NO || antes == VeLuna.NI_AHI) VeLuna.NI_AHI else VeLuna.AHI_NO; return }
+        val en = if (l.size > 4) l[3] to l[4] else null; lunaMirada = true; lunaDe = en; veLuna = VeLuna.SI
+        val e = edicion.copy(lunaEn = en); pon(if (e.valorLuna == 0f) e.copy(luna = LUNA) else e); marcaLuna = MarcaLuna(l[0], l[1], l[2])
+    }
+    /** El control vuelve a donde empieza y la luna, a la que encuentra la app. */
+    fun restableceLuna() { lunaMirada = false; lunaPrimera = false; otraLuna++; pon(edicion.copy(luna = null, lunaEn = null)) }
+
     private fun pinta(f: (ByteBuffer) -> Long): ImageBitmap? {
         var r = f(buf); if (r < 0) { buf = ByteBuffer.allocateDirect((-r).toInt()).order(ByteOrder.nativeOrder()); r = f(buf) }
         val w = (r shr 32).toInt(); val h = (r and 0xffffffffL).toInt(); return if (w > 0 && h > 0) Sistema.imagen(buf, w, h) else null
     }
-    private fun pide(mueve: Boolean = false) = cerrojo.withLock { pide = Pedido(if (recortando) edicion.copy(v = edicion.v + ("frStyle" to 0f)) else edicion, recortando, mueve); hay.signalAll() }
+    private fun pide(mueve: Boolean = false) = cerrojo.withLock { pide = Pedido(if (recortando || lunaAbierta) edicion.copy(v = edicion.v + ("frStyle" to 0f)) else edicion, recortando, mueve); hay.signalAll() }
     fun mini(id: String) { if (id !in minis) cerrojo.withLock { colaMinis.remove(id); colaMinis.addFirst(id); while (colaMinis.size > if (Sistema.escritorio) 90 else 24) colaMinis.removeLast(); hay.signalAll() } }
     /** Un trabajo largo con la sesión del motor (exportar, medir). */
     fun tarea(f: (Long) -> Unit) = cerrojo.withLock { tareas.addLast(f); hay.signalAll() }

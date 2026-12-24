@@ -55,6 +55,19 @@ object Prueba {
         paso("guardar") { clic(donde("Guardar")); espera(300); captura("22-guardar"); Sistema.atras(); espera(200) }
         paso("salir") { clic(donde("Estudio")); espera(300); captura("23-salir"); clic(donde("Guardar borrador")); espera(1500); quieto(); captura("24-estudio-editada") }
         paso("pegar") { val v = Estudio.fotos.first { !it.edicion.value.limpia }; clic(donde(v.nombre) - Offset(0f, 60f)); espera(500); clic(donde("Copiar edición")); val o = Estudio.fotos.first { it.edicion.value.limpia }; clic(donde(o.nombre) - Offset(0f, 60f)); clic(donde("Pegar edición")); espera(2500); quieto(); captura("25-pegada"); check(!o.edicion.value.limpia) { "no se ha pegado" } }
+        // dos fotos con luna (compose/pruebas): una la ve sola; la otra, creciente, hay que señalarla
+        paso("luna") {
+            fun abre(n: String) { val o = donde(n) - Offset(0f, 60f); clic(o); clic(o); espera(1500); quieto() }
+            /** Un punto de la foto (de 0 a 1) en la ventana. */
+            fun enFoto(x: Float, y: Float): Offset { val iz = 414f + 28; val an = 1440f - 317 - 28 - iz; val ar = 53f + 24; val al = 900f - 34 - ar; val w = 1547f; val h = 1600f; val k = minOf(an / w, al / h); return Offset(iz + an / 2 + (x - 0.5f) * w * k, ar + al / 2 + (y - 0.5f) * h * k) }
+            fun abreLuna() { repeat(5) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, 1f)); espera(60) }; espera(300); clic(donde("Luna")); espera(500) }
+            abre("luna.jpg"); clic(donde("Carácter y Calidez")); espera(300); clic(donde("AU1")); espera(300); quieto(); captura("30-luna-con-filtro")
+            abreLuna(); captura("31-luna-control"); val y = donde("¿Ha cogido otra cosa? Haz clic en la luna.").y - 34; arrastra(Offset(290f, y), Offset(338f, y)); quieto(); captura("32-luna-al-12")
+            clic(enFoto(0.5f, 0.75f)); espera(900); captura("33-luna-ahi-no"); clic(enFoto(0.72f, 0.12f)); espera(700); captura("34-luna-senalada"); clic(donde("Restablecer la luna")); espera(400); quieto(); captura("35-luna-restablecida")
+            clic(donde("Estudio")); espera(300); clic(donde("Guardar borrador")); espera(1500); quieto()
+            abre("luna-creciente.jpg"); abreLuna(); espera(500); captura("36-creciente-no-la-ve"); clic(enFoto(0.41f, 0.15f)); espera(900); captura("37-creciente-senalada"); quieto()
+            clic(donde("Estudio")); espera(300); clic(donde("Guardar borrador")); espera(1500); quieto(); val e = Estudio.fotos.first { it.nombre == "luna-creciente.jpg" }.edicion.value; println("LUNA señalada en ${e.lunaEn}, control ${e.luna}")
+            check(e.lunaEn != null && e.luna == LUNA) { "no ha guardado la luna señalada" }; check(Edicion.de(e.json()) == e) { "no vuelve igual del archivo" }; val otra = e.para(Edicion()); check(otra.lunaEn == null && otra.luna == LUNA) { "el sitio de la luna se copia a otra foto" } }
         paso("info") { clic(donde("Editor 2 · ${Sistema.version}")); espera(1200); captura("26-info"); clic(donde("Medir la velocidad con esta foto")); espera(500); captura("27-midiendo"); Sistema.atras() }
         println("FIN de las capturas")
     }

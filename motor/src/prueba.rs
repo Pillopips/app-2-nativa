@@ -13,6 +13,11 @@ fn main() {
         println!("{} ms horizonte {:.3} luna {} parecido {:.3}", t.elapsed().as_millis(), c.horizonte, (0..w * h).filter(|i| c.luna[i * 4] > 0.5).count(), editor2::cielo::parecido(&px, w, h, &c, &su));
         std::fs::write(&a[5], bytemuck::cast_slice(&[c.loc, c.reach, c.luna].concat())).unwrap(); return;
     }
+    if a.get(1).is_some_and(|v| v == "--luna") {           // solo la luna: ancho alto foto.rgba x y (x < 0: la que ve sola) [valor filtro|- intensidad …], como tools/procesador/luna
+        let (w, h, px) = (a[2].parse().unwrap(), a[3].parse().unwrap(), std::fs::read(&a[4]).unwrap()); let (x, y): (f32, f32) = (a[5].parse().unwrap(), a[6].parse().unwrap()); let t = Instant::now();
+        let Some(l) = (if x >= 0. { editor2::luna::toca(&px, w, h, x, y) } else { editor2::luna::busca(&px, w, h) }) else { println!("sin luna"); return }; println!("{} {} {} {} {} {} {} {} {} {} ms", l.x, l.y, l.r, l.ring, l.p2, l.p10, l.p50, l.p90, l.halo, t.elapsed().as_millis());
+        for c in a[7..].chunks_exact(3) { let (t, i) = (editor2::datos::datos().tabla(&c[1], 0., 0.), c[2].parse().unwrap()); let t = t.as_deref(); println!("{}", l.numeros(l.ajusta(t, i), c[0].parse().unwrap(), t, i).map(|v| v.to_string()).join(" ")); } return;
+    }
     if a.len() < 3 { println!("{}", editor2::muestras::resumen()); for (n, m, x) in editor2::muestras::comprueba().unwrap() { println!("  {n}: media {m:.3}, máxima {x}"); } let t = Instant::now(); println!("Persona: ocupa {:.3} de la foto ({:?})", editor2::muestras::sujeto().unwrap(), t.elapsed()); return; }
     let t = Instant::now(); let mut s = Sesion::abre(std::fs::read(&a[1]).unwrap(), a.get(4).and_then(|v| v.parse().ok()).unwrap_or(2048)).unwrap(); println!("abrir {}x{} p3={} {:?}", s.w, s.h, s.p3, t.elapsed()); let t = Instant::now(); if let Some(l) = s.la_luna().unwrap() { println!("luna en {:.3},{:.3} r={:.4} {:?}", l.x, l.y, l.r, t.elapsed()); }
     let e = Edicion::de_json(&a[3]);

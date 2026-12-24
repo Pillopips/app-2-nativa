@@ -10,6 +10,8 @@ impl Default for Geo { fn default() -> Self { Geo { angle: 0., quarter: 0, flip:
 pub struct Edicion {
     pub v: Vec<f32>, pub filtro: Option<String>, pub fuerza: f32, pub car: f32, pub cal: f32,
     pub fx_sil: f32, pub fx_blur: f32, pub fx_sharp: f32, pub fx_pal: i32, pub fx_grain: f32, pub f_grain: f32, pub curvas: [Vec<[f32; 2]>; 4], pub geo: Geo,
+    /// El control «Luna» (0 a 12; sin tocar, nada: ver `valor_luna`) y dónde ha tocado el usuario para señalarla (fracción de la foto).
+    pub luna: Option<f32>, pub luna_en: Option<[f32; 2]>,
 }
 /// Límite de teñido de los looks: activo, y, z.
 pub type Tope = (f32, f32, f32);
@@ -17,7 +19,7 @@ pub type Tope = (f32, f32, f32);
 impl Default for Edicion {
     fn default() -> Self {
         let id = || vec![[0., 0.], [1., 1.]];
-        Edicion { v: datos().ajustes.iter().map(|a| a.def).collect(), filtro: None, fuerza: 1., car: 0., cal: 0., fx_sil: 0., fx_blur: 1., fx_sharp: 0., fx_pal: 0, fx_grain: 1., f_grain: 1., curvas: [id(), id(), id(), id()], geo: Geo::default() }
+        Edicion { v: datos().ajustes.iter().map(|a| a.def).collect(), filtro: None, fuerza: 1., car: 0., cal: 0., fx_sil: 0., fx_blur: 1., fx_sharp: 0., fx_pal: 0, fx_grain: 1., f_grain: 1., curvas: [id(), id(), id(), id()], geo: Geo::default(), luna: None, luna_en: None }
     }
 }
 
@@ -31,12 +33,16 @@ impl Edicion {
         e.fx_sil = f(&j["fxSil"], 0.).clamp(0., 1.); e.fx_blur = f(&j["fxBlur"], 1.).clamp(0., 2.); e.fx_sharp = f(&j["fxSharp"], 0.).clamp(0., 1.);
         e.fx_pal = (f(&j["fxPal"], 0.) as i32).clamp(0, 15); e.fx_grain = f(&j["fxGrain"], 1.).clamp(0., 2.); e.f_grain = f(&j["fGrain"], 1.);
         for (i, k) in ["m", "r", "g", "b"].iter().enumerate() { if let Ok(p) = serde_json::from_value::<Vec<[f32; 2]>>(j["curves"][k].clone()) { if p.len() >= 2 { e.curvas[i] = p; } } }
+        e.luna = j["moon"].as_f64().map(|v| (v as f32).clamp(0., 12.)); e.luna_en = serde_json::from_value(j["moonAt"].clone()).ok();
         let g = &j["geo"];
         if g.is_object() { e.geo = Geo { angle: f(&g["angle"], 0.), quarter: f(&g["quarter"], 0.) as i32, flip: g["flip"] == true, aspect: g["aspect"].as_str().unwrap_or("orig").into(), w: f(&g["w"], 0.), h: f(&g["h"], 0.), ox: f(&g["ox"], 0.), oy: f(&g["oy"], 0.) }; }
         e
     }
     pub fn p(&self, k: &str) -> f32 { self.v[datos().idx[k]] }
     pub fn pon(&mut self, k: &str, x: f32) { self.v[datos().idx[k]] = x; }
+    /// Lo que vale ahora el control «Luna». Sin tocarlo, solo actúa con los filtros de VSCO (son los que la queman): sin filtro, en Dream, en
+    /// Impreso y en los looks de película está a 0.
+    pub fn valor_luna(&self) -> f32 { self.luna.unwrap_or_else(|| if self.filtro.as_deref().is_some_and(|f| datos().filtros.iter().any(|x| x.id == f)) { crate::luna::EMPIEZA * (self.fuerza.max(0.) * 4.).min(1.) } else { 0. }) }
     pub fn hsl(&self) -> bool { let i = datos().idx["hslH0"]; self.v[i..i + 24].iter().any(|v| v.abs() > 0.001) }
 
     /// Lo que se revela: tus ajustes + los del look elegido por su intensidad, dentro de su rango (LookLibrary.render).

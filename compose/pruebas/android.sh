@@ -15,4 +15,10 @@ for m in re.finditer(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d
     if m[1]=='$1': print((int(m[2])+int(m[4]))//2,(int(m[3])+int(m[5]))//2); break"; }
 T() { X=$(B "$1"); echo "tocar $1: $X"; [ -n "$X" ] && adb shell input tap $X; }
 T AGA2; C filtro 6; T Efectos; sleep 2; T Dream; C efectos 6; T "Dream 2"; C dream2 10; T Herramientas; C herramientas 3; T Exposición; sleep 2; read X Y <<< "$(B Exposición)"; adb shell input swipe 400 $((Y-140)) 900 $((Y-140)) 6000 & C arrastrando 4; wait; C soltado 8; adb shell input keyevent 4; sleep 3; T Herramientas; sleep 2; T Bordes; C bordes 6; T Siguiente; C guardar 3
-cat sal/medida.txt; adb logcat -d | grep -vE 'androidemu' | grep -E "AndroidRuntime|FATAL|DEBUG  :|editor2|EDITOR2|GPU:" | tail -60
+# el control «Luna», con una foto que tiene una: la ve sola, se toca otra cosa y se toca la luna
+adb push compose/pruebas/luna.jpg /data/local/tmp/luna.jpg; adb shell chmod 644 /data/local/tmp/luna.jpg; adb shell "run-as $P cp /data/local/tmp/luna.jpg files/luna.jpg"
+adb logcat -d > /tmp/antes.txt; adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --es prueba luna.jpg
+for i in $(seq 1 60); do sleep 5; adb logcat -d -s System.out | grep -qE "EDITOR2-(FIN|FALLO)" && break; done
+sleep 25; T AGA2; sleep 6; T Herramientas; sleep 2; read X Y <<< "$(B Exposición)"; for i in 1 2 3 4; do [ -n "$(B Luna)" ] && break; adb shell input swipe 900 $Y 300 $Y 500; sleep 1; done; T Luna; C luna-control 4
+read X Y <<< "$(B Luna)"; adb shell input swipe 400 $((Y-230)) 900 $((Y-230)) 1500; C luna-al-12 5; adb shell input tap 540 1500; C luna-ahi-no 3; adb shell input tap 777 590 & C luna-tocada 1; wait
+cat sal/medida.txt; (cat /tmp/antes.txt; adb logcat -d) | grep -vE 'androidemu' | grep -E "AndroidRuntime|FATAL|DEBUG  :|editor2|EDITOR2|GPU:" | tail -60

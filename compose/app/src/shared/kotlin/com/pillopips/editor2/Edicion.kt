@@ -15,6 +15,9 @@ data class Geo(val angulo: Float = 0f, val cuarto: Int = 0, val espejo: Boolean 
         val f = marco(fw, fh); if (w > 0 && h > 0) return Corte(w, h, ox, oy); if (angulo == 0f && aspecto == "orig") return Corte(f.first, f.second, 0f, 0f)
         val ar = proporcion(fw, fh) ?: (f.first / f.second); val m = m; val t = maxOf(1f, minOf(fw / 2 / maxOf(1e-4f, abs(m[0]) * ar + abs(m[1])), fh / 2 / maxOf(1e-4f, abs(m[2]) * ar + abs(m[3])))); return Corte(2 * ar * t, 2 * t, 0f, 0f)
     }
+    /** De la foto a lo que se ve (recortado y girado) y al revés; las dos cosas de 0 a 1, y hacia abajo. */
+    fun aVista(fw: Float, fh: Float, x: Float, y: Float): Pair<Float, Float> { val m = m; val c = corte(fw, fh); val sx = (x - 0.5f) * fw; val sy = (y - 0.5f) * fh; return 0.5f + (m[0] * sx + m[2] * sy - c.ox) / c.w to 0.5f + (m[1] * sx + m[3] * sy - c.oy) / c.h }
+    fun aFoto(fw: Float, fh: Float, x: Float, y: Float): Pair<Float, Float> { val m = m; val c = corte(fw, fh); val dx = (x - 0.5f) * c.w + c.ox; val dy = (y - 0.5f) * c.h + c.oy; return 0.5f + (m[0] * dx + m[1] * dy) / fw to 0.5f + (m[2] * dx + m[3] * dy) / fh }
     fun con(c: Corte) = copy(w = c.w, h = c.h, ox = c.ox, oy = c.oy)
     /** Lo más lejos que se puede ir de `a` (que cabe) hacia `b` sin salirse de la foto. */
     private fun hacia(fw: Float, fh: Float, a: Corte, b: Corte): Corte { if (cabe(fw, fh, b)) return b; var lo = 0f; var hi = 1f; repeat(14) { val k = (lo + hi) / 2; if (cabe(fw, fh, a.mezcla(b, k))) lo = k else hi = k }; return a.mezcla(b, lo) }
@@ -37,7 +40,9 @@ val RECTA: Puntos = listOf(0f to 0f, 1f to 1f)
 /** La edición de una foto. Se guarda con el mismo JSON que la app de iPhone. */
 data class Edicion(
     val v: Map<String, Float> = emptyMap(), val filtro: String? = null, val fuerza: Float = 1f, val caracter: Float = 0f, val calidez: Float = 0f, val fxBlur: Float = 1f, val fxPal: Int = 0, val fxGrain: Float = 1f,
-    val fxSharp: Float = 0f, val fxSil: Float = 0f, val fGrain: Float = 1f, val curvas: List<Puntos> = List(4) { RECTA }, val geo: Geo = Geo()
+    val fxSharp: Float = 0f, val fxSil: Float = 0f, val fGrain: Float = 1f, val curvas: List<Puntos> = List(4) { RECTA }, val geo: Geo = Geo(),
+    /** El control «Luna» (0 a 12; sin tocar, nada: ver `valorLuna`) y dónde la ha señalado el usuario (fracción de la foto). */
+    val luna: Float? = null, val lunaEn: Pair<Float, Float>? = null
 ) {
     private val look get() = filtro?.let { Datos.todos[it] }?.d ?: emptyMap()
     /** Tu valor, sin lo que pone el look. */
@@ -52,12 +57,18 @@ data class Edicion(
     fun conFiltro(id: String?) = copy(filtro = id, fuerza = 1f, caracter = 0f, calidez = 0f, fxBlur = 1f, fxPal = 0, fxGrain = 1f, fxSharp = Datos.nitido(id), fxSil = 0f, fGrain = if (id?.let { Datos.todos[it] }?.d?.containsKey("grain") == true && mio("grain") > 0f) 0f else 1f)
     val conMarco get() = ve("frStyle") > 0.5f && ve("frThick") > 0.001f
     val limpia get() = this == Edicion()
+    /** Lo que vale ahora el control «Luna». Sin tocarlo, solo actúa con los filtros de VSCO (son los que la queman). */
+    val valorLuna get() = luna ?: if (filtro != null && Datos.filtros.any { it.id == filtro }) LUNA * minOf(1f, maxOf(0f, fuerza) * 4) else 0f
+    val conLuna get() = luna != null || lunaEn != null
+    /** Esta edición puesta en otra foto: el recorte y el sitio de la luna son de cada una. */
+    fun para(otra: Edicion) = copy(geo = otra.geo, lunaEn = otra.lunaEn)
     /** ¿Hace falta saber dónde está la persona? */
     val usaSujeto get() = filtro?.startsWith("fx:") == true && (fxSharp > 0f || fxSil > 0f || filtro.startsWith("fx:impreso"))
 
     fun json(): String = JSONObject().apply {
         put("values", JSONObject().also { o -> v.forEach { (k, x) -> o.put(k, x.toDouble()) } }); filtro?.let { put("filterId", it) }
         put("strength", fuerza.toDouble()); put("fChar", caracter.toDouble()); put("fWarm", calidez.toDouble()); put("fxBlur", fxBlur.toDouble()); put("fxPal", fxPal); put("fxGrain", fxGrain.toDouble()); put("fxSharp", fxSharp.toDouble()); put("fxSil", fxSil.toDouble()); put("fGrain", fGrain.toDouble())
+        luna?.let { put("moon", it.toDouble()) }; lunaEn?.let { put("moonAt", JSONArray(listOf(it.first.toDouble(), it.second.toDouble()))) }
         put("curves", JSONObject().also { o -> listOf("m", "r", "g", "b").forEachIndexed { i, k -> o.put(k, JSONArray(curvas[i].map { JSONArray(listOf(it.first.toDouble(), it.second.toDouble())) })) } })
         put("geo", JSONObject().apply { put("angle", geo.angulo.toDouble()); put("quarter", geo.cuarto); put("flip", geo.espejo); put("aspect", geo.aspecto); put("w", geo.w.toDouble()); put("h", geo.h.toDouble()); put("ox", geo.ox.toDouble()); put("oy", geo.oy.toDouble()) })
     }.toString()
@@ -70,7 +81,8 @@ data class Edicion(
             Edicion((j.optJSONObject("values")?.numeros() ?: emptyMap()).filter { (k, x) -> Datos.porId[k]?.let { a -> kotlin.math.abs(a.def - x) > 1e-6f } ?: false }, if (j.isNull("filterId")) null else j.optString("filterId").ifEmpty { null },
                 f(j, "strength", 1f), f(j, "fChar", 0f), f(j, "fWarm", 0f), f(j, "fxBlur", 1f), j.optInt("fxPal"), f(j, "fxGrain", 1f), f(j, "fxSharp", 0f), f(j, "fxSil", 0f), f(j, "fGrain", 1f),
                 listOf("m", "r", "g", "b").map { k -> c?.optJSONArray(k)?.mapa { val p = it as JSONArray; p.getDouble(0).toFloat() to p.getDouble(1).toFloat() }?.takeIf { it.size >= 2 } ?: RECTA },
-                Geo(f(g, "angle", 0f), g.optInt("quarter"), g.optBoolean("flip"), g.optString("aspect", "orig"), f(g, "w", 0f), f(g, "h", 0f), f(g, "ox", 0f), f(g, "oy", 0f)))
+                Geo(f(g, "angle", 0f), g.optInt("quarter"), g.optBoolean("flip"), g.optString("aspect", "orig"), f(g, "w", 0f), f(g, "h", 0f), f(g, "ox", 0f), f(g, "oy", 0f)),
+                if (j.has("moon") && !j.isNull("moon")) f(j, "moon", 0f).coerceIn(0f, 12f) else null, j.optJSONArray("moonAt")?.takeIf { it.length() == 2 }?.let { it.getDouble(0).toFloat() to it.getDouble(1).toFloat() })
         }.getOrDefault(Edicion())
     }
 }

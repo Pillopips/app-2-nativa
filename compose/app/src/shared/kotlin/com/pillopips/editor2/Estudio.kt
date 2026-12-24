@@ -48,7 +48,7 @@ object Estudio {
         }.onFailure { runCatching { indice.copyTo(File(dir, "indice-roto.json"), true) } }
         runCatching { val j = JSONObject(prefs.readText()); j.getJSONArray("favoritos").mapa { favoritos.add(it.toString()) }; j.getJSONArray("formulas").mapa { val f = it as JSONObject; formulas.add(Formula(f.getString("nombre"), Edicion.de(f.getString("edicion")))) }
             j.getJSONObject("usos").let { u -> u.keys().forEach { k -> usos[k] = u.getInt(k) } }
-            j.optJSONArray("abiertas")?.let { a -> abiertas.clear(); a.mapa { abiertas.add(it.toString()) } }; orden = j.optString("orden", orden); tam = j.optDouble("tam", tam.toDouble()).toFloat().coerceIn(130f, 300f) }
+            j.optJSONArray("abiertas")?.let { a -> abiertas.clear(); a.mapa { if (it != "Luna") abiertas.add(it.toString()) } }; orden = j.optString("orden", orden); tam = j.optDouble("tam", tam.toDouble()).toFloat().coerceIn(130f, 300f) }
     }
     private fun escribe(f: File, s: String) { val t = File(f.path + ".tmp"); t.writeText(s); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } }
     @Synchronized fun guarda() = escribe(indice, JSONObject().put("carpetas", JSONArray(carpetas.toList())).put("fotos", JSONArray(fotos.map { f -> JSONObject().put("id", f.id).put("nombre", f.nombre).put("edicion", f.edicion.value.json()).put("fecha", f.fecha).also { j -> f.carpeta?.let { j.put("carpeta", it) } } })).toString())
@@ -77,8 +77,8 @@ object Estudio {
         val s = Motor.abre(b, 1024); try { val buf = ByteBuffer.allocateDirect(1100 * 1100 * 4 * 2).order(ByteOrder.nativeOrder()); val r = Motor.vista(s, f.edicion.value.json(), false, false, buf); if (r > 0) Sistema.imagen(buf, (r shr 32).toInt(), (r and 0xffffffffL).toInt()).let { ponMini(f, Sistema.jpg(it, 720)) } } finally { Motor.cierra(s) }
     }
 
-    /** Pone la edición de otra foto, menos el recorte. */
-    fun pega(f: FotoGuardada, e: Edicion) { f.edicion.value = e.copy(geo = f.edicion.value.geo); guarda(); haceMini(f) }
+    /** Pone la edición de otra foto, menos el recorte y el sitio de la luna. */
+    fun pega(f: FotoGuardada, e: Edicion) { f.edicion.value = e.para(f.edicion.value); guarda(); haceMini(f) }
     fun nombreSalida(f: FotoGuardada, png: Boolean) = f.nombre.substringBeforeLast('.').ifEmpty { "foto" } + "_editor2." + if (png) "png" else "jpg"
     fun exporta(f: FotoGuardada, png: Boolean, calidad: Int) { val s = Motor.abre(Sistema.prepara(original(f).readBytes()), Sistema.ladoVista); try { Sistema.guarda(Motor.exporta(s, f.edicion.value.json(), png, calidad), nombreSalida(f, png)).let { if (it.startsWith("No se pudo")) error(it) } } finally { Motor.cierra(s) } }
 

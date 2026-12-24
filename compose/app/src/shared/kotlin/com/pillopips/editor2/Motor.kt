@@ -17,6 +17,10 @@ object Motor {
     external fun miniatura(s: Long, filtro: String?, b: ByteBuffer): Long
     external fun exporta(s: Long, edicion: String, png: Boolean, calidad: Int): ByteArray
     external fun recorte(w: Int, h: Int, edicion: String): FloatArray
+    /** La luna de esta edición: centro (fracción de la foto) y radio (fracción del lado largo). Vacío si no hay. */
+    external fun luna(s: Long, edicion: String): FloatArray
+    /** La que hay donde se toca: centro, radio y, si no es la que ya veía la app, el sitio que hay que apuntar en la edición. */
+    external fun tocaLuna(s: Long, x: Float, y: Float): FloatArray
     external fun subajustes(filtro: String): Int
     external fun comprueba(): String
     /** ¿Hay algo a medias en la gráfica? Solo para las pruebas. */

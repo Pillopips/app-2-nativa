@@ -1,10 +1,10 @@
 //! Una foto abierta: copia reducida para la vista previa, desenfoque para los efectos, y la exportación a tamaño completo por trozos.
 use crate::{datos::datos, dream, edicion::{con_marco, lienzo, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, polvo, red::{self, Carrera, Red}};
-use std::time::{Duration, Instant};
+use std::{sync::Arc, time::{Duration, Instant}};
 
 pub struct Sesion {
     g: &'static Gpu, pub w: u32, pub h: u32, pub p3: bool, datos_foto: std::sync::Arc<Vec<u8>>, proxy: Tex, media: Option<Tex>, blur: Tex, mini: Option<Tex>, stats: [f32; 4], piel: f32,
-    luts: Vec<(String, Tex, [f32; 8])>, luna: Option<Option<Luna>>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_media: Looks, looks_mini: Looks, ruidos: Ruidos, salidas: Vec<(bool, Tex)>, carrera: Option<(Red, Vec<f32>, Carrera)>, polvo: Option<(i64, Tex)>, pub reducida: bool,
+    luts: Vec<(String, Tex, Arc<Vec<u8>>)>, luna: Option<Option<Luna>>, senalada: Option<([f32; 2], Option<Luna>)>, ajustes_luna: Vec<(String, luna::Ajuste)>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_media: Looks, looks_mini: Looks, ruidos: Ruidos, salidas: Vec<(bool, Tex)>, carrera: Option<(Red, Vec<f32>, Carrera)>, polvo: Option<(i64, Tex)>, pub reducida: bool,
 }
 /// Qué se está haciendo: la vista previa, la vista a la mitad (mientras se mueve un control) o una miniatura.
 #[derive(Clone, Copy, PartialEq)]
@@ -12,7 +12,7 @@ enum Modo { Vista, Rapida, Mini }
 /// Dónde cae la salida dentro de la foto (Placement).
 #[derive(Clone, Copy)]
 struct Lugar { w: u32, h: u32, cw: u32, ch: u32, reflong: f32, m: [f32; 4], ox: f32, oy: f32 }
-struct Extra<'a> { lut: Option<&'a Tex>, grano: Option<Grano>, dz: Option<Tex>, dzg: Option<Grano>, polvo: Option<Tex>, marco: bool, borde: bool, vivos: bool, luna: [f32; 8] }
+struct Extra<'a> { lut: Option<&'a Tex>, grano: Option<Grano>, dz: Option<Tex>, dzg: Option<Grano>, polvo: Option<Tex>, marco: bool, borde: bool, vivos: bool, luna: [f32; 12] }
 
 fn paso(a: f64, b: f64, x: f64) -> f64 { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
 
@@ -40,22 +40,39 @@ impl Sesion {
         let full = g.sube8(&f.px, f.w, f.h); let mut e = g.enc(); let (pw, ph) = tam(lado as f32); let proxy = g.tex(pw, ph); g.escala(&mut e, &full, &proxy, true, f.p3);
         g.envia(e); drop(full); let mut e = g.enc(); let (bw, bh) = tam(1024.); let base = g.tex(bw, bh); g.escala(&mut e, &proxy, &base, true, false); let blur = g.tex_mips(bw, bh); g.copia(&mut e, &base, &blur); g.mips(&mut e, &blur);
         let (sw, sh) = tam(96.); let s = g.tex(sw, sh); g.escala(&mut e, &proxy, &s, true, false); let (stats, piel) = g.lee8(e, &s, sw, sh, false, estadisticas)?;
-        Ok(Sesion { g, w: f.w, h: f.h, p3: f.p3, datos_foto: bytes, proxy, media: None, blur, mini: None, stats, piel, luts: vec![], luna: None, persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_media: Default::default(), looks_mini: Default::default(), ruidos: Default::default(), salidas: vec![], carrera: None, polvo: None, reducida })
+        Ok(Sesion { g, w: f.w, h: f.h, p3: f.p3, datos_foto: bytes, proxy, media: None, blur, mini: None, stats, piel, luts: vec![], luna: None, senalada: None, ajustes_luna: vec![], persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_media: Default::default(), looks_mini: Default::default(), ruidos: Default::default(), salidas: vec![], carrera: None, polvo: None, reducida })
     }
 
-    /// La tabla del filtro y cómo dejar la luna de la foto (si hay) para ese filtro.
-    fn lut(&mut self, e: &Edicion) -> R<Option<(Tex, [f32; 8])>> {
-        let Some(id) = e.filtro.as_deref() else { return Ok(None) }; let k = format!("{id}|{:.1}|{:.1}", e.car, e.cal); if let Some(t) = self.luts.iter().find(|x| x.0 == k) { return Ok(Some((t.1.clone(), t.2))); }
-        let Some(tabla) = datos().tabla(id, e.car, e.cal) else { return Ok(None) }; let l = self.la_luna()?.map_or([0.; 8], |l| l.ajusta(&tabla));
-        let t = self.g.tabla(&tabla); if self.luts.len() > 11 { self.luts.remove(0); } self.luts.push((k, t.clone(), l)); Ok(Some((t, l)))
+    /// La tabla del filtro: en la gráfica y en números (los usa la cuenta de la luna).
+    fn lut(&mut self, e: &Edicion) -> R<Option<(Tex, Arc<Vec<u8>>)>> {
+        let Some(id) = e.filtro.as_deref() else { return Ok(None) }; let k = format!("{id}|{:.1}|{:.1}", e.car, e.cal); if let Some(t) = self.luts.iter().find(|x| x.0 == k) { return Ok(Some((t.1.clone(), t.2.clone()))); }
+        let Some(tabla) = datos().tabla(id, e.car, e.cal) else { return Ok(None) }; let (t, n) = (self.g.tabla(&tabla), Arc::new(tabla));
+        if self.luts.len() > 11 { self.luts.remove(0); } self.luts.push((k, t.clone(), n.clone())); Ok(Some((t, n)))
     }
-    /// La luna se busca una vez por foto, al poner el primer filtro.
-    pub fn la_luna(&mut self) -> R<Option<Luna>> {
-        if self.luna.is_none() {
-            let k = (768. / self.w.max(self.h) as f32).min(1.); let (w, h) = (((self.w as f32 * k).round() as u32).max(1), ((self.h as f32 * k).round() as u32).max(1));
-            let t = self.g.tex(w, h); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); self.luna = Some(self.g.lee8(e, &t, w, h, false, |p| luna::busca(p, w as usize, h as usize))?);
-        }
-        Ok(self.luna.flatten())
+    /// Mira la foto en pequeño, en 8 bits.
+    fn mira_foto<T>(&self, lado: u32, f: impl FnOnce(&[u8], usize, usize) -> T) -> R<T> {
+        let k = (lado.min(self.proxy.w.max(self.proxy.h)) as f32 / self.w.max(self.h) as f32).min(1.); let (w, h) = (((self.w as f32 * k).round() as u32).max(1), ((self.h as f32 * k).round() as u32).max(1));
+        let t = self.g.tex(w, h); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); self.g.lee8(e, &t, w, h, false, |p| f(p, w as usize, h as usize))
+    }
+    /// La luna que encuentra la app (si hay): se busca una vez por foto, cuando hace falta.
+    pub fn la_luna(&mut self) -> R<Option<Luna>> { if self.luna.is_none() { self.luna = Some(self.mira_foto(luna::LADO, luna::busca)?); } Ok(self.luna.flatten()) }
+    /// La luna de esta edición: la que ha señalado el usuario o, si no ha señalado ninguna, la que encuentra la app.
+    pub fn luna_de(&mut self, e: &Edicion) -> R<Option<Luna>> {
+        let Some(en) = e.luna_en else { return self.la_luna() }; if let Some((a, l)) = &self.senalada { if *a == en { return Ok(*l); } }
+        let l = self.mira_foto(luna::LADO_TOCA, |p, w, h| luna::toca(p, w, h, en[0], en[1]))?; self.senalada = Some((en, l)); self.ajustes_luna.clear(); Ok(l)
+    }
+    /// La que hay donde se toca. Si es la misma que ya veía la app, no hace falta apuntar el sitio.
+    pub fn toca_luna(&mut self, x: f32, y: f32) -> R<Option<(Luna, Option<[f32; 2]>)>> {
+        let en = [x, y].map(|v| (v * 10_000.).round() / 10_000.); let largo = self.w.max(self.h) as f32;
+        if let Some(l) = self.la_luna()? { if ((l.x - en[0]) * self.w as f32).hypot((l.y - en[1]) * self.h as f32) < 1.25 * l.r * largo { return Ok(Some((l, None))); } }
+        Ok(self.luna_de(&Edicion { luna_en: Some(en), ..Default::default() })?.map(|l| (l, Some(en))))
+    }
+    /// Los números de la luna para el sombreador (ceros si no hay luna o si el control está a 0). `tabla` = la del filtro de VSCO, si lleva.
+    fn numeros_luna(&mut self, e: &Edicion, tabla: Option<&[u8]>) -> R<[f32; 12]> {
+        let valor = e.valor_luna(); if valor <= 0. { return Ok([0.; 12]); } let Some(l) = self.luna_de(e)? else { return Ok([0.; 12]) };
+        let mezcla = e.fuerza.clamp(0., 1.); let tabla = tabla.filter(|_| mezcla > 0.); let k = format!("{:?}|{:?}", e.luna_en, tabla.map(|_| (&e.filtro, (mezcla * 120.).round(), (e.car * 10.).round(), (e.cal * 10.).round())));
+        let a = match self.ajustes_luna.iter().find(|x| x.0 == k) { Some(x) => x.1, None => { let a = l.ajusta(tabla, mezcla); if self.ajustes_luna.len() > 300 { self.ajustes_luna.clear(); } self.ajustes_luna.push((k, a)); a } };
+        Ok(l.numeros(a, valor, tabla, mezcla))
     }
     /// Máscara del sujeto (una vez por foto): las personas y, si no hay, un objeto o un animal que destaque sin dudas. En una calle o un paisaje, nada.
     pub fn sujeto(&mut self) -> R<Option<Tex>> { while self.persona.is_none() { self.busca_sujeto(usize::MAX / 2)?; } Ok(self.persona.clone().flatten()) }
@@ -99,7 +116,7 @@ impl Sesion {
             for l in 0..8 { self.g.q.write_texture(wgpu::TexelCopyTextureInfo { mip_level: l, ..t.t.as_image_copy() }, &a, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: None }, wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 });
                 let (o, m) = (n as usize, n as usize / 2); let mut b = vec![0u8; m * m * 4]; for y in 0..m { for x in 0..m { for c in 0..4 { let i = |dx: usize, dy: usize| a[((y * 2 + dy) * o + x * 2 + dx) * 4 + c] as u32; b[(y * m + x) * 4 + c] = ((i(0, 0) + i(1, 0) + i(0, 1) + i(1, 1) + 2) / 4) as u8; } } } a = b; n /= 2; }
             self.polvo = Some((s, t)); } self.polvo.as_ref().map(|p| p.1.clone()) } else { None };
-        Ok(Extra { lut: None, grano: None, dz, dzg, polvo, marco, borde: false, vivos: false, luna: [0.; 8] })
+        Ok(Extra { lut: None, grano: None, dz, dzg, polvo, marco, borde: false, vivos: false, luna: [0.; 12] })
     }
 
     /// El revelado (ImageEngine.run) de un trozo de la salida.
@@ -107,7 +124,7 @@ impl Sesion {
     fn revela(&self, enc: &mut wgpu::CommandEncoder, src: &Tex, e: &Edicion, tope: Tope, l: Lugar, x: &Extra, dst: &Tex, tz: Trozo) -> R<()> {
         let (sl, full) = (src.w.max(src.h) as f32, self.w.max(self.h) as f32); let b = |v: bool| v as i32 as f32; let curvas = e.tabla_curvas(); let s = self.stats;
         let (gl, gg) = x.grano.as_ref().map_or((0., 1.), |g| (g.lod, g.gain)); let (dl, dg) = x.dzg.as_ref().map_or((0., 1.), |g| (g.lod, g.gain));
-        let mut ex = [0f32; 56]; ex[48..].copy_from_slice(&x.luna); ex[..48].copy_from_slice(&[if x.lut.is_some() { e.fuerza } else { 0. }, tope.0, tope.1, tope.2, s[0], s[1], s[2], s[3], b(e.hsl()), 0., 1., 1., b(curvas.is_some()), (sl / self.blur.w.max(self.blur.h) as f32).log2(), gl, gg, full / sl, l.reflong,
+        let mut ex = [0f32; 60]; ex[48..].copy_from_slice(&x.luna); ex[..48].copy_from_slice(&[if x.lut.is_some() { e.fuerza } else { 0. }, tope.0, tope.1, tope.2, s[0], s[1], s[2], s[3], b(e.hsl()), 0., 1., 1., b(curvas.is_some()), (sl / self.blur.w.max(self.blur.h) as f32).log2(), gl, gg, full / sl, l.reflong,
             l.w as f32, l.h as f32, l.m[0], l.m[1], l.m[2], l.m[3], l.ox, l.oy, self.piel, dl, dg, (polvo::LADO as f32 / l.w.max(l.h) as f32).log2().max(0.), if x.marco { l.cw as f32 } else { 0. }, if x.marco { l.ch as f32 } else { 0. },
             1., 1., 1., b(x.marco), b(x.marco && x.borde), 1., 0.6, 0.15, b(x.dz.is_some()), 0., 0., 0., b(x.vivos), 0., 0., 0.]);
         let id: Vec<f32>; let cv = match &curvas { Some(c) => c, None => { id = (0..768).map(|i| (i % 256) as f32 / 255.).collect(); &id } }; let ly = [0f32; 68]; let hb = datos().hdr_base(e.filtro.as_deref());
@@ -119,7 +136,7 @@ impl Sesion {
 
     fn look(&mut self, tipo: Tipo, src: &Tex, e: &Edicion, tope: Tope, esc: f32, modo: Modo, w: u32, h: u32, esc_sal: f64, marco: bool) -> R<(Hecho, Tex)> {
         let mini = modo == Modo::Mini;
-        let mut sg = e.clone(); sg.pon("grain", 0.); let l = self.lugar(e, esc, false, marco); let mut x = self.extra(&sg, esc as f64, mini, marco && con_marco(e))?; x.borde = false;
+        let mut sg = e.clone(); sg.pon("grain", 0.); let l = self.lugar(e, esc, false, marco); let mut x = self.extra(&sg, esc as f64, mini, marco && con_marco(e))?; x.borde = false; x.luna = self.numeros_luna(e, None)?;
         let pre = self.salida(true, l.cw, l.ch); let mut enc = self.g.enc(); self.revela(&mut enc, src, &sg, tope, l, &x, &pre, Trozo { x: 0, y: 0, w: l.cw, h: l.ch, p3: false })?; self.g.envia(enc);
         let ug = self.pon_grano(e, esc_sal)?.map(|g| (g, (1. / esc_sal) as f32, (self.largo_recorte(e) / 4032.).powf(-0.33).clamp(0.5, 2.5)));
         let suav = if e.p("dzBlur") > 0. { let r = e.geo.recorte(self.w as f32, self.h as f32, false); (0.045 * e.p("dzBlur") * self.w.max(self.h) as f32 / r.0.max(1.)).min(0.08) } else { 0. };
@@ -135,7 +152,7 @@ impl Sesion {
         if let Some(t) = Tipo::de(e.filtro.as_deref()) {
             if !todo { let (hecho, pre) = self.look(t, &src, &e, tope, esc, modo, l.cw, l.ch, esc as f64, marco)?; let mut enc = self.g.enc(); self.looks.acaba(self.g, &mut enc, &hecho, &pre, &dst, l.cw, l.ch, tz)?; return Ok((enc, dst)); }
         }
-        let lut = self.lut(&e)?; let mut x = self.extra(&e, esc as f64, mini, marco && !todo && con_marco(&e))?; if let Some((t, l)) = &lut { x.lut = Some(t); x.luna = *l; } x.borde = true; x.grano = self.pon_grano(&e, esc as f64)?; x.vivos = self.p3;
+        let lut = self.lut(&e)?; let mut x = self.extra(&e, esc as f64, mini, marco && !todo && con_marco(&e))?; x.luna = self.numeros_luna(&e, lut.as_ref().map(|l| &l.1[..]))?; if let Some((t, _)) = &lut { x.lut = Some(t); } x.borde = true; x.grano = self.pon_grano(&e, esc as f64)?; x.vivos = self.p3;
         let mut enc = self.g.enc(); self.revela(&mut enc, &src, &e, tope, l, &x, &dst, tz)?; Ok((enc, dst))
     }
 
@@ -170,7 +187,7 @@ impl Sesion {
         let f = foto::cabe(foto::abre(&self.datos_foto)?, self.g.max_tex).0; let src = self.g.sube8(&f.px, f.w, f.h); drop(f);
         let (e, tope) = e0.efectiva(); let l = self.lugar(&e, 1., false, true); let (w, h) = (l.cw, l.ch); let tipo = Tipo::de(e.filtro.as_deref()); let marco = con_marco(&e);
         let hecho = match tipo { Some(t) => { let p = self.proxy.clone(); let esc = p.w as f32 / self.w as f32; Some(self.look(t, &p, &e, tope, esc, Modo::Vista, w, h, 1., true)?.0) } None => None };
-        let mut er = e.clone(); if tipo.is_some() { er.pon("grain", 0.); } let lut = self.lut(&e)?; let mut x = self.extra(&er, 1., false, marco)?; if let Some((t, l)) = &lut { x.lut = Some(t); x.luna = *l; } x.vivos = self.p3 && tipo.is_none(); x.grano = self.pon_grano(&er, 1.)?;
+        let mut er = e.clone(); if tipo.is_some() { er.pon("grain", 0.); } let lut = self.lut(&e)?; let mut x = self.extra(&er, 1., false, marco)?; x.luna = self.numeros_luna(&er, lut.as_ref().map(|l| &l.1[..]))?; if let Some((t, _)) = &lut { x.lut = Some(t); } x.vivos = self.p3 && tipo.is_none(); x.grano = self.pon_grano(&er, 1.)?;
         const P: u32 = 2048; let (tw, th) = (P.min(w), P.min(h)); let a = self.g.tex(tw, th); let b = hecho.as_ref().map(|_| self.g.tex(tw, th)); let mut out = vec![0u8; w as usize * h as usize * 3];
         for y in (0..h).step_by(P as usize) { for xx in (0..w).step_by(P as usize) {
             let (cw, ch) = (P.min(w - xx), P.min(h - y)); let tz = Trozo { x: xx, y, w, h, p3: self.p3 }; let mut enc = self.g.enc(); self.revela(&mut enc, &src, &er, tope, l, &x, &a, tz)?; let mut t = &a;

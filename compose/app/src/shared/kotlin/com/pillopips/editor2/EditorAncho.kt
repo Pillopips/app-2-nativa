@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Lienzo(m, Modifier.fillMaxSize(), cam, PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 34.dp), true)
                 Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(30.dp).background(if (cam.z > 1f) D.fondo.copy(alpha = 0.72f) else Color.Transparent).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Texto(if (m.ocupado && m.ancho == 0) "" else "${m.ancho} × ${m.alto} · ${m.foto.nombre.substringAfterLast('.', "").uppercase()}", 12f, D.apagado); Texto(if (m.comparando) "Foto original" else if (m.recortando) "Arrastra las esquinas o mueve el marco" else "Rueda: ampliar · Doble clic: 250 %", 12f, D.apagado) }
+                    Texto(if (m.ocupado && m.ancho == 0) "" else "${m.ancho} × ${m.alto} · ${m.foto.nombre.substringAfterLast('.', "").uppercase()}", 12f, D.apagado); Texto(if (m.comparando) "Foto original" else if (m.recortando) "Arrastra las esquinas o mueve el marco" else if (m.lunaAbierta) "Clic: señalar la luna · Rueda: ampliar" else "Rueda: ampliar · Doble clic: 250 %", 12f, D.apagado) }
             }
             RayaV(); Preajustes(m)
         }
@@ -109,6 +109,10 @@ private fun bits(e: Edicion, ids: List<String>) = e.tocado(ids)
     de("Luz", listOf("exposure" to "Exposición", "contrast" to "Contraste", "highlights" to "Altas luces", "shadows" to "Sombras", "whites" to "Blancos", "blacks" to "Negros"))
     de("Color", listOf("temp" to "Temperatura", "tint" to "Matiz", "saturation" to "Saturación", "vibrance" to "Vibrance", "skin" to "Tono de piel", "skinRange" to "Alcance de la piel"))
     de("Detalle", listOf("sharpen" to "Afilar", "clarity" to "Claridad"))
+    Seccion("Luna", e.conLuna) { ControlLuna(m, false) { BarraLibre(m, "Intensidad", e.valorLuna, 0f, 12f, LUNA) { x, v -> x.copy(luna = v) } }
+        BotonTexto("Restablecer la luna", color = D.suave, alto = 28.dp, si = e.conLuna) { m.restableceLuna() } }
+    // (el de la luna no se queda abierto de una foto a otra: mientras lo está, la foto se ve sin marco y un clic la señala)
+    DisposableEffect(Unit) { onDispose { Estudio.abiertas.remove("Luna") } }
     Seccion("Grano", bits(e, Datos.granoIds)) { val g = Datos.granos.firstOrNull { it.p.all { (k, x) -> kotlin.math.abs(e.ve(k) - x) < 0.006f } }; var fino by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Texto("Tipo", 13f, D.suave, m = Modifier.width(104.dp)); Desplegable(g?.nombre ?: if (e.ve("grain") > 0f) "A tu gusto" else "Elige un tipo", Datos.granos.map { it.nombre to it.nombre }, g?.nombre, alto = 28.dp, base = D.boton) { n -> Datos.granos.firstOrNull { it.nombre == n }?.let { m.pon(m.edicion.copy(fGrain = 0f).con(it.p)) } } }
         BarraAjuste(m, "grain", "Intensidad"); BarraAjuste(m, "grainSize", "Tamaño"); BarraAjuste(m, "grainColor", "Color")
@@ -153,11 +157,11 @@ private fun bits(e: Edicion, ids: List<String>) = e.tocado(ids)
     }
     if (st > 0) { Raya(); Seccion("Medidas", bits(e, listOf("frThick", "frRound", "frShadow", "frRough"))) { BarraAjuste(m, "frThick", "Grosor"); BarraAjuste(m, "frRound", "Esquinas"); BarraAjuste(m, "frShadow", "Sombra"); if (st >= 6) { BarraAjuste(m, "frRough", "Irregularidad"); SemillaAncha(m, "frSeed", "Variante") } } }
 }
-private fun cuenta(e: Edicion): String { val n = e.v.size + (if (e.curvas.any { it != RECTA }) 1 else 0); return listOfNotNull(e.filtro?.let { Datos.todos[it]?.nombre }, if (n == 1) "1 ajuste" else if (n > 1) "$n ajustes" else null).joinToString(" · ") }
+private fun cuenta(e: Edicion): String { val n = e.v.size + (if (e.curvas.any { it != RECTA }) 1 else 0) + (if (e.luna != null) 1 else 0); return listOfNotNull(e.filtro?.let { Datos.todos[it]?.nombre }, if (n == 1) "1 ajuste" else if (n > 1) "$n ajustes" else null).joinToString(" · ") }
 @Composable private fun FormulasAncho(m: Modelo, nueva: () -> Unit) = Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(6.dp)) {
     BotonBlanco("Guardar esta edición como fórmula", Modifier.fillMaxWidth(), 38.dp, !m.edicion.limpia, nueva)
     if (Estudio.formulas.isEmpty()) Texto("Una fórmula guarda todos los ajustes de una foto para ponerlos en otras con un clic.", 13f, D.apagado, lineas = 3, renglon = 19f, m = Modifier.padding(top = 10.dp))
-    Estudio.formulas.forEach { q -> Row(Modifier.fillMaxWidth().height(48.dp).pulsa(true, Color(0xff1f1f22)) { m.pon(q.edicion.copy(geo = m.edicion.geo)) }.padding(start = 12.dp, end = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Estudio.formulas.forEach { q -> Row(Modifier.fillMaxWidth().height(48.dp).pulsa(true, Color(0xff1f1f22)) { m.pon(q.edicion.para(m.edicion)) }.padding(start = 12.dp, end = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Texto(q.nombre); Texto(cuenta(q.edicion), 12f, D.apagado) }; BotonDibujo(Dibujos.equis, "Borrar la fórmula", 28.dp, 28.dp, 14.dp, color = D.apagado) { Estudio.formulas.remove(q); Estudio.guardaPrefs() } } }
 }
 

@@ -60,7 +60,7 @@ object Datos {
     val herramientas = listOf(
         Herramienta("crop", "Ajustar", "i-crop", emptyList()), Herramienta("exposure", "Exposición", "t-exp"), Herramienta("contrast", "Contraste", "t-contrast"), Herramienta("sharpen", "Afilar", "t-sharp"),
         Herramienta("clarity", "Claridad", "t-clar"), Herramienta("saturation", "Saturación", "t-sat"), Herramienta("vibrance", "Vibrance", "t-vib"), Herramienta("highlights", "Altas luces", "t-high"), Herramienta("shadows", "Sombras", "t-shadows"),
-        Herramienta("whites", "Blancos", "t-whites"), Herramienta("blacks", "Negros", "t-blacks"), Herramienta("wb", "Balance de blancos", "t-temp", listOf("temp", "tint")), Herramienta("skinT", "Tono de piel", "t-skin", listOf("skin", "skinRange")),
+        Herramienta("whites", "Blancos", "t-whites"), Herramienta("blacks", "Negros", "t-blacks"), Herramienta("luna", "Luna", "t-moon", emptyList()), Herramienta("wb", "Balance de blancos", "t-temp", listOf("temp", "tint")), Herramienta("skinT", "Tono de piel", "t-skin", listOf("skin", "skinRange")),
         Herramienta("vignette", "Estampa", "t-vig"), Herramienta("grainT", "Grano", "i-grain", granoIds), Herramienta("fade", "Descoloración", "t-fade"), Herramienta("rolloff", "Suavizar luces", "t-roll"), Herramienta("split", "Tono dividido", "t-split", divididoIds),
         Herramienta("borders", "Bordes", "i-frame", marcoIds), Herramienta("hsl", "HSL", "t-hsl", hslIds), Herramienta("curves", "Curvas", "i-curves", emptyList()))
 

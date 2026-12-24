@@ -1,6 +1,6 @@
 [package]
 name = "editor2"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Motor de Editor 2 para Android y PC: las mismas cuentas que la app de iPhone, sobre wgpu"
 

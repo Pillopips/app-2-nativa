@@ -35,13 +35,15 @@ import kotlin.random.Random
 @Composable fun PanelFoco(m: Modelo, f: Foco, no: () -> Unit, si: () -> Unit) = Column(Modifier.fillMaxWidth()) {
     var idx by remember(f) { mutableStateOf(0) }
     Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(top = 8.dp)) {
-        when (f.tipo) { "strength" -> Intensidad(m); "hsl" -> Hsl(m, idx) { idx = it }; "split" -> Dividido(m, idx) { idx = it }; "grain" -> PanelGrano(m); "borders" -> Bordes(m); "crop" -> Recorte(m); "curves" -> Curvas(m, idx) { idx = it }; else -> Sueltos(m, f) }
+        when (f.tipo) { "strength" -> Intensidad(m); "hsl" -> Hsl(m, idx) { idx = it }; "split" -> Dividido(m, idx) { idx = it }; "grain" -> PanelGrano(m); "borders" -> Bordes(m); "crop" -> Recorte(m); "curves" -> Curvas(m, idx) { idx = it }
+            "luna" -> ControlLuna(m, true) { val x = m.edicion.valorLuna; Deslizador(null, x, 0f, 12f, LUNA, if (x < 0.05f) "0" else "%.1f".format(java.util.Locale.ROOT, x).replace('.', ','), null, { m.fija() }) { m.cambia(m.edicion.copy(luna = Math.round(it * 10) / 10f)) } }
+            else -> Sueltos(m, f) }
     }
-    val e = m.edicion; val on = when (f.tipo) { "strength" -> e.fuerza != 1f || e.caracter != 0f || e.calidez != 0f || e.fxBlur != 1f || e.fxPal != 0 || e.fxGrain != 1f || e.fxSharp != Datos.nitido(e.filtro) || e.fxSil != 0f; "crop" -> !e.geo.recta; "curves" -> e.curvas.any { it != RECTA }; else -> e.tocado(f.ids) }
+    val e = m.edicion; val on = when (f.tipo) { "strength" -> e.fuerza != 1f || e.caracter != 0f || e.calidez != 0f || e.fxBlur != 1f || e.fxPal != 0 || e.fxGrain != 1f || e.fxSharp != Datos.nitido(e.filtro) || e.fxSil != 0f; "crop" -> !e.geo.recta; "curves" -> e.curvas.any { it != RECTA }; "luna" -> e.conLuna; else -> e.tocado(f.ids) }
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Boton("i-x", 26.dp, caja = 52.dp, f = no)
         // tocar el nombre restablece la herramienta
-        Row(Modifier.height(36.dp).clip(CircleShape).background(C.alto2).toca { m.pon(when (f.tipo) { "strength" -> e.conFiltro(e.filtro); "crop" -> e.copy(geo = Geo()); "curves" -> e.copy(curvas = List(4) { RECTA }); else -> e.sin(f.ids) }) }.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { if (on) Icono("i-reset", 15.dp, C.texto, 2f); Texto(f.titulo, 14f, peso = FontWeight.SemiBold) }
+        Row(Modifier.height(36.dp).clip(CircleShape).background(C.alto2).toca { if (f.tipo == "luna") m.restableceLuna() else m.pon(when (f.tipo) { "strength" -> e.conFiltro(e.filtro); "crop" -> e.copy(geo = Geo()); "curves" -> e.copy(curvas = List(4) { RECTA }); else -> e.sin(f.ids) }) }.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { if (on) Icono("i-reset", 15.dp, C.texto, 2f); Texto(f.titulo, 14f, peso = FontWeight.SemiBold) }
         Boton("i-check", 26.dp, caja = 52.dp, f = si)
     }
 }

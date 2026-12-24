@@ -1,5 +1,5 @@
 # Compara el motor de Android y PC con el código ORIGINAL del iPhone (los .metal ejecutados en el procesador, tools/procesador).
-#   python3 ../../tools/procesador/build.py ; cargo build --release ; python3 comparar.py foto1.png [foto2.png …]
+#   python3 ../../tools/procesador/build.py ; cargo build --release ; python3 comparar.py foto1.png [foto2.png …]          (--filtros: los 217; --luna: fotos con luna)
 # Las fotos, de menos de 1024 px: así la vista previa, el desenfoque y la foto tienen el mismo tamaño y no entra en juego cómo se reduce.
 import os, sys, json, subprocess, math
 from PIL import Image
@@ -78,8 +78,9 @@ def original(a, e):
     if marco and o['frFit'] > .5:
         T = min(ow, oh) * (.012 + .2 * o['frThick']); x, p, b = {2: (.85, .85, 2.89), 3: (1.7,) * 3, 4: (1.1, 1.1, 3.6), 5: (1.3,) * 3, 6: (1.25,) * 3, 7: (1, 1, 1.9), 9: (1.9, .35, .35) if oh > ow else (.35, 1.9, 1.9)}.get(round(o['frStyle']), (1, 1, 1)); cw, ch = math.floor(ow + 2 * x * T + .5), math.floor(oh + (p + b) * T + .5)
         if o['frFit'] > 1.5: cw = ch = max(cw, ch)
-    es = fid and not fid.startswith(('look:', 'fx:')); lt = None; I = e.get('strength', 1); mn = [0] * 12
-    if es: t = lut(fid, e.get('fChar', 0), e.get('fWarm', 0)); lt = Tex(t.reshape(625, 25, 4)); mn = luna.extra(luna.busca(luna.reduce(a)), t[:, :3] * 255, e.get('moon', luna.EMPIEZA * min(1, 4 * I)), I)          # (mientras luna.rs siga en la 0.42, una foto con luna no sale igual)
+    es = fid and not fid.startswith(('look:', 'fx:')); lt = None; I = e.get('strength', 1); ve = e.get('moon', luna.EMPIEZA * min(1, 4 * I) if es else 0); T_ = None
+    if es: t = lut(fid, e.get('fChar', 0), e.get('fWarm', 0)); lt = Tex(t.reshape(625, 25, 4)); T_ = t[:, :3] * 255
+    mn = luna.extra((luna.toca(luna.reduce(a, 2048), *e['moonAt']) if 'moonAt' in e else luna.busca(luna.reduce(a))) if ve > 0 else None, T_, ve, I)
     gt = grano(o, L) if o['grain'] > 0 else None; cv = e.get('curves'); tb = [i % 256 / 255 for i in range(768)]
     if cv: f = [curva(cv.get(k, [[0, 0], [1, 1]])) for k in 'mrgb']; cl = lambda v: min(1, max(0, v)); tb = [cl(f[1 + i // 256](cl(f[0](i % 256 / 255)))) for i in range(768)]
     hsl = any(abs(o[q]) > .001 for q in o if q.startswith('hsl')); X = [e.get('strength', 1) if es else 0, *cap, *st, hsl, 0, 1, 1, bool(cv), 0, 0, 1, 1, L, ow, oh, *m, 0, 0, piel, 0, 1, 0, cw if marco else 0, ch if marco else 0, 1, 1, 1, marco, marco, 1, .6, .15] + [0] * 8 + mn
@@ -92,10 +93,17 @@ CASOS = {'sin ajustes': {}, 'luz': G(exposure=.4, contrast=.3, highlights=-.4, s
     'curvas': dict(curves=dict(m=[[0, .05], [.3, .22], [.7, .8], [1, .97]], r=[[0, 0], [.5, .56], [1, 1]])), 'girar y recortar': dict(geo=dict(angle=7, aspect='1:1', flip=True)), 'giro 90': dict(geo=dict(quarter=1)),
     'marco liso': G(frStyle=1, frFit=1), 'polaroid': G(frStyle=2, frFit=1, frShadow=.4), 'tinta': G(frStyle=6, frSeed=12), 'película 35': G(frStyle=8, frSeed=5, frFit=2)}
 
+# una foto con luna (con --luna, y con --filtros los 217): el control en varios sitios, sin filtro, con un look de película, con otra intensidad y señalada
+LUNA = {f'luna {k}': e for k, e in {'sin filtro': dict(moon=8), 'sin filtro, a 12': dict(moon=12), 'a 0': dict(filterId='Agfa AU1', moon=0), 'a 3,5': dict(filterId='Agfa AU1', moon=3.5), 'a 12': dict(filterId='Agfa AU1', moon=12), 'intensidad 0,4': dict(filterId='P5 (VSCO)', strength=.4), 'intensidad 0,1': dict(filterId='P5 (VSCO)', strength=.1),
+    'carácter': dict(filterId='Agfa AU1', fChar=3, fWarm=2), 'look': dict(filterId='look:film:Portra 400', moon=10, values=dict(grain=-1)), 'girada': dict(filterId='Agfa AU1', geo=dict(angle=7, aspect='1:1', flip=True)), 'marco': dict(filterId='Agfa AU1', values=dict(frStyle=2, frFit=1)), 'dreamy': dict(filterId='Agfa AU1', values=dict(dream=.6, glow=.4))}.items()}
+
 def nuestro(foto, e):
     f = f'/tmp/e2-{os.getpid()}.png'; r = subprocess.run([A + '/../target/release/editor2-prueba', foto, f, json.dumps(e)], capture_output=True, text=True)
     if r.returncode: print(r.stderr[-800:]); sys.exit(1)
     return cv2.imread(f)[..., ::-1].astype(np.float32) / 255
+def varias(foto, l):            # muchas ediciones de la misma foto de una vez
+    f = f'/tmp/e2-{os.getpid()}.png'; r = subprocess.run([A + '/../target/release/editor2-prueba', foto, f, json.dumps(l)], capture_output=True, text=True); assert not r.returncode, r.stderr[-800:]
+    return [cv2.imread(f.replace('.png', f'-{i}.png'))[..., ::-1].astype(np.float32) / 255 for i in range(len(l))]
 def mide(n, a, b, peor):
     if a.shape != b.shape: print(f'  {n:26s} TAMAÑOS DISTINTOS', a.shape, b.shape); peor.append((99, n)); return
     d = np.abs(np.round(a * 255) - np.round(b * 255)); peor.append((d.mean(), n)); print(f'  {n:26s} media {d.mean():.3f}   99,9 % por debajo de {np.quantile(d, .999):.0f}   máximo {d.max():.0f}')
@@ -103,6 +111,12 @@ if __name__ == '__main__':
     peor = []; todos = '--filtros' in sys.argv
     for foto in [x for x in sys.argv[1:] if not x.startswith('--')]:
         a = lee(foto); print(os.path.basename(foto))
+        if '--luna' in sys.argv:
+            dj = os.path.dirname(os.path.abspath(foto)) + '/donde.json'; w = json.load(open(dj)).get(os.path.basename(foto)[:-4]) if os.path.exists(dj) else None
+            for n, e in LUNA.items(): mide(n, original(a, e), nuestro(foto, e), peor)
+            if w: e = dict(filterId='Agfa AU1', moon=10, moonAt=w[:2]); mide('luna señalada', original(a, e), nuestro(foto, e), peor)
+            if todos: l = [dict(filterId=i['id']) for i in FIL]; [mide(e['filterId'], original(a, e), b, peor) for e, b in zip(l, varias(foto, l))]
+            continue
         for n, e in CASOS.items(): mide(n, original(a, e), nuestro(foto, e), peor)
         ids = [f['id'] for f in FIL]; ids = ids if todos else ids[::24]
         for i in ids: mide(i, original(a, dict(filterId=i)), nuestro(foto, dict(filterId=i)), peor)
