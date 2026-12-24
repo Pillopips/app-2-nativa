@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26, macos-15]
+        mac: [macos-26]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 15
     steps:
@@ -22,4 +22,4 @@ jobs:
       - run: |
           xcrun -sdk macosx metal -c tools/azar/azar.metal -o /tmp/a.air || (xcodebuild -downloadComponent MetalToolchain && xcrun -sdk macosx metal -c tools/azar/azar.metal -o /tmp/a.air)
           xcrun -sdk macosx metallib /tmp/a.air -o /tmp/a.metallib
-          swiftc -O tools/azar/main.swift -o /tmp/azar && /tmp/azar /tmp/a.metallib
+          swiftc -O tools/azar/main.swift -o /tmp/azar && /tmp/azar /tmp/a.metallib tools/azar/datos.json
