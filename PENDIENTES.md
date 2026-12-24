@@ -47,7 +47,7 @@ Sin hacer nada más:
 
 ## Funciones grandes
 - **Android y PC:** publicada la 0.6. Los detalles están en `ESTADO.md`. Falta, por orden:
-  1. **Volver a medir en el Redmi con la 0.6** (el usuario no llegó a medir la 0.4) (Más → Medir la velocidad; ahora dice en qué se va el tiempo). Hechos los arreglos: ver «Velocidad» en `ESTADO.md`. Para comparar, la 0.3 (Mali-G68, foto 5214 × 6952, vista 1632): sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s), Impreso arcoíris 770, exportar 3,4–3,6 s. Si aún va justo, mirar qué parte manda antes de tocar nada. En el PC (3070) ya iba sobrado.
+  1. ~~Medir en el Redmi.~~ Medido con la 0.6 el 24-12-2026; la tabla, en «Velocidad» de `ESTADO.md`. Editar con filtros ya va fluido. Dream e Impreso siguen justos al mover un control (de 78 a 249 ms por vista): afinarlos después de Capas y Pincel, o antes si al usuario le molesta.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. Capas, Doble exposición y Pincel.
   4. HDR (JPG «Ultra HDR», y el que traen los HEIC del iPhone) y RAW.

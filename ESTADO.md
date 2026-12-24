@@ -19,7 +19,7 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** que el usuario pruebe la 0.6 en el Redmi y en el PC y mida la velocidad en el Redmi, y el orden nuevo y la luna en su iPhone. Después, según lo que salga, la velocidad o Capas, Doble exposición y Pincel en Android y PC. Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe la 0.6 en el Redmi y en el PC (la velocidad del Redmi ya está medida y va bien), y el orden nuevo y la luna en su iPhone. Después, Capas, Doble exposición y Pincel en Android y PC. Los detalles, en `PENDIENTES.md`.
 
 **Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
 
@@ -61,10 +61,24 @@ El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere A
 
 - **Velocidad** (0.4; mismo resultado píxel a píxel, comprobado con 112 ediciones en dos fotos contra el motor de la 0.3):
   - Al traducir los sombreadores, las tablas de números se copiaban enteras por cada píxel. Ahora van en un búfer (hueco 15, «tablas» en `kernels.json`).
-  - `developB` y `developM`: el revelado sin lo que no se usa (LIGEROS en `traductor/metal2glsl.py`); el motor elige. `develop` entero queda para HDR, pincel y capas. En el Android simulado el revelado pasa de 6,0 a 1,3 s; en Windows sin gráfica, de 1,9 a 1,0 s. **Falta medirlo en el Redmi.**
+  - `developB` y `developM`: el revelado sin lo que no se usa (LIGEROS en `traductor/metal2glsl.py`); el motor elige. `develop` entero queda para HDR, pincel y capas. En el Android simulado el revelado pasa de 6,0 a 1,3 s; en Windows sin gráfica, de 1,9 a 1,0 s. En el Redmi, abajo.
   - Al mover un control, si el aparato va lento (más de 45 ms por vista), se revela a la mitad de tamaño y al parar se rehace entera (`Modelo.kt`, `Sesion::vista` con `rapida`).
   - A la persona se la busca a trocitos nada más abrir la foto (`Sesion::adelanta`).
   - Los píxeles vuelven por una memoria con caché aunque wgpu no la dé (`propia` en `gpu.rs`), y se aprovechan texturas y búferes de una vista a otra.
+  - **En el Redmi** (Mali-G68, foto de 5214 × 6952, vista de 1632; milisegundos por vista, y entre paréntesis al mover un control):
+
+    | | 0.3 | 0.6 |
+    |---|---|---|
+    | Sin ajustes | 108 | 11 (4) |
+    | Filtro AU1 | 101 | 13 (4) |
+    | Filtro, ajustes y grano | 103 | 18 (5) |
+    | Dream | 309 | 219 (91) |
+    | Dream 2 | 246 | 147 (78) |
+    | Impreso 70 | 450 | 344 (132) |
+    | Impreso arcoíris | 770 | 680 (249) |
+    | Exportar | 3,4 a 3,6 s | 1,4 a 1,5 s |
+
+    A eso se suman unos 8 ms para pasarla a la pantalla. La primera vez que se pone Impreso, 5,0 s buscando a la persona (con una foto de 1080 × 1920, 2,5 s). Los colores, iguales que en el iPhone (diferencia máxima, 1 de 255).
   - «Medir la velocidad» dice ahora en qué se va el tiempo y cuánto tarda al mover un control. En el PC: abajo a la izquierda en el Estudio, «Editor 2 · versión», con una foto elegida.
 
 - **Luna** (0.5; `luna.rs`, `ControlLuna.kt`): lo mismo que la 0.43 del iPhone, con los mismos nombres en la edición (`moon`, `moonAt`).
