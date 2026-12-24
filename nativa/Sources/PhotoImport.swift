@@ -171,14 +171,20 @@ final class AlbumList: NSObject, ObservableObject, PHPhotoLibraryChangeObserver 
 
 // MARK: - Pantalla de importar
 
-/// Las fotos del iPhone, enteras (sin recortar en cuadrados), en tres columnas como el Estudio. Tocar elige; dos toques abren esa foto.
+/// Las fotos del iPhone, enteras (sin recortar en cuadrados), en tres columnas como el Estudio. Tocar elige; dos toques abren esa foto;
+/// mantenerla pulsada la enseña a pantalla completa (PhotoViewer).
 struct ImportScreen: View {
     let limit: Int
     let done: ([PHAsset]) -> Void
     @StateObject private var albums = AlbumList()
     @State private var picked: [String] = []
     @State private var lastTap: (id: String, at: Date)?
+    @State private var viewing: Viewing?
+    @State private var seen: Int?                 // la última que se ha visto a pantalla completa: al volver, la rejilla la enseña
     @Environment(\.dismiss) private var dismiss
+
+    /// Lo que se está viendo a pantalla completa (con su lista: si la fototeca cambia mientras tanto, no se descoloca).
+    private struct Viewing { let assets: PHFetchResult<PHAsset>; let start: Int }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -215,7 +221,7 @@ struct ImportScreen: View {
                     Text("No hay fotos aquí").font(.system(size: 15)).foregroundStyle(Color.mut)
                     Spacer()
                 } else {
-                    AssetGrid(album: albums.current, assets: a, raws: albums.raws, picked: picked, tap: tap)
+                    AssetGrid(album: albums.current, assets: a, raws: albums.raws, picked: picked, seen: seen, tap: tap, hold: hold)
                         .ignoresSafeArea(edges: .bottom)
                 }
             } else {
@@ -238,6 +244,27 @@ struct ImportScreen: View {
                 .padding(.bottom, 22)
             }
         }
+        .overlay {
+            if let v = viewing {
+                PhotoViewer(assets: v.assets, raws: albums.raws, start: v.start, limit: limit, picked: picked, toggle: { toggle($0.localIdentifier) }, finish: finish) { i in
+                    seen = i
+                    withAnimation(.easeOut(duration: 0.2)) { viewing = nil }
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func hold(_ i: Int) {
+        guard viewing == nil, let a = albums.assets, i < a.count else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        lastTap = nil
+        seen = nil
+        withAnimation(.easeOut(duration: 0.18)) { viewing = Viewing(assets: a, start: i) }
+    }
+
+    private func toggle(_ id: String) {
+        if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else if picked.count < limit { picked.append(id) }
     }
 
     private func tap(_ a: PHAsset) {
@@ -246,7 +273,7 @@ struct ImportScreen: View {
         // dos toques seguidos: esa foto, directa al editor
         if let l = lastTap, l.id == id, Date().timeIntervalSince(l.at) < 0.4, picked.allSatisfy({ $0 == id }) { finish([id]); return }
         lastTap = (id, Date())
-        if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else if picked.count < limit { picked.append(id) }
+        toggle(id)
     }
 
     private func finish(_ ids: [String]) {
@@ -263,18 +290,24 @@ private struct AssetGrid: UIViewControllerRepresentable {
     let assets: PHFetchResult<PHAsset>
     let raws: Set<String>
     let picked: [String]
+    let seen: Int?
     let tap: (PHAsset) -> Void
+    let hold: (Int) -> Void
 
     func makeUIViewController(context: Context) -> AssetGridController { AssetGridController() }
     func updateUIViewController(_ vc: AssetGridController, context: Context) {
         vc.tap = tap
+        vc.hold = hold
         vc.show(album, assets, raws: raws, picked: Set(picked))
+        vc.reveal(seen)
     }
 }
 
 /// Rejilla de tres columnas con huecos de 3:4 y la foto entera dentro (UIKit: aguanta bien fototecas de decenas de miles de fotos).
 final class AssetGridController: UICollectionViewController, UICollectionViewDataSourcePrefetching {
     var tap: (PHAsset) -> Void = { _ in }
+    var hold: (Int) -> Void = { _ in }
+    private var revealed: Int?
     private var album = ""
     private var assets: PHFetchResult<PHAsset>?
     private var raws = Set<String>()
@@ -298,6 +331,23 @@ final class AssetGridController: UICollectionViewController, UICollectionViewDat
         collectionView.contentInset.bottom = 100
         collectionView.prefetchDataSource = self
         collectionView.register(AssetCell.self, forCellWithReuseIdentifier: "foto")
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        press.minimumPressDuration = 0.3               // como en el Estudio
+        collectionView.addGestureRecognizer(press)
+    }
+
+    @objc private func held(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began, let ip = collectionView.indexPathForItem(at: g.location(in: collectionView)) else { return }
+        hold(ip.item)
+    }
+
+    /// Al volver de ver fotos a pantalla completa: si la última no está a la vista, la rejilla va hasta ella.
+    func reveal(_ i: Int?) {
+        guard i != revealed else { return }
+        revealed = i
+        guard let i, i < collectionView.numberOfItems(inSection: 0) else { return }
+        let ip = IndexPath(item: i, section: 0)
+        if !collectionView.indexPathsForVisibleItems.contains(ip) { collectionView.scrollToItem(at: ip, at: .centeredVertically, animated: false) }
     }
 
     override func viewDidLayoutSubviews() {

@@ -147,6 +147,7 @@ final class OwnLookStore: ObservableObject {
         e.geo = Geometry()
         e.layers = e.layers.filter { $0.kind != .photo }      // el look lleva las fugas y el polvo, no las fotos de cada foto
         e.maskVer = 0
+        e.moonAt = []                                          // la luna de otra foto está en otro sitio
         let l = OwnLook(name: name, edit: e)
         looks.insert(l, at: 0)
         save()

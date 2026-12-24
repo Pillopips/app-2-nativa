@@ -26,7 +26,7 @@ enum Features {
 
 /// Herramienta abierta («modo foco»): la foto crece y abajo quedan solo sus controles con ✕ · nombre · ✓.
 struct Focus {
-    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves, layer, brush, crop, grain, history, borders, double }
+    enum Special { case none, strength, hsl, split, frameStyle, frameColor, curves, layer, brush, crop, grain, history, borders, double, moon }
     var title: String
     var items: [ToolItem]
     var options: OptionRow? = nil
@@ -136,7 +136,8 @@ struct EditorScreen: View {
                                 default: model.brushCancel()
                                 }
                             },
-                            brushFraction: CGFloat(model.brushDiameterFraction))
+                            brushFraction: CGFloat(model.brushDiameterFraction),
+                            onTap: focus?.special == .moon ? { model.tapMoon($0) } : nil, mark: model.moonMark)
                 if cropOpen && !model.comparing { CropOverlay(model: model) }
                 if model.busy { ProgressView().tint(.white) }
             }
@@ -168,8 +169,10 @@ struct EditorScreen: View {
         .onChange(of: focus?.special) { s in
             model.cropMode = (s == .crop)
             model.brushOn = (s == .brush)
+            model.moonOn = (s == .moon)
+            if s == .moon { model.lookForMoon(start: true) }
         }
-        .onAppear { model.cropMode = false; model.brushOn = false; showToast(model.info) }
+        .onAppear { model.cropMode = false; model.brushOn = false; model.moonOn = false; showToast(model.info) }
         .onChange(of: model.info) { showToast($0) }
         .onChange(of: prefs.favorites.isEmpty) { empty in if empty && presetCat == "fav" { presetCat = "all" } }
         .confirmationDialog("¿Guardar los cambios?", isPresented: $askExit, titleVisibility: .visible) {
@@ -328,7 +331,7 @@ struct EditorScreen: View {
         let dreamLook = (e.filterId?.hasPrefix("look:dream:") ?? false) || StyleFXKind.from(e.filterId) != nil
         switch t {
         case .presets: return e.filterId != nil && !dreamLook
-        case .tools: return changed(EdTools.allParams, manual: true) || !e.curves.isIdentity || !e.geo.isIdentity
+        case .tools: return changed(EdTools.allParams, manual: true) || toolModified("moon") || !e.curves.isIdentity || !e.geo.isIdentity
         case .effects: return changed(fxIds, manual: true) || dreamLook || !model.caps.isEmpty
         case .formulas: return false
         }
@@ -454,6 +457,7 @@ struct EditorScreen: View {
         switch id {
         case "brush": return model.maskHasStrokes
         case "double": return !model.takes.isEmpty
+        case "moon": return model.edit.moon != nil || !model.edit.moonAt.isEmpty
         case "crop": return !model.edit.geo.isIdentity
         case "curves": return !model.edit.curves.isIdentity
         case "borders": return FrameCanvas.isOn(model.edit)
@@ -467,6 +471,7 @@ struct EditorScreen: View {
         case "brush": open(Focus(title: t.name, items: [], special: .brush))
         case "crop": open(Focus(title: t.name, items: [], special: .crop))
         case "double": open(Focus(title: t.name, items: [], special: .double))
+        case "moon": open(Focus(title: t.name, items: [], special: .moon))
         case "split": open(Focus(title: t.name, items: [], special: .split))
         case "hsl": open(Focus(title: t.name, items: [], special: .hsl))
         case "curves": open(Focus(title: t.name, items: [], special: .curves))
@@ -649,6 +654,8 @@ struct FocusPanel: View {
             bordersContent
         case .double:
             DoubleExposurePanel(model: model, idx: $idx)
+        case .moon:
+            MoonFocus(model: model)
         case .history:
             HistoryPanel(model: model).frame(height: 250).padding(.horizontal, -26)
         case .none:
@@ -1062,6 +1069,7 @@ struct FocusPanel: View {
         case .frameColor: return ids(["frHue", "frSat", "frLum"])
         case .borders: return FrameCanvas.isOn(model.edit)
         case .double: return !model.takes.isEmpty
+        case .moon: return model.edit.moon != nil || !model.edit.moonAt.isEmpty
         case .layer: return true
         case .none: return ids(focus.items.map(\.id) + [focus.options?.id].compactMap { $0 })
         }
@@ -1092,6 +1100,8 @@ struct FocusPanel: View {
             model.reset(EdTools.grainIds); return
         case .brush:
             model.clearMask(); return
+        case .moon:
+            model.resetMoon(); return
         case .history:
             model.resetAll(); return
         case .double:
@@ -1395,6 +1405,9 @@ struct HistoryPanel: View {
             out.append(Row(id: d.id, icon: UIData.icon(d.id, d.label), title: d.label, value: formatValue(e.v[i], d)) {
                 model.edit[i] = d.def; model.commit()
             })
+        }
+        if e.moon != nil || !e.moonAt.isEmpty {
+            out.append(Row(id: "moon", icon: "t-moon", title: "Luna", value: MoonFocus.text(e.moonValue)) { model.edit.moon = nil; model.edit.moonAt = []; model.commit() })
         }
         if !e.curves.isIdentity {
             out.append(Row(id: "curves", icon: "i-curves", title: "Curvas", value: "") { model.edit.curves = CurveSet(); model.commit() })

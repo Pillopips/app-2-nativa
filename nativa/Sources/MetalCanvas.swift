@@ -14,6 +14,8 @@ struct MetalCanvas: UIViewRepresentable {
     var paintMode = false                  // Pincel: un dedo pinta (dos dedos siguen ampliando y moviendo)
     var onPaint: (Int, CGPoint) -> Void = { _, _ in }   // 0 empieza, 1 sigue, 2 termina, 3 se cancela; punto en la foto (0…1, y hacia abajo)
     var brushFraction: CGFloat = 0         // diámetro del pincel (fracción del lado largo de la foto) para dibujar su círculo
+    var onTap: ((CGPoint) -> Void)? = nil  // un toque suelto (solo la herramienta Luna): punto en la foto, como en `onPaint`
+    var mark: MoonMark? = nil              // círculo que se enseña un momento
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -47,8 +49,10 @@ struct MetalCanvas: UIViewRepresentable {
         paint.minimumPressDuration = 0
         paint.allowableMovement = .greatestFiniteMagnitude
         paint.numberOfTouchesRequired = 1
-        for g in [pinch, pan, dbl, hold, paint] as [UIGestureRecognizer] { g.delegate = c; v.addGestureRecognizer(g) }
-        c.pinchG = pinch; c.panG = pan; c.holdG = hold; c.paintG = paint; c.dblG = dbl
+        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tap(_:)))
+        tap.require(toFail: dbl)
+        for g in [pinch, pan, dbl, hold, paint, tap] as [UIGestureRecognizer] { g.delegate = c; v.addGestureRecognizer(g) }
+        c.pinchG = pinch; c.panG = pan; c.holdG = hold; c.paintG = paint; c.dblG = dbl; c.tapG = tap
         let cur = CAShapeLayer()
         cur.fillColor = UIColor.clear.cgColor
         cur.strokeColor = UIColor(red: 0.96, green: 0.86, blue: 0.3, alpha: 1).cgColor
@@ -57,6 +61,14 @@ struct MetalCanvas: UIViewRepresentable {
         cur.opacity = 0
         v.layer.addSublayer(cur)
         c.cursor = cur
+        let ring = CAShapeLayer()
+        ring.fillColor = UIColor.clear.cgColor
+        ring.strokeColor = UIColor.white.cgColor
+        ring.lineWidth = 1.5
+        ring.shadowColor = UIColor.black.cgColor; ring.shadowOpacity = 0.6; ring.shadowRadius = 2; ring.shadowOffset = .zero
+        ring.opacity = 0
+        v.layer.addSublayer(ring)
+        c.ring = ring
         return v
     }
 
@@ -67,6 +79,9 @@ struct MetalCanvas: UIViewRepresentable {
         c.onPaint = onPaint
         c.paintMode = paintMode
         c.interactive = interactive
+        c.onTap = onTap
+        c.holdG?.minimumPressDuration = onTap == nil ? 0.14 : 0.35      // para tocar con calma sin que salte el «antes»
+        if c.mark != mark { c.show(mark) }
         if paintMode && abs(c.brushFraction - brushFraction) > 1e-6 && c.brushFraction > 0 { c.brushFraction = brushFraction; c.flashCursor() }
         c.brushFraction = brushFraction
         if !paintMode { c.hideCursor(now: true) }
@@ -82,6 +97,11 @@ struct MetalCanvas: UIViewRepresentable {
         var paintMode = false
         var paintG: UILongPressGestureRecognizer?
         var dblG: UITapGestureRecognizer?
+        var onTap: ((CGPoint) -> Void)?
+        var tapG: UITapGestureRecognizer?
+        var ring: CAShapeLayer?
+        private(set) var mark: MoonMark?
+        private var ringOn = false
         private var painting = false
         var cursor: CAShapeLayer?
         var brushFraction: CGFloat = 0
@@ -139,6 +159,7 @@ struct MetalCanvas: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard interactive, image != nil else { return false }
             if g === paintG { return paintMode }
+            if g === tapG { return onTap != nil }
             if paintMode && (g === panG || g === holdG || g === dblG) { return false }   // con el pincel, un dedo pinta
             if g === panG { return zoom > 1.001 }        // con la foto ajustada, arrastrar un dedo no hace nada
             return true
@@ -161,6 +182,38 @@ struct MetalCanvas: UIViewRepresentable {
             case .cancelled, .failed: if painting { painting = false; onPaint(3, n) }; hideCursor()
             default: break
             }
+        }
+
+        // MARK: la luna: tocarla y enseñar cuál es
+
+        @objc func tap(_ g: UITapGestureRecognizer) {
+            guard let v = view, let n = norm(g.location(in: v)) else { return }
+            onTap?(n)
+        }
+
+        /// Enseña el círculo un segundo y medio; mientras tanto sigue a la foto si se amplía o se mueve.
+        func show(_ m: MoonMark?) {
+            mark = m
+            ringOn = m != nil
+            placeRing()
+            guard let m else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self, self.mark?.id == m.id else { return }
+                self.ringOn = false
+                self.ring?.opacity = 0
+            }
+        }
+
+        private func placeRing() {
+            guard let r = ring else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            guard ringOn, let m = mark, let x = lastXf, x.px > 0 else { r.opacity = 0; return }
+            let X = m.at.x * x.ew * x.s + x.tx, Y = (1 - m.at.y) * x.eh * x.s + x.ty
+            let d = max(24, m.size * max(x.ew, x.eh) * x.s / x.px + 10)
+            r.path = UIBezierPath(ovalIn: CGRect(x: -d / 2, y: -d / 2, width: d, height: d)).cgPath
+            r.position = CGPoint(x: X / x.px, y: (x.h - Y) / x.px)
+            r.opacity = 1
         }
 
         // MARK: círculo del pincel (como VSCO: sigue al dedo y aparece en el centro al cambiar el tamaño)
@@ -283,6 +336,7 @@ struct MetalCanvas: UIViewRepresentable {
                 let tx = (w - e.width * s) / 2 + off.x * px
                 let ty = (h - e.height * s) / 2 - off.y * px        // la imagen de Core Image va con y hacia arriba
                 lastXf = (s, tx, ty, h, px, e.width, e.height)
+                placeRing()
                 let fit = img
                     .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
                     .transformed(by: CGAffineTransform(scaleX: s, y: s))

@@ -35,7 +35,8 @@ struct Extra {
     var frEdge: Float = 0, ftc0: Float = 1, ftc1: Float = 0.6, ftc2: Float = 0.15
     var r0: Float = 0
     var r1: Float = 0, r2: Float = 0, r3: Float = 0, r4: Float = 0, r5: Float = 0, r6: Float = 0, r7: Float = 0
-    var mnX: Float = 0, mnY: Float = 0, mnR: Float = 0, mnT: Float = 0, mnK: Float = 1, mnMid: Float = 1, mnLow: Float = 0, mnRing: Float = 0      // la luna (Moon.fit)
+    var mnX: Float = 0, mnY: Float = 0, mnR: Float = 0, mnT: Float = 0, mnK: Float = 1, mnMid: Float = 1, mnLow: Float = 0, mnRing: Float = 0      // la luna (Moon.numbers)
+    var mnHalo: Float = 0, mnDim: Float = 0, mn0: Float = 0, mn1: Float = 0
 }
 
 struct ImageStats {
@@ -85,7 +86,7 @@ struct RunExtras {
     var person: MTLTexture? = nil     // máscara de persona de la foto (doble exposición «Relleno»)
     var wide = false                  // colores vivos (P3): devuelve al final la parte del color que no cabe en sRGB
     var baseP3 = false                // la base del HEIC HDR sale ya en P3 (8 bits)
-    var moon: [Float]? = nil          // la luna de la foto y cómo dejarla con este filtro (Moon.fit)
+    var moon: [Float]? = nil          // la luna de la foto y cómo dejarla con este filtro (Moon.numbers)
     var hdrK: Float = 1               // cuánto del brillo extra del HDR se aplica (en pantalla, lo que ella puede dar; al guardar, todo)
 }
 
@@ -237,8 +238,9 @@ final class ImageEngine {
         x.r0 = extras.dream != nil ? 1 : 0
         x.r1 = extras.maskOn; x.r2 = extras.skinReg
         x.r4 = extras.wide ? 1 : 0; x.r5 = extras.baseP3 ? 1 : 0; x.r6 = 1 - extras.hdrK
-        if let m = extras.moon, m.count == 8 {
+        if let m = extras.moon, m.count == 12 {
             x.mnX = m[0]; x.mnY = m[1]; x.mnR = m[2]; x.mnT = m[3]; x.mnK = m[4]; x.mnMid = m[5]; x.mnLow = m[6]; x.mnRing = m[7]
+            x.mnHalo = m[8]; x.mnDim = m[9]
         }
         enc.setTexture(extras.mask ?? d2, index: 15)
         enc.setTexture(extras.person ?? d2, index: 16)
@@ -456,31 +458,76 @@ final class DevelopSession {
 
     private var moon: Moon?
     private var moonDone = false
-    private var moonFits: [String: [Float]] = [:]      // por filtro, con su Carácter y su Calidez
+    private var tapped: (at: [Float], moon: Moon?)?    // la que ha señalado el usuario
+    private var moonFits: [String: Moon.Fit] = [:]     // por filtro, con su intensidad, su Carácter y su Calidez
 
-    /// La luna de la foto (si hay): se busca una vez, al poner el primer filtro.
+    private func moonPixels(_ side: Int) -> (px: [UInt8], w: Int, h: Int)? {
+        let k = min(1, Double(side) / Double(max(width, height)))
+        let w = max(1, Int((Double(width) * k).rounded())), h = max(1, Int((Double(height) * k).rounded()))
+        guard let px = engine.pixels(CIImage(cvPixelBuffer: proxyIn.pixelBuffer, options: [.colorSpace: engine.extSRGB]), w, h) else { return nil }
+        return (px, w, h)
+    }
+
+    /// La luna que encuentra la app (si hay): se busca una vez por foto.
     func findMoon() -> Moon? {
         if moonDone { return moon }
         moonDone = true
-        let k = min(1, Double(Moon.side) / Double(max(width, height)))
-        let w = max(1, Int((Double(width) * k).rounded())), h = max(1, Int((Double(height) * k).rounded()))
-        guard let buf = engine.pixels(CIImage(cvPixelBuffer: proxyIn.pixelBuffer, options: [.colorSpace: engine.extSRGB]), w, h) else { return nil }
-        moon = Moon.find(rgba: buf, width: w, height: h)
+        guard let p = moonPixels(Moon.side) else { return nil }
+        moon = Moon.find(rgba: p.px, width: p.w, height: p.h)
         return moon
     }
 
-    /// Cómo dejar la luna antes de este filtro para que no la queme (nil si no hay luna, no hay filtro o es una doble exposición).
+    /// La que hay donde se toca. Si es la misma que ya veía la app, no hace falta apuntar el sitio (`at` vacío).
+    func tapMoon(_ x: Float, _ y: Float) -> (moon: Moon, at: [Float])? {
+        lock.lock(); defer { lock.unlock() }
+        let at = [(x * 10_000).rounded() / 10_000, (y * 10_000).rounded() / 10_000]
+        if let f = findMoon(), covers(f, at[0], at[1]) { return (f, []) }
+        var e = Edit()
+        e.moonAt = at
+        return moon(for: e).map { ($0, at) }
+    }
+
+    private func covers(_ m: Moon, _ x: Float, _ y: Float) -> Bool {
+        let dx = (m.x - x) * Float(width), dy = (m.y - y) * Float(height)
+        return (dx * dx + dy * dy).squareRoot() < 1.25 * m.r * fullLong
+    }
+
+    /// La luna de esta edición: la que ha señalado el usuario o, si no ha señalado ninguna, la que encuentra la app.
+    private func moon(for edit: Edit) -> Moon? {
+        guard edit.moonAt.count == 2 else { return findMoon() }
+        if let t = tapped, t.at == edit.moonAt { return t.moon }
+        let m = moonPixels(Moon.tapSide).flatMap { Moon.at(rgba: $0.px, width: $0.w, height: $0.h, tx: edit.moonAt[0], ty: edit.moonAt[1]) }
+        tapped = (edit.moonAt, m)
+        moonFits = [:]
+        return m
+    }
+
+    /// Para la herramienta «Luna» (fuera del hilo principal): dónde está la luna de esta edición, si hay.
+    func whereMoon(_ edit: Edit) -> Moon? {
+        lock.lock(); defer { lock.unlock() }
+        return moon(for: edit)
+    }
+
+    /// Los números de la luna para el sombreador (nil si no hay luna, si el control está a 0 o si es una doble exposición).
     private func moonFit(_ edit: Edit) -> [Float]? {
-        guard let id = edit.filterId, edit.strength > 0, !edit.layers.contains(where: { $0.isTake && $0.vis }), let t = lut(for: edit), t.width == 25,
-              let m = findMoon() else { return nil }
-        let key = "\(id)|\((edit.fChar * 10).rounded())|\((edit.fWarm * 10).rounded())"
-        if let f = moonFits[key] { return f }
-        var table = [UInt8](repeating: 0, count: 25 * 25 * 25 * 4)
-        t.getBytes(&table, bytesPerRow: 25 * 4, bytesPerImage: 25 * 25 * 4, from: MTLRegionMake3D(0, 0, 0, 25, 25, 25), mipmapLevel: 0, slice: 0)
-        let f = m.fit(table: table)
-        if moonFits.count > 300 { moonFits = [:] }
-        moonFits[key] = f
-        return f
+        let value = edit.moonValue
+        guard value > 0, !edit.layers.contains(where: { $0.isTake && $0.vis }), let m = moon(for: edit) else { return nil }
+        var table: [UInt8]?
+        let mix = min(max(edit.strength, 0), 1)
+        if mix > 0, let t = lut(for: edit), t.width == 25 {
+            var px = [UInt8](repeating: 0, count: 25 * 25 * 25 * 4)
+            t.getBytes(&px, bytesPerRow: 25 * 4, bytesPerImage: 25 * 25 * 4, from: MTLRegionMake3D(0, 0, 0, 25, 25, 25), mipmapLevel: 0, slice: 0)
+            table = px
+        }
+        let own = edit.moonAt.map { "\($0)" }.joined(separator: ",")
+        let key = table == nil ? own : "\(edit.filterId ?? "")|\((mix * 120).rounded())|\((edit.fChar * 10).rounded())|\((edit.fWarm * 10).rounded())|\(own)"
+        let f: Moon.Fit
+        if let k = moonFits[key] { f = k } else {
+            f = m.fit(table: table, mix: mix)
+            if moonFits.count > 300 { moonFits = [:] }
+            moonFits[key] = f
+        }
+        return m.numbers(f, value: value, table: table, mix: mix)
     }
 
     private var fullLong: Float { Float(max(width, height)) }

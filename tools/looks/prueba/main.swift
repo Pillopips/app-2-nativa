@@ -121,7 +121,7 @@ do {
     check("Dream sigue siendo el de siempre", StyleFXKind.from("fx:dream") == .dream && LookLibrary.current("fx:dream") == "fx:dream" && LookLibrary.displayName("fx:dream") == "Dream" && StyleFXKind.entries[0].0 == "fx:dream")
     for (k, l) in cams { check("«\(l.title)» de antes sigue estando", LookLibrary.look(for: LookLibrary.id(k, l.title))?.old == true && LookLibrary.current(LookLibrary.id(k, l.title)) == LookLibrary.id(k, l.name)) }
 }
-// 6. La luna: en qué fotos la ve y cómo queda con los filtros (0.42)
+// 6. La luna: en qué fotos la ve, cómo queda con los filtros según el control (0.43) y si se puede señalar tocándola
 /// Brillo de la luna en un resultado: lo oscuro, lo medio y lo claro.
 func moonLight(_ c: CIImage, _ m: Moon) -> (Float, Float, Float)? {
     let k = 1024 / max(c.extent.width, c.extent.height), w = Int(c.extent.width * k), h = Int(c.extent.height * k)
@@ -135,19 +135,57 @@ func moonLight(_ c: CIImage, _ m: Moon) -> (Float, Float, Float)? {
     v.sort()
     return v.count < 9 ? nil : (v[v.count / 10], v[v.count / 2], v[v.count * 9 / 10])
 }
+/// La luna ampliada, para la lámina.
+func moonCrop(_ c: CIImage, _ m: Moon) -> CGImage? {
+    let W = c.extent.width, H = c.extent.height, side = max(CGFloat(m.r) * max(W, H) * 5, 24)
+    let q = c.cropped(to: CGRect(x: CGFloat(m.x) * W - side / 2, y: (1 - CGFloat(m.y)) * H - side / 2, width: side, height: side))
+    let k = 330 / side
+    return eng.context.createCGImage(q.transformed(by: CGAffineTransform(translationX: -(CGFloat(m.x) * W - side / 2), y: -((1 - CGFloat(m.y)) * H - side / 2))).transformed(by: CGAffineTransform(scaleX: k, y: k)),
+                                     from: CGRect(x: 0, y: 0, width: 330, height: 330), format: .RGBA8, colorSpace: srgb)
+}
+var moonRows: [[CGImage]] = []
+let bright = FilterLibrary.shared.filters.first { $0.id == "Fuji FT6" }?.id ?? first
 for (n, s) in sessions {
     let t0 = Date()
     guard let m = s.findMoon() else { print("LUNA", n, "no"); continue }
     print(String(format: "LUNA %@ sí en %.3f,%.3f r=%.4f brillo %.2f relieve %.2f cielo %.2f · %.0f ms", n, m.x, m.y, m.r, m.p50, m.p90 - m.p10, m.ring, Date().timeIntervalSince(t0) * 1000))
     guard let a = try? s.preview(Edit()), let o = moonLight(a, m) else { continue }
-    var up = 0, flat = 0, all = 0
-    for f in FilterLibrary.shared.filters {
-        guard let b = try? s.preview(edit(f.id)), let q = moonLight(b, m) else { continue }
-        all += 1
-        if q.1 > o.1 + 0.05 { up += 1 }
-        if q.2 - q.0 < 0.5 * (o.2 - o.0) { flat += 1 }
+    for value in [Float?.some(0), nil, 12] {
+        var up = 0, all = 0, mids: [Float] = [], rels: [Float] = []
+        for f in FilterLibrary.shared.filters {
+            guard let b = try? s.preview(edit(f.id) { $0.moon = value }), let q = moonLight(b, m) else { continue }
+            all += 1
+            if q.1 > o.1 + 0.02 { up += 1 }
+            mids.append(q.1); rels.append(q.2 - q.0)
+        }
+        mids.sort(); rels.sort()
+        print(String(format: "LUNA %@ control %@ con %d filtros: brillo %.2f (en la foto %.2f), relieve %.2f (%.2f) · más clara que la foto en %d", n,
+                     value.map { "a \(Int($0))" } ?? "sin tocar", all, mids[all / 2], o.1, rels[all / 2], o.2 - o.0, up))
     }
-    print("LUNA", n, "con", all, "filtros: más clara que en la foto en", up, "· con menos de la mitad del relieve en", flat)
+    // sin filtro y sin tocar el control, la foto no cambia; con el control a 8, sí
+    var up8 = Edit(); up8.moon = 8
+    if let b = try? s.preview(up8), let q = moonLight(b, m) { check(String(format: "%@: sin filtro, a 8, la luna baja de %.2f a %.2f", n, o.1, q.1), q.1 < o.1 - 0.05) }
+    // tocarla: la app ya la ve, así que no hace falta apuntar el sitio; medida desde cero tiene que dar el mismo disco
+    check("\(n): tocarla coge la misma", s.tapMoon(m.x, m.y).map { $0.at.isEmpty && $0.moon.r == m.r } ?? false)
+    var own = Edit(); own.moonAt = [m.x + 0.2 * m.r, m.y]
+    if let t = s.whereMoon(own) { check(String(format: "%@: medida al tocarla r=%.4f (sola %.4f)", n, t.r, m.r), abs(t.r - m.r) < 0.2 * m.r && abs(t.x - m.x) < 0.3 * m.r) } else { check("\(n): se puede medir al tocarla", false) }
+    // en HDR la luna no gana brillo extra con el control donde empieza
+    if let sd = try? s.preview(edit(bright!)), let hd = try? s.preview(edit(bright!), hdr: true), let h0 = try? s.preview(edit(bright!) { $0.moon = 0 }, hdr: true) {
+        print(String(format: "LUNA %@ con %@: SDR %.2f · HDR %.2f · HDR con el control a 0 %.2f", n, bright!, moonLight(sd, m)?.1 ?? 0, moonLight(hd, m)?.1 ?? 0, moonLight(h0, m)?.1 ?? 0))
+    }
+    let t1 = Date()
+    for k in 0..<12 { _ = try? s.preview(edit(first!) { $0.moon = Float(k) }) }
+    print(String(format: "LUNA %@: mover el control, %.0f ms por imagen", n, Date().timeIntervalSince(t1) / 12 * 1000))
+    var es: [Edit] = [Edit()]
+    for f in [first!, bright!] { for v in [Float(0), 4, 8, 12] { es.append(edit(f) { $0.moon = v }) } }
+    es.append(up8)
+    moonRows.append(es.compactMap { e in (try? s.preview(e)).flatMap { moonCrop($0, m) } })
+}
+if !moonRows.isEmpty { sheet(moonRows, "E-luna") }
+do {
+    var e = edit(first!); e.moon = 3.5; e.moonAt = [0.25, 0.5]
+    check("el control y el toque se guardan y se leen igual", try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(e)) == e)
+    check("empieza en 8 con un filtro y a 0 sin filtro, en Dream y en Impreso", edit(first!).moonValue == 8 && Edit().moonValue == 0 && edit("fx:dream").moonValue == 0 && edit("fx:impreso").moonValue == 0)
 }
 print("orden:", sessions.map { $0.0 }.joined(separator: ", "))
 print("fallos:", fails)

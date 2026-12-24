@@ -94,6 +94,7 @@ enum EdTools {
         EdTool(id: "shadows", name: "Sombras", icon: "t-shadows"),
         EdTool(id: "whites", name: "Blancos", icon: "t-whites"),
         EdTool(id: "blacks", name: "Negros", icon: "t-blacks"),
+        EdTool(id: "moon", name: "Luna", icon: "t-moon"),
         EdTool(id: "wb", name: "Balance de blancos", icon: "t-temp"),
         EdTool(id: "skin", name: "Tono de piel", icon: "t-skin"),
         EdTool(id: "vignette", name: "Estampa", icon: "t-vig"),

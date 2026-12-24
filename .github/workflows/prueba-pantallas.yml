@@ -33,6 +33,7 @@ jobs:
         run: |
           mkdir -p fotos salida
           for id in 14767317 36790122 220453 14737327 2506923 1134166 1170986 28192915 34730429 19273036 17195397; do curl -sfL -o fotos/$id.jpg "https://images.pexels.com/photos/$id/pexels-photo-$id.jpeg?w=1400" || echo "sin $id"; done
+          cp tools/pantallas/luna.jpg fotos/z-luna.jpg          # escena de prueba (tools/procesador/luna.py --escenas)
           sips --padToHeightWidth 1900 1500 --padColor FFFFFF fotos/220453.jpg --out fotos/z-borde.jpg
           ls -la fotos
       - name: App para el simulador
@@ -54,7 +55,7 @@ jobs:
           xcrun simctl shutdown $ID
           sqlite3 ~/Library/Developer/CoreSimulator/Devices/$ID/data/Library/TCC/TCC.db "update access set auth_value=2, auth_version=2, flags=0 where service='kTCCServicePhotos'; select service, client, auth_value, auth_version from access;" || true
           xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b
-          for m in galeria editar siguiente dream capas capa guardar importar; do
+          for m in galeria editar luna guardar importar ver ver2; do
             xcrun simctl terminate $ID com.pillopips.editor2 2>/dev/null || true
             SIMCTL_CHILD_PRUEBA_FOTOS=$PWD/fotos SIMCTL_CHILD_PRUEBA_MODO=$m xcrun simctl launch --stdout=$PWD/salida/$m.log --stderr=$PWD/salida/$m.err $ID com.pillopips.editor2
             sleep 35

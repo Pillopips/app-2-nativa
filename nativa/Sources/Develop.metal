@@ -36,11 +36,13 @@ struct Extra {
     float r0;                                         // 1 = hay textura de Dream; r4 = 1 colores vivos (P3); r5 = 1 base en P3; r6 = parte del brillo HDR que la pantalla no puede dar
     float r1; float r2; float r3; float r4; float r5; float r6; float r7;
     // LUNA de la foto (Luna.swift): dónde está (en fracción de la foto; mnR = 0 si no hay), cómo es (brillo medio, el más oscuro y el del
-    // cielo que la rodea) y dónde hay que dejarla antes del filtro: brillo medio mnT y contraste mnK
+    // cielo que la rodea) y dónde hay que dejarla antes del filtro según el control «Luna»: brillo medio mnT y contraste mnK
     float mnX; float mnY; float mnR; float mnT; float mnK; float mnMid; float mnLow; float mnRing;
+    float mnHalo; float mnDim; float mn0; float mn1;      // hasta dónde llega su resplandor (en radios, de más) y cuánto brillo extra del HDR pierde
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
+constant float LUNA_FLOOR = 0.18f;      // lo más oscuro de la luna nunca llega al cielo (el mismo número en Luna.swift, luna.rs y luna.py)
 
 constexpr sampler sLin(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 
@@ -571,19 +573,22 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     // revelado las trata como parte de la imagen (doble exposición real).
     if (LY[0].x > 0.5f) { float3 cl0 = applyLayers(c, fuv, 0, outSize, X.dustLod, pmV, LY, ly0, ly1, ly2, ly3); org += cl0 - c; c = cl0; }
 
-    // LUNA: muchos filtros la aclaran hasta borrarle los mares (para la tabla es solo «algo muy claro»). Antes del filtro se baja lo justo
-    // para que con ESTE filtro no quede más clara que en la foto ni pierda el relieve. Solo dentro del disco; con la foto desenfocada, no.
-    if (X.lutAmt > 0.0f && X.mnR > 0.0f) {
+    // LUNA: muchos filtros la aclaran hasta borrarle los mares (para la tabla es solo «algo muy claro»). Antes del filtro se baja y se le
+    // marcan las manchas lo que diga el control «Luna» (Luna.swift hace la cuenta para ESTE filtro). Solo dentro del disco y solo lo que es
+    // más claro que el cielo; con la foto desenfocada, no.
+    float lunaH = 0.0f;
+    if (X.mnR > 0.0f) {
         float d = length(sp - float2(X.mnX, X.mnY) * size) / (X.mnR * maxdim);
         float y0 = dot(clamp(wide0, float3(0.0f), float3(1.0f)), LUMA);
-        if (d < 1.35f && y0 > X.mnRing) {
+        if (d < 1.35f + X.mnHalo && y0 > X.mnRing) {
             float gap = max(X.mnLow - X.mnRing, 1e-3f);
-            float low = max(X.mnT * pow(X.mnLow / X.mnMid, X.mnK), X.mnRing + 0.25f * gap);      // donde queda lo más oscuro de la luna
+            float low = max(X.mnT * pow(X.mnLow / X.mnMid, X.mnK), X.mnRing + LUNA_FLOOR * gap);      // donde queda lo más oscuro de la luna
             // entre el cielo y la luna (el borde, el halo) la curva sigue recta hasta el cielo: así no sale un cerco oscuro
             float y1 = y0 > X.mnLow ? max(X.mnT * pow(y0 / X.mnMid, X.mnK), low) : X.mnRing + (y0 - X.mnRing) * (low - X.mnRing) / gap;
-            float w = (1.0f - smoothstep(1.08f, 1.35f, d)) * min(X.lutAmt, 1.0f)
+            float w = (1.0f - smoothstep(1.08f + X.mnHalo, 1.35f + X.mnHalo, d))
                     * (1.0f - clamp(P[P_dzBlur] * 8.0f, 0.0f, 1.0f)) * (1.0f - clamp(P[P_dream] * P[P_dreamOp], 0.0f, 1.0f));
             c *= 1.0f + (y1 / y0 - 1.0f) * w;
+            lunaH = w * X.mnDim * clamp((y0 - X.mnRing) / gap, 0.0f, 1.0f);
         }
     }
 
@@ -838,7 +843,7 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
         // El brillo fuerte es solo para las luces de verdad: lo que ya está quemado en la foto original (sol, farolas). Lo claro que conserva
         // su detalle (una luna llena, una nube, una pared blanca) se queda en el medio paso que lleva el resto de la foto.
         float lit = smoothstep(0.955f, 0.995f, max(wide0.r, max(wide0.g, wide0.b)));
-        gn = (min(gn, 0.5f) + max(gn - 0.5f, 0.0f) * lit) * (1.0f - X.r6);
+        gn = (min(gn, 0.5f) + max(gn - 0.5f, 0.0f) * lit) * (1.0f - X.r6) * (1.0f - lunaH);      // (la luna no brilla de más: lo dice su control)
         b = clamp(b, float3(0.0f), float3(1.0f)) + wide;
         float3 hdr = s2lx(b) * exp2(gn);
         // El marco se pinta encima al final, sin la curva de la base ni ganancia HDR (como en el editor web y como la parte

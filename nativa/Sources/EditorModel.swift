@@ -123,7 +123,7 @@ final class EditorModel: ObservableObject {
 
     // MARK: pincel (como en la web): modo, tamaño, suavidad, flujo y opacidad; la máscara vive en la sesión de la foto abierta
     @Published var brushOn = false {           // la herramienta Pincel está a la vista: un dedo pinta
-        didSet { if brushOn != oldValue { session?.previewNoFrame = brushOn; if !brushOn { brushShowMask = false }; requestRender() } }
+        didSet { if brushOn != oldValue { session?.previewNoFrame = brushOn || moonOn; if !brushOn { brushShowMask = false }; requestRender() } }
     }
     @Published var brushMode: BrushMask.Mode = .dark
     @Published var brushSize: Float = 0.55
@@ -137,6 +137,18 @@ final class EditorModel: ObservableObject {
     var maskPatches: [Int: (parent: Int, patch: BrushMask.Patch)] = [:]
     var maskNext = 1
     var stroke: BrushMask.Stroke?
+    // MARK: luna (la herramienta: ver MoonFocus)
+    enum MoonState { case looking, found, none, missed, missedNone }      // `missed`: donde se ha tocado no hay ninguna (y sigue la de antes, o no)
+    @Published var moonState = MoonState.looking
+    @Published var moonMark: MoonMark?
+    @Published var moonOn = false {            // la herramienta Luna está a la vista: sin marco, como con el pincel, y tocar la foto la señala
+        didSet {
+            guard moonOn != oldValue else { return }
+            session?.previewNoFrame = moonOn || brushOn
+            moonMark = nil
+            requestRender()
+        }
+    }
     private var pending: Edit?
     private var rendering = false
     let library = Library.shared
@@ -475,6 +487,7 @@ final class EditorModel: ObservableObject {
     func applyOwnLook(_ l: OwnLook) {
         var e = l.edit
         e.geo = edit.geo
+        e.moonAt = edit.moonAt
         e.layers = edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
         edit = e
         commit()
@@ -666,6 +679,7 @@ final class EditorModel: ObservableObject {
             guard let it = library.item(id), let data = library.originalData(it) else { continue }
             var e = c
             e.geo = it.edit.geo
+            e.moonAt = it.edit.moonAt
             library.update(id, edit: e)
             let typeId = it.typeId
             let name = it.name, hdr = it.hdr ?? true
@@ -702,6 +716,7 @@ final class EditorModel: ObservableObject {
             e.fWarm = l.edit.fWarm
             e.fxSil = l.edit.fxSil; e.fxBlur = l.edit.fxBlur; e.fxSharp = l.edit.fxSharp; e.fxPal = l.edit.fxPal; e.fxGrain = l.edit.fxGrain
             e.fGrain = l.edit.fGrain
+            if let m = l.edit.moon { e.moon = m }
             if !l.edit.curves.isIdentity { e.curves = l.edit.curves }
             e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
             library.update(id, edit: e)

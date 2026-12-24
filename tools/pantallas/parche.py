@@ -16,14 +16,15 @@ ed(S + "GalleryView.swift", "        .task { await model.ensureThumbnails() }", 
             let modo = env["PRUEBA_MODO"] ?? ""
             if modo == "elegir" || modo == "guardar" { selecting = true; selected = library.items.prefix(modo == "guardar" ? 3 : 5).map(\\.id) }
             if modo == "guardar" { showSave = true }
-            if ["editar", "dream", "capas", "capa", "siguiente"].contains(modo), let f = library.items.first(where: { $0.edit.filterId != nil }) { await model.open(f.id) }
+            if ["editar", "dream", "capas", "capa", "siguiente", "luna"].contains(modo), let f = library.items.first(where: { modo == "luna" ? ($0.name ?? "").contains("luna") : $0.edit.filterId != nil }) { await model.open(f.id) }
             print("PRUEBA LISTA")
         }
-        .fullScreenCover(isPresented: .constant(ProcessInfo.processInfo.environment["PRUEBA_MODO"] == "importar")) { ImportScreen(limit: 50) { _ in } }''')
+        .fullScreenCover(isPresented: .constant(["importar", "ver", "ver2"].contains(ProcessInfo.processInfo.environment["PRUEBA_MODO"] ?? ""))) { ImportScreen(limit: 50) { _ in } }''')
 ed(S + "ContentView.swift", "        .modifier(PhotosFlow(ask: $askLayerPhoto, picked: { addPhotoLayer($0) }))", '''        .modifier(PhotosFlow(ask: $askLayerPhoto, picked: { addPhotoLayer($0) }))
         .task {
             let modo = ProcessInfo.processInfo.environment["PRUEBA_MODO"] ?? ""
             if modo == "siguiente" { sheet = .next }
+            if modo == "luna" { tab = .tools; model.pickFilter(FilterLibrary.shared.filters.first?.id); open(Focus(title: "Luna", items: [], special: .moon)) }
             if modo == "dream" { tab = .effects; fxCat = "dream"; model.pickFilter("fx:dream"); open(Focus(title: "Dream", items: [], special: .strength)) }
             if modo == "capas" || modo == "capa" {
                 tab = .effects; fxCat = "layers"
@@ -32,3 +33,13 @@ ed(S + "ContentView.swift", "        .modifier(PhotosFlow(ask: $askLayerPhoto, p
                 if modo == "capa" { open(Focus(title: "Filtro", items: [], special: .layer, layerId: L.id)) }
             }
         }''')
+# la foto a pantalla completa al importar («ver»: recién abierta; «ver2»: después de elegirla)
+ed(S + "PhotoImport.swift", "        .frame(maxWidth: .infinity)\n        .background(Color.bg.ignoresSafeArea())", '''        .frame(maxWidth: .infinity)
+        .task {
+            let modo = ProcessInfo.processInfo.environment["PRUEBA_MODO"] ?? ""
+            guard modo.hasPrefix("ver") else { return }
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            hold(modo == "ver2" ? 1 : 0)
+            if modo == "ver2", let a = albums.assets { toggle(a.object(at: 1).localIdentifier) }
+        }
+        .background(Color.bg.ignoresSafeArea())''')

@@ -51,12 +51,22 @@ struct Edit: Codable, Equatable {
     var curves = CurveSet()
     var geo = Geometry()
     var fGrain: Float = 1          // grano propio del look: 0 = quitado (p. ej. al elegir un tipo de grano), 1 = el suyo, hasta 1,5
+    var moon: Float? = nil         // control «Luna» (0…12); nil = sin tocar: empieza solo al poner un filtro (ver `moonValue`)
+    var moonAt: [Float] = []       // dónde ha tocado el usuario para señalar la luna (fracción de la foto); vacío = la que encuentra la app
     var layers: [Layer] = []       // capas (fotos, fugas, polvo), de abajo arriba
     var maskVer = 0                // versión de los trazos del pincel en esta sesión (no se guarda: la máscara va en su archivo)
 
     subscript(i: Int) -> Float {
         get { v[i] }
         set { v[i] = newValue }
+    }
+
+    /// Lo que vale ahora el control «Luna». Sin tocarlo, solo actúa con los filtros de VSCO (son los que la queman): sin filtro, en Dream,
+    /// en Impreso y en los looks de película está a 0.
+    var moonValue: Float {
+        if let m = moon { return m }
+        guard let id = filterId, FilterLibrary.shared.has(id) else { return 0 }
+        return Moon.start * min(1, max(0, strength) * 4)
     }
 
     var hslAny: Bool {
@@ -68,7 +78,7 @@ struct Edit: Codable, Equatable {
 // MARK: - Lectura tolerante: una versión nueva de la app nunca pierde ediciones guardadas por otra anterior
 
 extension Edit {
-    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, fxSil, fxBlur, fxSharp, fxPal, fxGrain, curves, geo, fGrain, layers }
+    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, fxSil, fxBlur, fxSharp, fxPal, fxGrain, curves, geo, fGrain, layers, moon, moonAt }
 
     /// Los ajustes se guardan por nombre ({"exposure": 0.3, …}), así que añadir o reordenar ajustes no rompe nada.
     init(from decoder: Decoder) throws {
@@ -92,6 +102,9 @@ extension Edit {
         curves = (try? c.decodeIfPresent(CurveSet.self, forKey: .curves)) ?? CurveSet()
         geo = (try? c.decodeIfPresent(Geometry.self, forKey: .geo)) ?? Geometry()
         fGrain = (try? c.decodeIfPresent(Float.self, forKey: .fGrain)) ?? 1
+        moon = ((try? c.decodeIfPresent(Float.self, forKey: .moon)) ?? nil).map { min(12, max(0, $0)) }
+        let at = ((try? c.decodeIfPresent([Float].self, forKey: .moonAt)) ?? nil) ?? []
+        moonAt = at.count == 2 ? at : []
         layers = ((try? c.decodeIfPresent([Lenient<Layer>].self, forKey: .layers)) ?? nil)?.compactMap { $0.value } ?? []
     }
 
@@ -112,6 +125,8 @@ extension Edit {
         try c.encode(curves, forKey: .curves)
         try c.encode(geo, forKey: .geo)
         try c.encode(fGrain, forKey: .fGrain)
+        try c.encodeIfPresent(moon, forKey: .moon)
+        if !moonAt.isEmpty { try c.encode(moonAt, forKey: .moonAt) }
         if !layers.isEmpty { try c.encode(layers, forKey: .layers) }
     }
 }

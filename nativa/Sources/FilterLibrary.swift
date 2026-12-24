@@ -16,6 +16,7 @@ final class FilterLibrary {
 
     let filters: [FilterDef]
     let collections: [String]
+    private let ids: Set<String>
     private let vs: Data?
     private let customData: Data?
     private let sub: Data?                 // Carácter y Calidez: 6 tablas por filtro (car −6, −3, +3, +6; cal −6, +6)
@@ -33,6 +34,7 @@ final class FilterLibrary {
            let d = try? Data(contentsOf: url),
            let f = try? JSONDecoder().decode([FilterDef].self, from: d) { list = f }
         filters = list
+        ids = Set(list.map { $0.id })
         var seen = Set<String>()
         collections = list.map { $0.col }.filter { seen.insert($0).inserted }
         if let url = AppContent.url("vslut", "bin") {
@@ -55,6 +57,9 @@ final class FilterLibrary {
         var k = 0
         for f in list where f.custom != true { indexOf[f.id] = k; k += 1 }
     }
+
+    /// ¿Es uno de los filtros con tabla de color (VSCO y copias)?
+    func has(_ id: String) -> Bool { ids.contains(id) }
 
     func texture(for id: String, device: MTLDevice) -> MTLTexture? {
         lock.lock(); defer { lock.unlock() }
