@@ -21,6 +21,8 @@
 
 **Lo siguiente:** que el usuario pruebe la 0.43 en su iPhone, volver a medir la velocidad en el Redmi y llevar el control de la luna a Android y PC (siguen con la cuenta de la 0.42). Los detalles, en `PENDIENTES.md`.
 
+**Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
+
 ## Android y PC (desde el 23-12-2026)
 El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere Android y PC «terminados y funcionales». Su móvil es un Redmi Note 12 Pro y su PC un 5700X3D con una 3070.
 

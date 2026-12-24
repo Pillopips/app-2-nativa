@@ -49,6 +49,7 @@ Sin hacer nada más:
   6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Capas, Pincel e Historial salen apagados hasta que se hagan. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
 - **iPhone 0.43:** hecha el 24-12-2026 (control «Luna», tocar la luna para señalarla y fotos a pantalla completa al importar). Los detalles, en `ESTADO.md`.
 - **Luna en Android y PC:** el control de la 0.43 falta ahí; siguen con lo automático de la 0.42. Qué hay que tocar, en `ESTADO.md` («0.43»).
+- **Carrete** (cámara de película virtual, parecida a la app C-41): se estudia en otro chat y en la rama `carrete`. Aquí no se toca; se juntará como una sección cuando el usuario lo diga.
 - **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
