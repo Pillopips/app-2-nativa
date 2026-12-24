@@ -95,7 +95,10 @@ jobs:
           mkdir -p compose/app/recursos/linux-x64 && cp motor/target/release/libeditor2.so compose/app/recursos/linux-x64/
       - name: Capturas
         run: |
+          # una foto guardada como lo hacía la 0.3, para ver que no se pierde nada al actualizar
+          mkdir -p datos/estudio; cp fotos/rio.png datos/estudio/vieja.orig; echo '[{"id":"vieja","nombre":"de-antes.png","edicion":"{\"values\":{\"exposure\":0.3},\"filterId\":\"Agfa AU1\"}"}]' > datos/estudio/indice.json
           export EDITOR2_CAPTURAS=$PWD/cap EDITOR2_CARPETA=$PWD/datos; gradle -p compose :app:run --no-daemon -q --args="$(ls $PWD/fotos/*.png | tr '\n' ' ')" || true
+          gradle -p compose :app:run --no-daemon -q || true
           for f in cap/*.jpg; do echo "LAMINA $(basename $f)"; base64 -w 180 $f; echo LAMINA-FIN; done
 
   windows:

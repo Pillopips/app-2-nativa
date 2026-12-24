@@ -35,7 +35,10 @@ object Prueba {
         fun quieto(max: Long = 180_000) { val fin = System.currentTimeMillis() + max; var n = 0; while (System.currentTimeMillis() < fin && n < 40) { espera(50); n = if (Motor.trabajando()) 0 else n + 1 } }
         fun paso(n: String, f: () -> Unit) = runCatching(f).onFailure { println("FALLO en $n: ${it.message}"); runCatching { captura("fallo-$n") } }
 
-        espera(800); captura("01-estudio-vacio")
+        // lo guardado por la versión anterior (o por la vuelta de antes) tiene que seguir ahí
+        println("AL ABRIR: ${Estudio.fotos.size} fotos ${Estudio.fotos.map { "${it.nombre} [${it.carpeta ?: "-"}] ${if (it.edicion.value.limpia) "" else it.edicion.value.filtro ?: "editada"}" }} · carpetas ${Estudio.carpetas.toList()}")
+        espera(800); if (fotos.isEmpty()) { espera(2500); quieto(); captura("90-segunda-vez"); println("FECHAS ${Estudio.fotos.map { it.fecha }}"); return }
+        captura("01-estudio-vacio")
         paso("importar") { llegan = Sistema.lee(fotos); espera(3000); quieto(); captura("02-estudio") }
         paso("carpetas") { listOf("Viajes", "Retratos", "Noche").forEach { Estudio.nuevaCarpeta(it) }; espera(300); val n = Estudio.fotos.map { it.nombre }
             clic(donde(n[0]) - Offset(0f, 60f)); clic(donde(n[1]) - Offset(0f, 60f), true); captura("03-elegidas"); espera(500); arrastra(donde(n[1]) - Offset(0f, 60f), donde("Viajes"), "04-arrastrando"); check(Estudio.fotos.count { it.carpeta == "Viajes" } == 2) { "no se han movido" }

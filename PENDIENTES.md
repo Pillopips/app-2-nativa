@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 24-12-2026, con la 0.42 de iPhone y la 0.3 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 24-12-2026, con la 0.42 de iPhone y la 0.4 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -40,20 +40,13 @@ Sin hacer nada más:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Funciones grandes
-- **Android y PC:** publicada la 0.3. Los detalles están en `ESTADO.md`. Falta, por orden:
-  1. **Velocidad en el Redmi** (medida por el usuario el 24-12-2026, 0.3.0, Mali-G68, foto 5214 × 6952, vista 1632): colores iguales que en el iPhone (máximo 1 de 255). Sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s, busca a la persona), Impreso arcoíris 770, exportar 3,4–3,6 s. Sin ajustes tarda lo mismo que con filtro: hay unos 100 ms fijos en cada vista (unas 10 imágenes por segundo al mover un control). Falta averiguar en qué se van; primer sospechoso, sin comprobar: la vuelta de los píxeles de la gráfica (`lee8` en `gpu.rs`). Ideas: vista más pequeña mientras se arrastra el control y buscar a la persona al abrir la foto.
-     **En el PC** (3070, Windows 10, medida con la 0.2.0, no la 0.3; foto 2848 × 4288, vista 2048): colores iguales (máximo 2 de 255). Sin ajustes 3 ms, AU1 3, filtro + ajustes + grano 7, Dream 30, Dream 2 65, Impreso 70 25 (la primera vez 213), exportar 0,4–0,5 s. Va sobrado: no hay nada que acelerar en el PC.
+- **Android y PC:** publicada la 0.4. Los detalles están en `ESTADO.md`. Falta, por orden:
+  1. **Volver a medir en el Redmi con la 0.4** (Más → Medir la velocidad; ahora dice en qué se va el tiempo). Hechos los arreglos: ver «Velocidad» en `ESTADO.md`. Para comparar, la 0.3 (Mali-G68, foto 5214 × 6952, vista 1632): sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s), Impreso arcoíris 770, exportar 3,4–3,6 s. Si aún va justo, mirar qué parte manda antes de tocar nada. En el PC (3070) ya iba sobrado.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. Capas, Doble exposición y Pincel.
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
-  6. **HUD nuevo de Windows, que será el del navegador en ventanas de 1000 px o más** (pedido el 24-12-2026: el actual se confunde, el scroll es raro y parece táctil). Maqueta que se puede tocar: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ — **aprobada por el usuario el 24-12-2026. Es lo siguiente que toca hacer**, antes que Capas. Copia en `tools/maqueta-windows/`: de ahí salen medidas, colores y textos.
-     - Lados elegidos por el usuario: **editar a la izquierda, preajustes y looks a la derecha.**
-     - Extremo izquierdo: herramientas con su nombre. A su lado, el preajuste puesto con todos sus controles a la vista (Silueta, Sujeto nítido y Paleta incluidos), y debajo Luz, Color, Detalle… plegables, con número que se puede escribir. La rueda sobre un control solo mueve el panel.
-     - Centro: la foto; la rueda amplía y se arrastra para moverla.
-     - Derecha: todos los preajustes en rejilla con títulos de grupo, buscador y categorías, con scroll vertical normal. Nada de scroll horizontal.
-     - Estudio con carpetas propias (también pedido el 24-12-2026): crear, cambiar el nombre, quitar sin borrar las fotos, arrastrar fotos a una carpeta, «Mover a», ordenar (añadidas, fecha, nombre, editadas, por carpetas), importar una carpeta del PC. Ahora `Estudio.kt` no guarda carpetas: añadirlas a `indice.json`.
-     - Por debajo de 1000 px, la distribución del móvil.
+  6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Capas, Pincel e Historial salen apagados hasta que se hagan. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
 - **Luna:** hecha (0.42 de iPhone, 0.2 de Android y PC).
 - **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.

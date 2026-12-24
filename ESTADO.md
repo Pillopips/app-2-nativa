@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.42** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.3**.
+Última versión publicada en iPhone: **0.42** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.4**.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -36,6 +36,20 @@ El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere A
 - **Cielo** (`cielo.rs`): es `SkyFinder.swift` paso a paso; `motor/pruebas/cielo.py` los compara y dan lo mismo. No hay «interior / exterior» como en el iPhone (Vision).
 - `motor/pruebas/sujeto.py`: sujeto nítido, Silueta e Impreso con cielo frente al código del iPhone.
 
+- **Ventana ancha del PC** (1000 px o más; por debajo, la distribución del móvil): `Escritorio.kt` (piezas: barras con número que se escribe, buscador, listas, avisos), `EditorAncho.kt` y `EstudioAncho.kt`. Maqueta aprobada: `tools/maqueta-windows/`. Será también el HUD del navegador.
+  - **Carpetas:** en `estudio/indice.json` (ahora `{carpetas, fotos}`; el formato antiguo se sigue leyendo). `Estudio.kt` tiene las carpetas, el orden, la fecha de la foto (EXIF, `foto.rs`) y las miniaturas, que se hacen solas la primera vez que se ven.
+  - «Importar carpeta del PC» abre la ventana de Windows desde el motor (`rfd`). Atajos: `main.kt`.
+  - `Prueba.kt` maneja la ventana sin pantalla, con clics de verdad (trabajo «pantallas», solo en `dev`, unos 6 minutos): es lo más rápido para ver si compila y cómo queda.
+
+- **Velocidad** (0.4; mismo resultado píxel a píxel, comprobado con 112 ediciones en dos fotos contra el motor de la 0.3):
+  - Al traducir los sombreadores, las tablas de números se copiaban enteras por cada píxel. Ahora van en un búfer (hueco 15, «tablas» en `kernels.json`).
+  - `developB` y `developM`: el revelado sin lo que no se usa (LIGEROS en `traductor/metal2glsl.py`); el motor elige. `develop` entero queda para HDR, pincel y capas. En el Android simulado el revelado pasa de 6,0 a 1,3 s; en Windows sin gráfica, de 1,9 a 1,0 s. **Falta medirlo en el Redmi.**
+  - Al mover un control, si el aparato va lento (más de 45 ms por vista), se revela a la mitad de tamaño y al parar se rehace entera (`Modelo.kt`, `Sesion::vista` con `rapida`).
+  - A la persona se la busca a trocitos nada más abrir la foto (`Sesion::adelanta`).
+  - Los píxeles vuelven por una memoria con caché aunque wgpu no la dé (`propia` en `gpu.rs`), y se aprovechan texturas y búferes de una vista a otra.
+  - «Medir la velocidad» dice ahora en qué se va el tiempo y cuánto tarda al mover un control. En el PC: abajo a la izquierda en el Estudio, «Editor 2 · versión», con una foto elegida.
+
+Hecho en la 0.4: HUD nuevo de Windows con carpetas, varias fotos a la vez (guardar, pegar edición, mover), miniaturas al importar varias (salían vacías) y la ventana se puede cerrar con una foto a medias sin perder la edición.
 Hecho en la 0.3: Dream y Dream 2 · sujeto nítido, Silueta, Impreso 70 rosa y arcoíris con sus 7 paletas.
 Hecho en la 0.2: la luna (ver 0.42).
 Hecho en la 0.1: Estudio, los 217 filtros con Carácter y Calidez, Película, Tendencia y Looks, todas las herramientas menos Doble exposición y Pincel, efectos, piezas de Dream, Dream, Dream 2, Impreso 70 (sin cielo), recorte con el dedo, marcos (sin texto), fórmulas, favoritos, más usados, JPG y PNG.
