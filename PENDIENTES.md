@@ -47,7 +47,8 @@ Sin hacer nada más:
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Capas, Pincel e Historial salen apagados hasta que se hagan. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
-- **Luna:** hecha (0.42 de iPhone, 0.2 de Android y PC).
+- **Luna:** hecha (0.42 de iPhone, 0.2 de Android y PC). El usuario casi no la nota (24-12-2026): solo actúa con filtro y con la luna grande (1,5 % del lado largo de diámetro, unos 3x de zoom).
+  - **Propuesto, falta su visto bueno:** control «Luna» de 0 a 12, también sin filtro (baja el brillo y marca las manchas, solo en el disco), y tocar la luna para señalarla cuando no la encuentra. En 0, todo como ahora; Dream no cambia si no se sube. Nada de lunas inventadas. Iría en los tres sitios (iPhone 0.43, con reinstalación).
 - **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
