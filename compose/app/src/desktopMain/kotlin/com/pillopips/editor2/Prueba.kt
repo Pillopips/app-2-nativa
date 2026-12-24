@@ -66,6 +66,8 @@ object Prueba {
             clic(enFoto(0.5f, 0.75f)); espera(900); captura("33-luna-ahi-no"); clic(enFoto(0.72f, 0.12f)); espera(700); captura("34-luna-senalada"); clic(donde("Restablecer la luna")); espera(400); quieto(); captura("35-luna-restablecida")
             clic(donde("Estudio")); espera(300); clic(donde("Guardar borrador")); espera(1500); quieto()
             abre("luna-creciente.jpg"); abreLuna(); espera(500); captura("36-creciente-no-la-ve"); clic(enFoto(0.41f, 0.15f)); espera(900); captura("37-creciente-senalada"); quieto()
+            // sin filtro el control está a 0, y al señalarla sube a 8
+            clic(donde("Restablecer todo")); espera(900); quieto(); captura("38-sin-filtro"); clic(enFoto(0.41f, 0.15f)); espera(900); quieto(); captura("39-sin-filtro-senalada")
             clic(donde("Estudio")); espera(300); clic(donde("Guardar borrador")); espera(1500); quieto(); val e = Estudio.fotos.first { it.nombre == "luna-creciente.jpg" }.edicion.value; println("LUNA señalada en ${e.lunaEn}, control ${e.luna}")
             check(e.lunaEn != null && e.luna == LUNA) { "no ha guardado la luna señalada" }; check(Edicion.de(e.json()) == e) { "no vuelve igual del archivo" }; val otra = e.para(Edicion()); check(otra.lunaEn == null && otra.luna == LUNA) { "el sitio de la luna se copia a otra foto" } }
         paso("info") { clic(donde("Editor 2 · ${Sistema.version}")); espera(1200); captura("26-info"); clic(donde("Medir la velocidad con esta foto")); espera(500); captura("27-midiendo"); Sistema.atras() }

@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.43** (24-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.4**.
+Última versión publicada en iPhone: **0.43** (24-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.5** (24-12-2026).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,7 +19,7 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** que el usuario pruebe la 0.43 en su iPhone, volver a medir la velocidad en el Redmi y llevar el control de la luna a Android y PC (siguen con la cuenta de la 0.42). Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe la 0.5 en el Redmi y en el PC (la luna) y mida la velocidad en el Redmi, y la 0.43 en su iPhone. Después, según lo que salga, la velocidad o Capas, Doble exposición y Pincel en Android y PC. Los detalles, en `PENDIENTES.md`.
 
 **Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
 
@@ -53,6 +53,13 @@ El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere A
   - Los píxeles vuelven por una memoria con caché aunque wgpu no la dé (`propia` en `gpu.rs`), y se aprovechan texturas y búferes de una vista a otra.
   - «Medir la velocidad» dice ahora en qué se va el tiempo y cuánto tarda al mover un control. En el PC: abajo a la izquierda en el Estudio, «Editor 2 · versión», con una foto elegida.
 
+- **Luna** (0.5; `luna.rs`, `ControlLuna.kt`): lo mismo que la 0.43 del iPhone, con los mismos nombres en la edición (`moon`, `moonAt`).
+  - Comprobado: `motor/pruebas/luna.py` (la cuenta, contra `luna.py`: 15 escenas y 17 fotos, iguales), `comparar.py --luna --filtros` (los 217 filtros en dos fotos con luna, igual que el código del iPhone salvo redondeo) y 147 ediciones de fotos sin luna, idénticas píxel a píxel a la 0.4.
+  - En el móvil es una herramienta más; en el PC, un apartado de Ajustes que se cierra solo al salir de la foto. Mientras está a la vista, la foto va sin marco y un toque (o clic) suelto señala la luna (`Lienzo`, `toque`). En el PC, abrir el apartado no cambia la foto aunque no lleve filtro (en el móvil sube a 8, como en el iPhone: ahí hay ✕).
+  - `mnDim` (el brillo extra del HDR) llega al sombreador, pero no hace nada hasta que haya HDR.
+  - Fotos para las pruebas automáticas: `compose/pruebas/luna.jpg` (la ve sola) y `luna-creciente.jpg` (hay que señalarla).
+
+Hecho en la 0.5: el control «Luna».
 Hecho en la 0.4: HUD nuevo de Windows con carpetas, varias fotos a la vez (guardar, pegar edición, mover), miniaturas al importar varias (salían vacías) y la ventana se puede cerrar con una foto a medias sin perder la edición.
 Hecho en la 0.3: Dream y Dream 2 · sujeto nítido, Silueta, Impreso 70 rosa y arcoíris con sus 7 paletas.
 Hecho en la 0.2: la luna (ver 0.42).
@@ -66,13 +73,13 @@ Hecho en la 0.1: Estudio, los 217 filtros con Carácter y Calidez, Película, Te
   - **HDR:** con un filtro, la luna quemada subía a 2,2 veces el blanco (por eso se veía tan brillante). `mnDim` le quita el brillo extra; desde el 8, todo.
   - Encontrarla sola: además, redondez en 36 direcciones (`roundness`). Con más de 0,35 de relieve tiene que ser casi perfecta (una cara, no).
   - Probado en el Mac de GitHub con las 5 fotos de luna y los 217 filtros: sin tocar nada queda más clara que en la foto en 0 a 9 filtros (con el control a 0, en 112 a 181) y con las manchas igual o más marcadas. Mover el control, unos 12 ms por imagen. `Luna.swift` y `luna.py` dan lo mismo en 20 escenas.
-  - **`motor/src/luna.rs` y `motor/shaders` siguen en la 0.42.** Al llevarlo: repetir la cuenta, `NAGA=naga motor/traductor/generar.sh`, los 4 números nuevos de `Extra` (`mnHalo`, `mnDim`, `mnSkyR`, `mnSkyB`), leer `moon` y `moonAt` de la edición y hacer el control en Compose.
+  - En Android y PC desde la 0.5.
 - **Importar, foto a pantalla completa** (`PhotoViewer.swift`): manteniéndola pulsada se abre y se queda abierta. Dos dedos o dos toques amplían, de lado pasa a la siguiente, hacia abajo o ✕ vuelve a la rejilla (que se coloca en la última vista), y se elige o se importa desde ahí. Al ampliar pide la foto grande. También al elegir una sola foto (capas, doble exposición): «Usar esta foto».
 
 ## 0.42 (la luna)
 Los filtros la aclaraban hasta borrarle los mares. Va sola, sin botón, en iPhone, Android y PC.
 
-- **Encontrarla** (`Luna.swift`, `motor/src/luna.rs`, `tools/procesador/luna.py`: la misma cuenta tres veces; si cambia una, las tres. Desde la 0.43 falta la de `luna.rs`): un disco claro con relieve sobre cielo liso, en la foto a 768 px. Se busca una vez por foto.
+- **Encontrarla** (`Luna.swift`, `motor/src/luna.rs`, `tools/procesador/luna.py`: la misma cuenta tres veces; si cambia una, las tres): un disco claro con relieve sobre cielo liso, en la foto a 768 px. Se busca una vez por foto.
 - **Dejarla en su sitio** (`Moon.fit`): para la tabla de ESE filtro (con su Carácter y Calidez) calcula qué brillo y contraste necesita antes del filtro para no salir más clara que en la foto ni perder el relieve, y sin confundirse con el cielo. Lo aplica `develop` («LUNA»), solo dentro del disco y según la intensidad.
 - No actúa en Dream, Impreso, looks de película ni doble exposición, ni con lunas crecientes, quemadas o de menos de un 0,75 % del lado largo de radio. Con un cielo muy claro corrige menos.
 - Probado en el Mac de GitHub con el motor de la app: la ve en las 5 fotos de luna; de los 217 filtros, entre 0 y 11 la dejan más clara que en la foto y 2 le quitan más de la mitad del relieve. Corregidos por el camino: un cerco oscuro si la luna tenía resplandor y un letrero de Shibuya tomado por luna.

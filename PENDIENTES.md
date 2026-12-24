@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 24-12-2026, con la 0.43 de iPhone y la 0.4 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 24-12-2026, con la 0.43 de iPhone y la 0.5 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -39,23 +39,28 @@ Sin hacer nada más:
 - HDR con Dream: si brilla bien o demasiado, y cuánto pesa la foto en Media, Alta y Máxima.
 - Si el grano se mantiene al cambiar de filtro.
 
+## Por comprobar en el Redmi y en el PC
+- 0.5: el control «Luna» en fotos suyas: si el 8 de salida es bastante, tocar una luna pequeña o creciente y que ampliar y ver la original sigan bien con el control abierto.
+- 0.4: el HUD nuevo de Windows con carpetas.
+
 ## Funciones grandes
-- **Android y PC:** publicada la 0.4. Los detalles están en `ESTADO.md`. Falta, por orden:
-  1. **Volver a medir en el Redmi con la 0.4** (Más → Medir la velocidad; ahora dice en qué se va el tiempo). Hechos los arreglos: ver «Velocidad» en `ESTADO.md`. Para comparar, la 0.3 (Mali-G68, foto 5214 × 6952, vista 1632): sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s), Impreso arcoíris 770, exportar 3,4–3,6 s. Si aún va justo, mirar qué parte manda antes de tocar nada. En el PC (3070) ya iba sobrado.
+- **Android y PC:** publicada la 0.5. Los detalles están en `ESTADO.md`. Falta, por orden:
+  1. **Volver a medir en el Redmi con la 0.5** (el usuario no llegó a medir la 0.4) (Más → Medir la velocidad; ahora dice en qué se va el tiempo). Hechos los arreglos: ver «Velocidad» en `ESTADO.md`. Para comparar, la 0.3 (Mali-G68, foto 5214 × 6952, vista 1632): sin ajustes 108 ms, AU1 101, filtro + ajustes + grano 103, Dream 309, Dream 2 246, Impreso 70 450 (la primera vez 5,3 s), Impreso arcoíris 770, exportar 3,4–3,6 s. Si aún va justo, mirar qué parte manda antes de tocar nada. En el PC (3070) ya iba sobrado.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. Capas, Doble exposición y Pincel.
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Capas, Pincel e Historial salen apagados hasta que se hagan. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
 - **iPhone 0.43:** hecha el 24-12-2026 (control «Luna», tocar la luna para señalarla y fotos a pantalla completa al importar). Los detalles, en `ESTADO.md`.
-- **Luna en Android y PC:** el control de la 0.43 falta ahí; siguen con lo automático de la 0.42. Qué hay que tocar, en `ESTADO.md` («0.43»).
+- ~~Luna en Android y PC.~~ Hecho en la 0.5.
 - **Carrete** (cámara de película virtual, parecida a la app C-41): se estudia en otro chat y en la rama `carrete`. Aquí no se toca; se juntará como una sección cuando el usuario lo diga.
 - **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
 ## Baúl de secundarias
 ### Fallos
-- Luna: una persona en una cafetería se tomó por luna (relieve 0,378). En la 0.43 de iPhone se arregla pidiendo que sea bien redonda, sin bajar el límite de 0,45 (se perderían lunas llenas con mucho contraste); falta probarlo con esa foto. En Android y PC, al llevar el control.
+- Luna: una persona en una cafetería se tomó por luna (relieve 0,378). En la 0.43 de iPhone se arregla pidiendo que sea bien redonda, sin bajar el límite de 0,45 (se perderían lunas llenas con mucho contraste); falta probarlo con esa foto. En Android y PC, igual desde la 0.5.
+- Luna: con AU1 y un cielo azul claro, a 8 las manchas ya salen muy planas (igual en iPhone). Mirarlo si al usuario le parece demasiado.
 - Dream 2 · sujeto nítido deja la cara morada en retratos con pared amarilla (igual en iPhone).
 - Dream Original: cerco verde cuando el cielo pasa de amarillo a azul. No se toca: el usuario quiere ese look como está.
 - Impreso: entre las ramas de un árbol muy tupido el cielo se queda sin pintar.

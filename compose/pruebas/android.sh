@@ -20,5 +20,5 @@ adb push compose/pruebas/luna.jpg /data/local/tmp/luna.jpg; adb shell chmod 644 
 adb logcat -d > /tmp/antes.txt; adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --es prueba luna.jpg
 for i in $(seq 1 60); do sleep 5; adb logcat -d -s System.out | grep -qE "EDITOR2-(FIN|FALLO)" && break; done
 sleep 25; T AGA2; sleep 6; T Herramientas; sleep 2; read X Y <<< "$(B Exposición)"; for i in 1 2 3 4; do [ -n "$(B Luna)" ] && break; adb shell input swipe 900 $Y 300 $Y 500; sleep 1; done; T Luna; C luna-control 4
-read X Y <<< "$(B Luna)"; adb shell input swipe 400 $((Y-230)) 900 $((Y-230)) 1500; C luna-al-12 5; adb shell input tap 540 1500; C luna-ahi-no 3; adb shell input tap 777 590 & C luna-tocada 1; wait
+read X Y <<< "$(B Luna)"; adb shell input swipe 400 $((Y-230)) 900 $((Y-230)) 1500; C luna-al-12 5; adb shell input tap 540 1500; C luna-ahi-no 3; adb shell input tap 777 590 & C luna-tocada 1; C luna-tocada-2 0; wait
 cat sal/medida.txt; (cat /tmp/antes.txt; adb logcat -d) | grep -vE 'androidemu' | grep -E "AndroidRuntime|FATAL|DEBUG  :|editor2|EDITOR2|GPU:" | tail -60
