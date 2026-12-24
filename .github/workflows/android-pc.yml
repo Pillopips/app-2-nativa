@@ -149,6 +149,7 @@ jobs:
           gh release download android-pc-latest -p Editor2-Windows.exe -D anterior
           ./compose/pruebas/instalador.ps1
       - name: Arrastrar fotos desde una carpeta
+        if: always()
         shell: pwsh
         run: ./compose/pruebas/arrastrar.ps1
       - name: Capturas y medidas en el registro
