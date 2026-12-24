@@ -15,7 +15,7 @@ Start-Sleep 25; $w = Get-Process | Where-Object { $_.MainWindowTitle -eq "Editor
 $o = New-Object U+P; [void][U]::ClientToScreen($h, [ref]$o); "ventana en $($o.X), $($o.Y)"
 function Va($x, $y) { [void][U]::SetCursorPos($o.X + $x, $o.Y + $y); Start-Sleep -Milliseconds 120 }
 function Clic($x, $y) { Va $x $y; [U]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 40; [U]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 60 }
-function Rueda($n) { [U]::mouse_event(0x800, 0, 0, $n * 120, 0); Start-Sleep -Milliseconds 80 }
+function Rueda([int]$n) { [U]::mouse_event(0x800, 0, 0, $n * 120, 0); Start-Sleep -Milliseconds 80 }
 function Teclas($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds 300 }
 Captura "windows-1-estudio"
 Teclas "^+n"; Teclas "Viajes{ENTER}"; Start-Sleep 1; Captura "windows-2-carpeta-nueva"; Clic 100 28; Clic 90 72; Start-Sleep 1

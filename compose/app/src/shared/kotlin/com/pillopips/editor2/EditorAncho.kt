@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
             RayaV()
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Lienzo(m, Modifier.fillMaxSize(), cam, PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 34.dp), true)
-                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(30.dp).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(30.dp).background(if (cam.z > 1f) D.fondo.copy(alpha = 0.72f) else Color.Transparent).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Texto(if (m.ocupado && m.ancho == 0) "" else "${m.ancho} × ${m.alto} · ${m.foto.nombre.substringAfterLast('.', "").uppercase()}", 12f, D.apagado); Texto(if (m.comparando) "Foto original" else if (m.recortando) "Arrastra las esquinas o mueve el marco" else "Rueda: ampliar · Doble clic: 250 %", 12f, D.apagado) }
             }
             RayaV(); Preajustes(m)

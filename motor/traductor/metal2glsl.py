@@ -9,7 +9,52 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.normpath(AQUI + '/../../nativa/Sources')
 # Los que escriben a tamaño completo se hacen por trozos (memoria en móviles). TILE.xy = esquina del trozo; FULL.xy = tamaño de la salida
 # entera; FULL.z = 1 si la foto está guardada en P3 (se pasa a sRGB extendido al leerla). Las texturas de la lista vienen ya troceadas.
-TILED = {'develop': [], 'capas': ['T_inT', 'T_hdrInT'], 'fxFinal': ['T_origT']}
+TILED = {'develop': [], 'developM': [], 'developB': [], 'capas': ['T_inT', 'T_hdrInT'], 'fxFinal': ['T_origT']}
+
+# Versiones ligeras del revelado. El completo lleva dentro cosas que casi nunca se usan a la vez (HDR, pincel, capas, marcos, efectos…) y, aunque
+# estén apagadas, en un móvil el programa entero pesa: no le caben los datos y va leyendo y escribiendo en memoria por cada píxel.
+# Aquí se quitan del todo, dando por hecho lo que vale cada condición. El motor elige la más ligera que sirve (sesion.rs, `revela`).
+SIN_HDR = {'X.hdr < 0.5f': 1, 'X.hdr > 0.5f': 0, 'X.r1 > 0.5f': 0, 'LY[0].x > 0.5f': 0, 'X.r3 > 0.5f': 0, 'X.r2 > 0.5f': 0}
+LIGEROS = {
+    'developM': ('develop', SIN_HDR, []),                                                                 # todo menos HDR, pincel y capas
+    'developB': ('develop', {**SIN_HDR, 'fg.on': 0, '!fg.on': 1, 'X.r0 > 0.5f': 0, 'P[P_aberration] > 0.0f': 0, 'P[P_glow] > 0.0f || P[P_halation] > 0.0f': 0, 'P[P_dream] > 0.0f': 0,
+        'P[P_flash] > 0.0f': 0, 'P[P_leak] > 0.0f': 0, 'P[P_dust] > 0.0f': 0, 'P[P_dzGrain] > 0.0f': 0},       # además, sin marco ni efectos
+        [(r'base = applyDreamAberr\(.*?\);', ''), (r'X\.frOn > 0\.5f', 'false')]),
+}
+
+
+def fija(b, sabe):
+    """Quita los «if (condición)» y «condición ? a : b» cuyo resultado ya se sabe."""
+    i = 0
+    while True:
+        m = re.compile(r'\bif\s*\(').search(b, i)
+        if not m: break
+        e = close(b, m.end() - 1); c = ' '.join(b[m.end():e].split())
+        if c not in sabe: i = m.end(); continue
+        def orden(k):                                          # dónde acaba la orden que empieza en k
+            k = re.compile(r'\s*').match(b, k).end()
+            if b[k] == '{': return k, close(b, k, '{', '}') + 1
+            q = re.compile(r'if\s*\(').match(b, k)
+            if q:
+                _, f = orden(close(b, q.end() - 1) + 1); z = re.compile(r'\s*else\b').match(b, f)
+                return k, orden(z.end())[1] if z else f
+            d = 0
+            for j in range(k, len(b)):
+                d += (b[j] in '([{') - (b[j] in ')]}')
+                if b[j] == ';' and d == 0: return k, j + 1
+        a0, a1 = orden(e + 1); si, no, fin = b[a0:a1], '', a1; z = re.compile(r'\s*else\b').match(b, a1)
+        if z: n0, fin = orden(z.end()); no = b[n0:fin]
+        b = b[:m.start()] + (si if sabe[c] else no) + b[fin:]; i = m.start()
+    for c, v in sabe.items():
+        while c + ' ?' in b:
+            i = b.index(c + ' ?'); j = i + len(c) + 2; d = 0; dos = None
+            for k in range(j, len(b)):
+                if d == 0 and b[k] == ':' and dos is None: dos = k
+                if d == 0 and (b[k] in ',;)'): break
+                d += (b[k] in '([{') - (b[k] in ')]}')
+            b = b[:i] + '(' + (b[j:dos] if v else b[dos + 1:k]).strip() + ')' + b[k:]
+    return b
+
 
 TYPES = {'float2': 'vec2', 'float3': 'vec3', 'float4': 'vec4', 'int2': 'ivec2', 'int3': 'ivec3', 'int4': 'ivec4',
          'uint2': 'uvec2', 'uint3': 'uvec3', 'uint4': 'uvec4', 'fabs': 'abs', 'atan2': 'atan', 'rsqrt': 'inversesqrt'}
@@ -236,7 +281,7 @@ class Kernel:
                 if m: lod = s.fix(m[1], env)
             if ty == 'texture2d_array': return f'textureLod(sampler2DArray({t}, {sm}), vec3({uv}, float({s.fix(a[2], env)})), {lod})'
             r = f'textureLod(sampler{"3D" if ty == "texture3d" else "2D"}({t}, {sm}), {uv}, {lod})'
-            return f'srcFix({r})' if s.k['name'] == 'develop' and t == 'T_src' else r
+            return f'srcFix({r})' if s.k['name'].startswith('develop') and t == 'T_src' else r
         raise SystemExit('textura: ' + op)
 
     def call(s, fn, args, env):
@@ -291,11 +336,23 @@ class Kernel:
         for i, n in enumerate(s.smp):
             o.append(f'layout(set = 2, binding = {i}) uniform sampler {n};'); meta['smp'].append(s.f.samplers[n])
         if s.tiled: o.append('layout(std140, set = 3, binding = 0) uniform Trozo { uvec4 TILE; uvec4 FULL; };')
-        if x == 'develop': o.append(P3)
+        if x.startswith('develop'): o.append(P3)
+        tab = []
         for t, n, dim, v in s.f.consts:
-            if re.search(r'\b' + n + r'\b', used):
+            if not re.search(r'\b' + n + r'\b', used): continue
+            # Las tablas van en un búfer aparte. Como constantes, al traducir se copiaban enteras por cada lectura y por cada píxel (108 colores en Dream 2).
+            if dim: tab.append((t, n, dim, [float(x) for x in re.findall(r'(?<![\w.])-?\d+\.?\d*(?:[eE][-+]?\d+)?', re.sub(r'\bfloat\d\b', '', v))]))
+            else:
                 v = re.sub(r'\b(\d+\.\d*(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)f\b', r'\1', v)
                 o.append(f'const {t} {n}{dim} = {v};')
+        if tab:
+            tab.sort(key=lambda x: x[0] == 'float'); a = []            # primero las de colores (alineadas a 16 bytes) y luego las sueltas
+            for t, n, dim, v in tab:
+                k = {'float': 1, 'float3': 3, 'float4': 4}[t]; q = 1
+                for d in re.findall(r'\d+', dim): q *= int(d)
+                assert len(v) == q * k, (n, dim, len(v), q * k)
+                a += v if k == 1 else [y for i in range(0, len(v), k) for y in v[i:i + k] + [0.0] * (4 - k)]
+            meta['tablas'] = a; o.append('layout(std430, set = 1, binding = 15) readonly buffer Tablas { ' + ' '.join(f'{t} {n}{dim};' for t, n, dim, _ in tab) + ' };')
         o += s.out + [s.main]
         return glsl_types('\n'.join(o)), meta
 
@@ -306,4 +363,10 @@ if __name__ == '__main__':
         F = File(f)
         for n, k in F.kern.items():
             g, metas[n] = Kernel(F, k).glsl(); open(f'{out}/{n}.comp', 'w').write(g)
+        for n, (de, sabe, cambia) in LIGEROS.items():
+            if de not in F.kern: continue
+            b = F.kern[de]['body']
+            for x, y in cambia: b, q = re.subn(x, y, b, flags=re.S); assert q, x
+            for c in sabe: assert c in ' '.join(b.split()) or c in ('fg.on', '!fg.on'), 'ya no está: ' + c
+            g, metas[n] = Kernel(F, {**F.kern[de], 'name': n, 'body': fija(b, sabe)}).glsl(); open(f'{out}/{n}.comp', 'w').write(g)
     json.dump(metas, open(f'{out}/kernels.json', 'w'), indent=0, sort_keys=True); print(len(metas), 'kernels')

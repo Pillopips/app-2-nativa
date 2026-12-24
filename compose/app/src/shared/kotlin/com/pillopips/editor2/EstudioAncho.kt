@@ -178,7 +178,7 @@ class Mesa(val ambito: CoroutineScope) {
     Column(Modifier.hoverable(i).onGloballyPositioned { sitio = it.positionInRoot() }.pointerInput(f.id) {
         var antes = 0L
         awaitEachGesture {
-            val d = awaitFirstDown(); d.consume(); val k = currentEvent.keyboardModifiers; val ctrl = k.isCtrlPressed || k.isMetaPressed; val ya = f.id in e.sel; val doble = d.uptimeMillis - antes < 400 && !ctrl && !k.isShiftPressed; antes = d.uptimeMillis
+            val d = awaitFirstDown(); d.consume(); val k = currentEvent.keyboardModifiers; val ctrl = k.isCtrlPressed || k.isMetaPressed; val ya = f.id in e.sel; val doble = d.uptimeMillis - antes < 400 && !ctrl && !k.isShiftPressed; antes = if (ctrl || k.isShiftPressed) 0 else d.uptimeMillis
             if (doble) { antes = 0; cabre(f); return@awaitEachGesture }
             val u = e.ultima
             if (k.isShiftPressed && u != null) { val l = todas(); val a = l.indexOfFirst { it.id == u }; val b = l.indexOfFirst { it.id == f.id }; if (a >= 0 && b >= 0) e.sel = l.subList(minOf(a, b), maxOf(a, b) + 1).map { it.id }.toSet() }

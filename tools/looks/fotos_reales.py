@@ -1,7 +1,7 @@
 # Fotos de verdad (libres, casi todas de Unsplash) para probar los looks: vienen dentro de paquetes públicos de npm. Los looks se enseñan
 # SIEMPRE sobre fotos así; las escenas dibujadas de escenas/ engañan (tapaban la piel azul, las luces moradas y la luna a medio pintar).
 # uso: python3 fotos_reales.py carpeta   (con npm y Pillow)
-import subprocess, sys, os, glob
+import subprocess, shutil, sys, os, glob
 from PIL import Image, ImageOps
 OUT = sys.argv[1]; T = os.path.join(OUT, "npm"); os.makedirs(T, exist_ok=True)
 F = {"soft-ui-design-system": [("jersey", "assets/img/brooke.jpg", (0, 0, 1, .95)), ("gorra", "assets/img/blog7-1.jpg", (.18, 0, .88, 1)), ("azul", "assets/img/ivancik.jpg", (.1, 0, .9, 1))],
@@ -13,7 +13,7 @@ F = {"soft-ui-design-system": [("jersey", "assets/img/brooke.jpg", (0, 0, 1, .95
      "material-kit-react": [("lago", "src/assets/img/bg2.jpg", (.2, 0, .7, 1))]}
 for p, fs in F.items():
     d = os.path.join(T, p); os.makedirs(d, exist_ok=True)
-    subprocess.run(["npm", "pack", p, "--silent"], cwd=d, capture_output=True)
+    subprocess.run([shutil.which("npm"), "pack", p, "--silent"], cwd=d, capture_output=True)
     for t in glob.glob(d + "/*.tgz"): subprocess.run(["tar", "xzf", os.path.basename(t)], cwd=d)
     for n, f, c in fs:
         im = ImageOps.exif_transpose(Image.open(f"{d}/package/{f}")).convert("RGB"); w, h = im.size

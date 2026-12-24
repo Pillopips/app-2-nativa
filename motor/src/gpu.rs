@@ -9,7 +9,7 @@ const F16: TextureFormat = TextureFormat::Rgba16Float;
 static FALLO: Mutex<Option<String>> = Mutex::new(None);
 
 macro_rules! sombras { ($($n:literal),* $(,)?) => { &[$(($n, include_str!(concat!("../shaders/", $n, ".wgsl")))),*] } }
-static WGSL: &[(&str, &str)] = sombras!["develop", "capas", "grainNoise", "grainBlur", "grainFinal", "dreamPeak", "dreamBake", "fxPhoto", "maskFit", "maskCoef",
+static WGSL: &[(&str, &str)] = sombras!["develop", "developM", "developB", "capas", "grainNoise", "grainBlur", "grainFinal", "dreamPeak", "dreamBake", "fxPhoto", "maskFit", "maskCoef",
     "maskFine", "fxPrep", "fxMask", "ghostMask", "ghostCut", "ghostFill", "dreamLight", "dreamTone", "dreamColor", "d2Light", "d2Bright", "d2Split", "d2Color",
     "ghostPut", "impPeakY", "impSky", "hairLike", "hairEdge", "hairPut", "impBright", "impSpeck", "impMoon", "impFar", "impInk", "impLights", "fxMean", "impCut",
     "impOwn", "impMove", "impJoin", "impPaper", "fxBoxRow", "fxBoxCol", "fxFinal"];
@@ -17,7 +17,7 @@ static WGSL: &[(&str, &str)] = sombras!["develop", "capas", "grainNoise", "grain
 #[derive(Clone)]
 pub struct Tex { pub t: Texture, pub v: TextureView, pub w: u32, pub h: u32 }
 
-struct Kernel { pipe: ComputePipeline, tex: Vec<(u32, bool)>, bufs: Vec<u32>, smp: Vec<Sampler>, lay: Vec<BindGroupLayout>, tiled: bool, line: bool }
+struct Kernel { pipe: ComputePipeline, tablas: Option<Buffer>, tex: Vec<(u32, bool)>, bufs: Vec<u32>, smp: Vec<Sampler>, lay: Vec<BindGroupLayout>, tiled: bool, line: bool }
 
 /// Por dónde vuelven los píxeles al procesador. Se guarda de una vez para otra: pedir memoria nueva en cada vista cuesta mucho en un móvil.
 struct Lector { n: u64, a: Buffer, b: Buffer, propia: Option<propia::Memoria> }
@@ -195,7 +195,10 @@ impl Gpu {
                 else { BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: dim, multisampled: false } } });
         }
         let bufs = nums(&m["buf"]);
-        let e1: Vec<_> = bufs.iter().map(|b| BindGroupLayoutEntry { binding: *b, visibility: ShaderStages::COMPUTE, count: None, ty: BindingType::Buffer { ty: BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None } }).collect();
+        // las tablas fijas del sombreador (hueco 15): se suben una vez
+        let mut tablas: Vec<f32> = m["tablas"].as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.) as f32).collect()).unwrap_or_default(); tablas.resize(tablas.len().next_multiple_of(4), 0.);
+        let tablas = (!tablas.is_empty()).then(|| wgpu::util::DeviceExt::create_buffer_init(&self.dev, &util::BufferInitDescriptor { label: Some("tablas"), contents: bytemuck::cast_slice(&tablas), usage: BufferUsages::STORAGE }));
+        let e1: Vec<_> = bufs.iter().chain(tablas.iter().map(|_| &15)).map(|b| BindGroupLayoutEntry { binding: *b, visibility: ShaderStages::COMPUTE, count: None, ty: BindingType::Buffer { ty: BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None } }).collect();
         let smp: Vec<Sampler> = m["smp"].as_array().map(|a| a.iter().map(|s| muestreo(&self.dev, s.as_str().unwrap_or(""))).collect()).unwrap_or_default();
         let e2: Vec<_> = (0..smp.len() as u32).map(|b| BindGroupLayoutEntry { binding: b, visibility: ShaderStages::COMPUTE, count: None, ty: BindingType::Sampler(SamplerBindingType::Filtering) }).collect();
         let tiled = m["tiled"] == true;
@@ -207,7 +210,7 @@ impl Gpu {
         // sin comprobaciones extra de límites: son los mismos sombreadores que ya corren en el iPhone
         let module = unsafe { self.dev.create_shader_module_trusted(ShaderModuleDescriptor { label: Some(n), source: ShaderSource::Wgsl(Cow::Borrowed(src)) }, ShaderRuntimeChecks::unchecked()) };
         let pipe = self.dev.create_compute_pipeline(&ComputePipelineDescriptor { label: Some(n), layout: Some(&pl), module: &module, entry_point: Some("main"), compilation_options: PipelineCompilationOptions { zero_initialize_workgroup_memory: false, ..Default::default() }, cache: None });
-        let k = Arc::new(Kernel { pipe, tex, bufs, smp, lay, tiled, line: m["line"] == true });
+        let k = Arc::new(Kernel { pipe, tablas, tex, bufs, smp, lay, tiled, line: m["line"] == true });
         self.kernels.lock().unwrap().insert(n.into(), k.clone()); Ok(k)
     }
 
@@ -219,7 +222,7 @@ impl Gpu {
             Some(t) => &t.v, None if *wr => &tira.next().unwrap().v,
             None => match self.meta[n]["tex"][i.to_string()][0].as_str() { Some("texture3d") => &self.vacia3d.v, Some("texture2d_array") => &self.vacia_arr.v, _ => &self.vacia.v } }) }).collect();
         let bufs: Vec<Buffer> = bs.iter().map(|b| self.dev.create_buffer_init(&util::BufferInitDescriptor { label: None, contents: b, usage: BufferUsages::STORAGE })).collect();
-        let b: Vec<BindGroupEntry> = k.bufs.iter().map(|i| BindGroupEntry { binding: *i, resource: bufs[*i as usize].as_entire_binding() }).collect();
+        let b: Vec<BindGroupEntry> = k.bufs.iter().map(|i| BindGroupEntry { binding: *i, resource: bufs[*i as usize].as_entire_binding() }).chain(k.tablas.iter().map(|t| BindGroupEntry { binding: 15, resource: t.as_entire_binding() })).collect();
         let s: Vec<BindGroupEntry> = k.smp.iter().enumerate().map(|(i, s)| BindGroupEntry { binding: i as u32, resource: BindingResource::Sampler(s) }).collect();
         let bg = |l, e: &[BindGroupEntry]| self.dev.create_bind_group(&BindGroupDescriptor { label: None, layout: l, entries: e });
         let mut g = vec![bg(&k.lay[0], &t), bg(&k.lay[1], &b), bg(&k.lay[2], &s)];

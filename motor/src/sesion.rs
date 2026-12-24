@@ -112,7 +112,9 @@ impl Sesion {
             1., 1., 1., b(x.marco), b(x.marco && x.borde), 1., 0.6, 0.15, b(x.dz.is_some()), 0., 0., 0., b(x.vivos), 0., 0., 0.]);
         let id: Vec<f32>; let cv = match &curvas { Some(c) => c, None => { id = (0..768).map(|i| (i % 256) as f32 / 255.).collect(); &id } }; let ly = [0f32; 68]; let hb = datos().hdr_base(e.filtro.as_deref());
         let mut t: [Option<&Tex>; 17] = [None; 17]; t[0] = Some(src); t[1] = Some(&self.blur); t[2] = x.lut; t[3] = Some(dst); t[6] = x.grano.as_ref().map(|g| &g.tex); t[7] = x.polvo.as_ref(); t[8] = x.dzg.as_ref().map(|g| &g.tex); t[9] = x.dz.as_ref();
-        self.g.run(enc, "develop", &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&ex), bytemuck::cast_slice(cv), bytemuck::cast_slice(&ly), bytemuck::cast_slice(&hb)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
+        // el revelado más ligero que sirva para esta edición: ver LIGEROS en traductor/metal2glsl.py
+        let basico = !x.marco && x.dz.is_none() && ["aberration", "dzAberr", "glow", "halation", "dream", "flash", "leak", "dust", "dzGrain"].iter().all(|k| e.p(k) <= 0.);
+        self.g.run(enc, if basico { "developB" } else { "developM" }, &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&ex), bytemuck::cast_slice(cv), bytemuck::cast_slice(&ly), bytemuck::cast_slice(&hb)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
     }
 
     fn look(&mut self, tipo: Tipo, src: &Tex, e: &Edicion, tope: Tope, esc: f32, modo: Modo, w: u32, h: u32, esc_sal: f64, marco: bool) -> R<(Hecho, Tex)> {

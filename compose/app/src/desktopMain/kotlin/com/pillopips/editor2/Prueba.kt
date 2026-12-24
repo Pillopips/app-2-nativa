@@ -38,9 +38,9 @@ object Prueba {
         espera(800); captura("01-estudio-vacio")
         paso("importar") { llegan = Sistema.lee(fotos); espera(3000); quieto(); captura("02-estudio") }
         paso("carpetas") { listOf("Viajes", "Retratos", "Noche").forEach { Estudio.nuevaCarpeta(it) }; espera(300); val n = Estudio.fotos.map { it.nombre }
-            clic(donde(n[0]) - Offset(0f, 60f)); clic(donde(n[1]) - Offset(0f, 60f), true); captura("03-elegidas"); arrastra(donde(n[1]) - Offset(0f, 60f), donde("Viajes"), "04-arrastrando"); check(Estudio.fotos.count { it.carpeta == "Viajes" } == 2) { "no se han movido" }
-            Estudio.mueve(Estudio.fotos.drop(3).take(4).map { it.id }, "Noche"); clic(donde("Últimas añadidas")); espera(200); captura("05-ordenar"); clic(donde("Por carpetas")); espera(300); captura("06-por-carpetas"); Estudio.orden = "nuevas"; espera(100); clic(donde("Viajes")); espera(200); captura("07-carpeta"); clic(donde("Todas las fotos")); espera(200) }
-        paso("editor") { val n = Estudio.fotos[2].nombre; val o = donde(n) - Offset(0f, 60f); clic(o); clic(o); espera(1500); quieto(); captura("10-editor") }
+            clic(donde(n[0]) - Offset(0f, 60f)); clic(donde(n[1]) - Offset(0f, 60f), true); captura("03-elegidas"); espera(500); arrastra(donde(n[1]) - Offset(0f, 60f), donde("Viajes"), "04-arrastrando"); check(Estudio.fotos.count { it.carpeta == "Viajes" } == 2) { "no se han movido" }
+            Estudio.mueve(Estudio.fotos.drop(3).take(4).map { it.id }, "Noche"); espera(500); clic(donde("Últimas añadidas")); espera(200); captura("05-ordenar"); clic(donde("Por carpetas")); espera(300); captura("06-por-carpetas"); Estudio.orden = "nuevas"; espera(100); clic(donde("Viajes")); espera(200); captura("07-carpeta"); clic(donde("Todas las fotos")); espera(200) }
+        paso("editor") { espera(500); val n = "tokio.png".takeIf { it in Sonda.sitios } ?: Estudio.fotos[2].nombre; val o = donde(n) - Offset(0f, 60f); clic(o); clic(o); espera(1500); quieto(); captura("10-editor") }
         paso("preajuste") { clic(donde("Dream 2")); espera(500); quieto(); captura("11-dream2"); clic(donde("Carácter y Calidez")); espera(300); clic(donde("AU5")); espera(300); quieto(); captura("12-au5") }
         paso("rueda") { val o = donde("Contraste"); val antes = Estudio.abiertas.toList(); repeat(6) { ev(PointerEventType.Scroll, o + Offset(150f, 0f), Offset(0f, 1f)); espera(60) }; espera(300); captura("13-panel-abajo"); check(antes == Estudio.abiertas.toList()); listOf("Grano", "HSL", "Tono dividido").forEach { runCatching { clic(donde(it)) }; espera(80) }; repeat(6) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, 2f)); espera(60) }; espera(400); captura("14-panel-mas") }
         paso("control") { repeat(30) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, -3f)) }; espera(300); val y = donde("Exposición").y; arrastra(Offset(215f, y), Offset(265f, y)); quieto(); captura("15-exposicion"); clic(Offset(385f, y)); espera(200); captura("16-escribir-numero"); clic(Offset(700f, 870f)) }
@@ -51,6 +51,8 @@ object Prueba {
         paso("formulas") { clic(donde("Fórmulas")); espera(300); clic(donde("Guardar esta edición como fórmula")); espera(400); captura("21-formula"); Sistema.atras(); espera(200) }
         paso("guardar") { clic(donde("Guardar")); espera(300); captura("22-guardar"); Sistema.atras(); espera(200) }
         paso("salir") { clic(donde("Estudio")); espera(300); captura("23-salir"); clic(donde("Guardar borrador")); espera(1500); quieto(); captura("24-estudio-editada") }
+        paso("pegar") { val v = Estudio.fotos.first { !it.edicion.value.limpia }; clic(donde(v.nombre) - Offset(0f, 60f)); espera(500); clic(donde("Copiar edición")); val o = Estudio.fotos.first { it.edicion.value.limpia }; clic(donde(o.nombre) - Offset(0f, 60f)); clic(donde("Pegar edición")); espera(2500); quieto(); captura("25-pegada"); check(!o.edicion.value.limpia) { "no se ha pegado" } }
+        paso("info") { clic(donde("Editor 2 · ${Sistema.version}")); espera(1200); captura("26-info"); clic(donde("Medir la velocidad con esta foto")); espera(500); captura("27-midiendo"); Sistema.atras() }
         println("FIN de las capturas")
     }
 }
