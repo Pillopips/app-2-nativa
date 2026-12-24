@@ -146,7 +146,9 @@ final class Laboratorio: ObservableObject {
     private let cola = DispatchQueue(label: "laboratorio", qos: .userInitiated)
     private let rapida = DispatchQueue(label: "pruebas", qos: .userInitiated)
     private let cerrojo = NSLock()
-    private var _para = false, corriendo = false
+    private var _para = false, _fondo = false, corriendo = false
+    /// La app no está a la vista: iOS no deja usar la gráfica, así que no se empieza ninguna foto.
+    var fondo: Bool { get { cerrojo.lock(); defer { cerrojo.unlock() }; return _fondo } set { cerrojo.lock(); _fondo = newValue; cerrojo.unlock() } }
     private var para: Bool { get { cerrojo.lock(); defer { cerrojo.unlock() }; return _para } set { cerrojo.lock(); _para = newValue; cerrojo.unlock() } }
 
     private init() {
@@ -159,7 +161,7 @@ final class Laboratorio: ObservableObject {
     func prueba(_ r: Rollo, _ f: Foto) {
         rapida.async {
             let u = Almacen.archivo(r.id, f.id, "orig")
-            guard let e = Luz.abre(u, f, lado: 1200), let (im, _) = Self.revela(e, nil, r, f, lado: 1080, liso: true, aviso: { _, _ in true }) else { return }
+            guard let e = Luz.abre(u, f, lado: 1200), let (im, _) = Self.revela(e, nil, r, f, lado: 1080, liso: true, aviso: { _, _ in true }), !self.fondo else { return }
             _ = Luz.guarda(im, Almacen.archivo(r.id, f.id, "prueba.jpg"), calidad: 0.85)
             let alta = im.height > im.width
             Task { @MainActor in Almacen.shared.cambia(r.id, f.id) { $0.alta = alta }; self.ultima = (r.id, f.id) }
@@ -186,23 +188,23 @@ final class Laboratorio: ObservableObject {
     /// Revela lo que haya pendiente. Si la app se cierra, sigue por la foto en la que iba.
     @MainActor func sigue() {
         para = false
-        guard !corriendo else { return }
+        guard !corriendo, !fondo else { return }
         guard let (r, f) = pendiente() else { UIApplication.shared.isIdleTimerDisabled = false; marcha = nil; return }
-        // si una foto cierra la app o sale mal tres veces, se da por velada y se sigue con las demás
-        if f.intentos >= 3 { Almacen.shared.cambia(r.id, f.id) { $0.fallo = true }; sigue(); return }
+        // si una foto cierra la app o sale mal cuatro veces, se da por velada y se sigue con las demás
+        if f.intentos >= 4 { Almacen.shared.cambia(r.id, f.id) { $0.fallo = true }; sigue(); return }
         Almacen.shared.cambia(r.id, f.id) { $0.intentos += 1 }
         corriendo = true
         UIApplication.shared.isIdleTimerDisabled = true        // la pantalla no se apaga mientras revela
         marcha = Marcha(rollo: r.id, foto: f.id, hecho: 0, fase: "Preparando la luz")
         cola.async {
-            while ProcessInfo.processInfo.thermalState == .critical && !self.para { Thread.sleep(forTimeInterval: 5) }      // si el móvil quema, espera
+            while ProcessInfo.processInfo.thermalState == .critical && !self.para { self.avisa(r, f, 0, "Dejando que el móvil se enfríe"); Thread.sleep(forTimeInterval: 5) }      // si el móvil quema, espera
             let ficha = autoreleasepool { self.una(r, f) }
-            let parado = self.para                 // se mira aquí: al volver a la app «para» ya se ha quitado
+            let parado = self.para || (self.fondo && ficha == nil)                 // se mira aquí: al volver a la app «para» ya se ha quitado
             Task { @MainActor in
                 self.corriendo = false
                 if let ficha { Almacen.shared.cambia(r.id, f.id) { $0.revelada = true; $0.ficha = ficha } }
                 else if parado { Almacen.shared.cambia(r.id, f.id) { $0.intentos = 0 } }
-                if parado && UIApplication.shared.applicationState == .background { self.marcha = nil } else { self.sigue() }
+                self.marcha = nil; self.sigue()
             }
         }
     }
@@ -211,13 +213,19 @@ final class Laboratorio: ObservableObject {
         return nil
     }
     func aparta() { para = true }
+    /// Pruebas que no dio tiempo a hacer antes de salir de la app.
+    @MainActor func repasa() {
+        guard let r = Almacen.shared.puesto else { return }
+        for f in r.fotos where !FileManager.default.fileExists(atPath: Almacen.archivo(r.id, f.id, "prueba.jpg").path) { prueba(r, f) }
+    }
 
     private func una(_ r: Rollo, _ f: Foto) -> String? {
         let u = Almacen.archivo(r.id, f.id, "orig"), t = Date()
-        guard let e = Luz.abre(u, f, lado: 3600), !para else { return nil }
+        guard let e = Luz.abre(u, f, lado: 3600), !para, !fondo else { return nil }
         if let d = Luz.digital(e, lado: 1800) { _ = Luz.guarda(d, Almacen.archivo(r.id, f.id, "digital.jpg"), calidad: 0.85) }
         avisa(r, f, 0.05, "Midiendo distancias")
         let cerca = Distancias.mapa(e, f)
+        if fondo { return nil }                  // a medias de medir: mejor empezarla de nuevo al volver
         let fases = ["En la cámara", "Revelando cristales", "Haciendo la copia"]
         var antes = -1.0
         guard let (im, k) = Self.revela(e, cerca, r, f, lado: 3130, liso: false, aviso: { x, n in
@@ -232,7 +240,7 @@ final class Laboratorio: ObservableObject {
         guard Luz.guarda(im, Almacen.archivo(r.id, f.id, "jpg"), calidad: 0.95, meta) else { return nil }
         let seg = Int(Date().timeIntervalSince(t).rounded())
         print("REVELADA", r.pelicula, r.camara, seg, "s; cristales", k.cristales, "distancias", cerca != nil, "foco", k.foco_m, "ev", f.ev, "error", k.error_ev)
-        return "f/\(nN) · 1/\(Int((1 / k.t).rounded())) s · \(String(format: "%.0f", k.cristales / 1e9)) mil millones de cristales en \(seg) s"
+        return "f/\(nN), 1/\(Int((1 / k.t).rounded())) s. \(String(format: "%.0f", k.cristales / 1e9)) mil millones de cristales en \(seg) s"
     }
     private func avisa(_ r: Rollo, _ f: Foto, _ p: Double, _ s: String) { Task { @MainActor in if self.corriendo { self.marcha = Marcha(rollo: r.id, foto: f.id, hecho: p, fase: s) } } }
 }

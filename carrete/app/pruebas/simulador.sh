@@ -6,12 +6,12 @@ curl -sfL -o fotos/1.dng $T/Apple/iPhone_15_Pro/Apple_iPhone15_pro_jpegxl_linear
 for x in 3:jersey 4:skate 5:rio 6:coche; do sips -s format jpeg -s formatOptions 95 libres/${x#*:}.png --out fotos/${x%%:*}.jpg > /dev/null; done
 sips -s format jpeg -s formatOptions 95 libres/palmeras.png --out visor.jpg > /dev/null; ls -la fotos
 B=com.pillopips.carrete; ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
-xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b > /dev/null; xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/Carrete.app; xcrun simctl privacy $ID grant camera $B || true
+xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b > /dev/null; xcrun simctl spawn $ID defaults write "Apple Global Domain" AppleLanguages -array es; xcrun simctl spawn $ID defaults write "Apple Global Domain" AppleLocale es_ES; xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/Carrete.app; xcrun simctl privacy $ID grant camera $B || true
 foto() { xcrun simctl io $ID screenshot /tmp/$1.png > /dev/null 2>&1; sips -s format jpeg -s formatOptions 82 --resampleWidth 780 /tmp/$1.png --out sal/$1.jpg > /dev/null; }
 abre() { xcrun simctl terminate $ID $B 2>/dev/null; SIMCTL_CHILD_PRUEBA_FOTOS=$PWD/fotos SIMCTL_CHILD_PRUEBA_VISOR=$PWD/visor.jpg SIMCTL_CHILD_PRUEBA_MODO=$1 SIMCTL_CHILD_PRUEBA_ROLLOS=$2 xcrun simctl launch --stdout=$PWD/sal/$1.log --stderr=$PWD/sal/$1.err $ID $B; }
 abre nada; sleep 8; foto 0-sin-carrete
 abre nuevo; sleep 6; foto 1-nuevo
-abre gasta "gold200:compacta"; for i in $(seq 1 80); do sleep 10; if [ $i = 13 ]; then foto 4-revelando; fi; tail -1 sal/gasta.log | grep -q "6/6" && break; done; foto 4-final
+abre gasta "portra400:reflex"; for i in $(seq 1 80); do sleep 10; if [ $i = 13 ]; then foto 4-revelando; fi; tail -1 sal/gasta.log | grep -q "6/6" && break; done; foto 4-final
 abre copias; sleep 8; foto 5-copias
 abre foto; sleep 8; foto 6-foto
 abre camara; sleep 12; foto 2-camara

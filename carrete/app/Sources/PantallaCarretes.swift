@@ -55,7 +55,7 @@ struct PantallaCarretes: View {
             Cartucho(p: r.peli, lengua: false).frame(width: 46, height: 74)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.peli.nombre).font(.system(size: 17, weight: .semibold))
-                Text(r.fecha.formatted(.dateTime.day().month(.wide)) + ", " + r.cam.nombre.lowercased()).font(.system(size: 15)).foregroundStyle(Color.tenue)
+                Text(r.fecha.dia + ", " + r.cam.nombre.lowercased()).font(.system(size: 15)).foregroundStyle(Color.tenue)
                 if !r.listo { Text(lab.marcha?.rollo == r.id ? "Revelando \(r.hechas + 1) de \(r.fotos.count)" : "En cola, \(r.hechas) de \(r.fotos.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.negativo) }
             }
             Spacer(minLength: 8)
@@ -82,29 +82,29 @@ struct PantallaNuevo: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 0) { ForEach(Pelicula.todas) { p in
-                            Button { withAnimation { sitio = p.id } } label: { Cartucho(p: p, lengua: p.id == peli).frame(width: 190, height: 178) }.buttonStyle(.plain).id(p.id)
+                            Button { withAnimation { sitio = p.id } } label: { Cartucho(p: p, lengua: p.id == peli).frame(width: 180, height: 148) }.buttonStyle(.plain).id(p.id)
                                 .scrollTransition { c, f in c.scaleEffect(f.isIdentity ? 1 : 0.72).opacity(f.isIdentity ? 1 : 0.75) }
                         } }.scrollTargetLayout()
                     }
-                    .scrollTargetBehavior(.viewAligned).scrollPosition(id: $sitio, anchor: .center).contentMargins(.horizontal, margen, for: .scrollContent).padding(.vertical, 12)
+                    .scrollTargetBehavior(.viewAligned).scrollPosition(id: $sitio, anchor: .center).contentMargins(.horizontal, margen, for: .scrollContent).padding(.top, 4).padding(.bottom, 8)
                     let p = Pelicula.de(peli)
                     VStack(spacing: 4) { Text(p.nombre).font(.titulo(30)); Text(p.dice).font(.system(size: 16)).foregroundStyle(Color.tenue).multilineTextAlignment(.center).frame(minHeight: 44, alignment: .top) }.frame(maxWidth: .infinity).padding(.horizontal, 28)
-                    Text("Cámara").font(.titulo(22)).padding(.top, 16).padding(.horizontal, 20).padding(.bottom, 8)
+                    Text("Cámara").font(.titulo(22)).padding(.top, 8).padding(.horizontal, 20).padding(.bottom, 6)
                     VStack(spacing: 0) { ForEach(Camara.todas) { c in
                         Button { cam = c.id } label: {
                             HStack(spacing: 14) {
                                 Image(systemName: cam == c.id ? "largecircle.fill.circle" : "circle").font(.system(size: 22)).foregroundStyle(cam == c.id ? Color.negativo : Color.tenue)
                                 VStack(alignment: .leading, spacing: 1) { Text(c.nombre).font(.system(size: 17, weight: .semibold)); Text(c.dice).font(.system(size: 15)).foregroundStyle(Color.tenue).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
                                 Spacer(minLength: 0)
-                            }.padding(.vertical, 11).padding(.horizontal, 14).contentShape(Rectangle())
+                            }.padding(.vertical, 8).padding(.horizontal, 14).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityAddTraits(cam == c.id ? .isSelected : [])
                         if c.id != Camara.todas.last?.id { Divider().padding(.leading, 50) }
                     } }.background(.white, in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal, 20)
-                    Text("Fotos").font(.titulo(22)).padding(.top, 22).padding(.horizontal, 20).padding(.bottom, 8)
+                    Text("Fotos").font(.titulo(22)).padding(.top, 14).padding(.horizontal, 20).padding(.bottom, 6)
                     HStack(spacing: 8) { ForEach([6, 12, 24, 36], id: \.self) { k in
                         Button { n = k } label: { Text("\(k)").font(.titulo(24)).foregroundStyle(n == k ? .white : Color.tinta).frame(maxWidth: .infinity, minHeight: 52).background(n == k ? Color.tinta : .white, in: RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain).accessibilityAddTraits(n == k ? .isSelected : [])
                     } }.padding(.horizontal, 20)
-                }.padding(.bottom, 20)
+                }.padding(.bottom, 12)
             }
             Button("Poner \(Pelicula.de(peli).corto), \(n) fotos") { Almacen.shared.pon(.de(peli), .de(cam), n); hecho() }.buttonStyle(BotonLleno()).padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
         }
@@ -112,7 +112,7 @@ struct PantallaNuevo: View {
         .onAppear { sitio = peli }
         .onChange(of: sitio) { _, s in if let s, s != peli { peli = s; UISelectionFeedbackGenerator().selectionChanged() } }
     }
-    private var margen: CGFloat { max(0, (UIScreen.main.bounds.width - 190) / 2) }
+    private var margen: CGFloat { max(0, (UIScreen.main.bounds.width - 180) / 2) }
 }
 
 // MARK: - Un carrete: la tira mientras se revela, las copias cuando está
@@ -143,7 +143,7 @@ struct PantallaRollo: View {
                         } label: { Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Más opciones")
                     }
                     Text(r.peli.nombre).font(.titulo(34))
-                    Text("\(r.cam.nombre), \(Int(r.cam.focal)) mm. \(r.fotos.count) \(r.fotos.count == 1 ? "foto" : "fotos"), \(r.fecha.formatted(.dateTime.day().month(.wide)))").font(.system(size: 16)).foregroundStyle(Color.tenue).padding(.bottom, 16)
+                    Text("\(r.cam.nombre), \(Int(r.cam.focal)) mm. \(r.fotos.count) \(r.fotos.count == 1 ? "foto" : "fotos"), \(r.fecha.dia)").font(.system(size: 16)).foregroundStyle(Color.tenue).padding(.bottom, 16)
                     if r.listo { copias(r) } else { revelando(r) }
                 }.padding(.horizontal, 20).padding(.bottom, 40)
             }

@@ -30,9 +30,9 @@ struct Camara: Identifiable, Hashable {
     let id: String, nombre: String, focal: Double, dice: String
     let enfoca: Bool, flash: Bool
     static let todas: [Camara] = [
-        .init(id: "compacta", nombre: "Compacta", focal: 35, dice: "De los 90, 35 mm. Enfoca y mide sola, y a veces se equivoca.", enfoca: true, flash: true),
-        .init(id: "reflex", nombre: "Réflex", focal: 50, dice: "Con 50 mm. La más nítida, y desenfoca el fondo.", enfoca: true, flash: false),
-        .init(id: "desechable", nombre: "Desechable", focal: 30, dice: "Lente de plástico, 30 mm. Todo fijo: con poca luz, flash.", enfoca: false, flash: true),
+        .init(id: "compacta", nombre: "Compacta", focal: 35, dice: "De los 90, 35 mm. Enfoca sola, y a veces falla.", enfoca: true, flash: true),
+        .init(id: "reflex", nombre: "Réflex", focal: 50, dice: "50 mm. La más nítida, y desenfoca el fondo.", enfoca: true, flash: false),
+        .init(id: "desechable", nombre: "Desechable", focal: 30, dice: "De plástico, 30 mm. Con poca luz, flash.", enfoca: false, flash: true),
     ]
     static func de(_ id: String) -> Camara { todas.first { $0.id == id } ?? todas[0] }
 }
@@ -79,7 +79,9 @@ final class Almacen: ObservableObject {
     @Published private(set) var vuelta = 0        // cambia cuando sale una prueba o una copia nueva
     nonisolated static let raiz: URL = {
         let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("rollos")
-        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        var v = URLResourceValues(); v.isExcludedFromBackup = true; var w = u; try? w.setResourceValues(v)     // los RAW no caben en la copia de iCloud
+        return u
     }()
     private let indice = Almacen.raiz.appendingPathComponent("rollos.json")
 
@@ -144,6 +146,7 @@ extension Color {
     static let negativo = Color.hex(0xB0441A)   // el naranja del negativo, el único color
     static let cuerpo = Color.hex(0x111111)
 }
+extension Date { var dia: String { formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "es_ES"))) } }
 extension Font {
     static func titulo(_ s: CGFloat) -> Font { .system(size: s, weight: .bold).width(.condensed) }
 }

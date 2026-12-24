@@ -71,14 +71,13 @@ struct PantallaCamara: View {
 
     // MARK: visor
     @ViewBuilder private func visor(_ t: CGSize) -> some View {
-        ZStack {
-            Color.black
+        Color.black.overlay { ZStack {
             if let r {
                 #if targetEnvironment(simulator)
-                if let u = Prueba.visor { Copia(url: u, lado: 1600, marca: 0) }
+                if let u = Prueba.visor { Copia(url: u, lado: 1600, marca: 0).frame(width: t.width, height: t.height) }
                 #endif
                 let k = min(1, ojo.base / r.cam.focal), s = 1.125 * t.width / k
-                Previa(sesion: ojo.sesion, boton: dispara).frame(width: s, height: s * 4 / 3).allowsHitTesting(false)
+                Color.clear.frame(width: t.width, height: t.height).overlay { Previa(sesion: ojo.sesion, boton: dispara).frame(width: s, height: s * 4 / 3) }.allowsHitTesting(false)
                     .opacity(ojo.sinCamara ? 0 : 1)
                 marcas(t)
                 if let foco { RoundedRectangle(cornerRadius: 2).stroke(.white, lineWidth: 1.5).frame(width: 62, height: 62).position(foco) }
@@ -86,7 +85,7 @@ struct PantallaCamara: View {
                 if let p = prueba { laPrueba(p) }
                 if tapado { Color.black }
             } else { vacio }
-        }
+        }.frame(width: t.width, height: t.height) }
         .foregroundStyle(.white)
         .frame(width: t.width, height: t.height).clipShape(RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
         .onTapGesture { p in toca(p, t) }

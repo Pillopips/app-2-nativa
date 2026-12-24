@@ -3,14 +3,18 @@ import SwiftUI
 @main
 struct CarreteApp: App {
     @Environment(\.scenePhase) private var fase
+    @State private var arrancada = false
     @State private var descanso = UIBackgroundTaskIdentifier.invalid
     var body: some Scene {
         WindowGroup { Raiz() }
             .onChange(of: fase) { _, f in
                 if f == .active {
                     if descanso != .invalid { UIApplication.shared.endBackgroundTask(descanso); descanso = .invalid }
+                    let volvia = Laboratorio.shared.fondo; Laboratorio.shared.fondo = false
+                    if volvia || !arrancada { arrancada = true; Laboratorio.shared.repasa() }
                     Laboratorio.shared.sigue()
                 } else if f == .background {
+                    Laboratorio.shared.fondo = true
                     // iOS deja unos segundos: por si le da tiempo a acabar la foto que tiene entre manos
                     descanso = UIApplication.shared.beginBackgroundTask { Laboratorio.shared.aparta(); UIApplication.shared.endBackgroundTask(descanso); descanso = .invalid }
                 }
@@ -49,7 +53,7 @@ enum Prueba {
             }
             carretes.wrappedValue = true; if let r = a.rollos.last { ruta.wrappedValue = [r.id] }
         }
-        if modo == "camara" || modo == "carretes" { if a.puesto == nil { a.pon(.de("portra400"), .de("compacta"), 24); if let r = a.puesto { for u in fotos.prefix(3) { if let d = try? Data(contentsOf: u) { a.expon(Traida.foto(d), original: d, en: r.id) } } } } }
+        if modo == "camara" || modo == "carretes" { if a.puesto == nil { a.pon(.de("gold200"), .de("compacta"), 24); if let r = a.puesto { for u in fotos.prefix(3) { if let d = try? Data(contentsOf: u) { a.expon(Traida.foto(d), original: d, en: r.id) } } } } }
         if modo == "nuevo" { nuevo.wrappedValue = true }
         if modo == "carretes" { carretes.wrappedValue = true }
         if modo == "copias", let r = a.rollos.last(where: \.listo) { ruta.wrappedValue = [r.id]; carretes.wrappedValue = true }
