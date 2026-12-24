@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.42** (23-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.4**.
+Última versión publicada en iPhone: **0.43** (24-12-2026; ver `nativa/project.yml`). Hay que reinstalar: cambia el código Swift. En Android y PC: **0.4**.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,7 +19,7 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** la 0.43 de iPhone (control de la luna e importar a pantalla completa) y volver a medir la velocidad en el Redmi. Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe la 0.43 en su iPhone, volver a medir la velocidad en el Redmi y llevar el control de la luna a Android y PC (siguen con la cuenta de la 0.42). Los detalles, en `PENDIENTES.md`.
 
 ## Android y PC (desde el 23-12-2026)
 El usuario da la app de iPhone por terminada (solo parches pequeños) y quiere Android y PC «terminados y funcionales». Su móvil es un Redmi Note 12 Pro y su PC un 5700X3D con una 3070.
@@ -56,14 +56,25 @@ Hecho en la 0.3: Dream y Dream 2 · sujeto nítido, Silueta, Impreso 70 rosa y a
 Hecho en la 0.2: la luna (ver 0.42).
 Hecho en la 0.1: Estudio, los 217 filtros con Carácter y Calidez, Película, Tendencia y Looks, todas las herramientas menos Doble exposición y Pincel, efectos, piezas de Dream, Dream, Dream 2, Impreso 70 (sin cielo), recorte con el dedo, marcos (sin texto), fórmulas, favoritos, más usados, JPG y PNG.
 
+## 0.43 (control «Luna» y fotos a pantalla completa al importar)
+- **Control «Luna»** (Herramientas, `MoonFocus.swift`; en la edición, `moon` de 0 a 12 y `moonAt`): baja el brillo de la luna y le marca las manchas, solo dentro del disco. A 0 no toca nada.
+  - Sin tocarlo (`moon` = nil) vale 8 con un filtro de VSCO y 0 sin filtro, en Dream, en Impreso y en los looks de película (`Edit.moonValue`). Al abrir la herramienta sin filtro se pone en 8; ✕ lo deja como estaba. En Dream e Impreso, solo si se toca.
+  - **Tocar la luna** la señala cuando la app no la ve o coge otra cosa: `Moon.at` la mide en la foto a 2048 px, en cualquier fase (también pequeña, quemada o de día). Un círculo enseña un momento cuál ha cogido. El sitio va con la foto: no se copia al pegar una edición ni en las fórmulas.
+  - **La cuenta** (`Moon.fit` y `numbers`): con la tabla de ese filtro y a su intensidad busca el brillo y el contraste del 12; de ahí al 0 el brillo baja a paso constante. `withGlow` mide el resplandor de las quemadas para que baje con la luna sin dejar cerco, y `develop` le devuelve el color del cielo.
+  - **HDR:** con un filtro, la luna quemada subía a 2,2 veces el blanco (por eso se veía tan brillante). `mnDim` le quita el brillo extra; desde el 8, todo.
+  - Encontrarla sola: además, redondez en 36 direcciones (`roundness`). Con más de 0,35 de relieve tiene que ser casi perfecta (una cara, no).
+  - Probado en el Mac de GitHub con las 5 fotos de luna y los 217 filtros: sin tocar nada queda más clara que en la foto en 0 a 14 filtros (sin el control, en 112 a 181). Mover el control, menos de 10 ms por imagen. `Luna.swift` y `luna.py` dan lo mismo en 20 escenas.
+  - **`motor/src/luna.rs` y `motor/shaders` siguen en la 0.42.** Al llevarlo: repetir la cuenta, `NAGA=naga motor/traductor/generar.sh`, los 4 números nuevos de `Extra` (`mnHalo`, `mnDim`, `mnSkyR`, `mnSkyB`), leer `moon` y `moonAt` de la edición y hacer el control en Compose.
+- **Importar, foto a pantalla completa** (`PhotoViewer.swift`): manteniéndola pulsada se abre y se queda abierta. Dos dedos o dos toques amplían, de lado pasa a la siguiente, hacia abajo o ✕ vuelve a la rejilla (que se coloca en la última vista), y se elige o se importa desde ahí. Al ampliar pide la foto grande. También al elegir una sola foto (capas, doble exposición): «Usar esta foto».
+
 ## 0.42 (la luna)
 Los filtros la aclaraban hasta borrarle los mares. Va sola, sin botón, en iPhone, Android y PC.
 
-- **Encontrarla** (`Luna.swift`, `motor/src/luna.rs`, `tools/procesador/luna.py`: la misma cuenta tres veces; si cambia una, las tres): un disco claro con relieve sobre cielo liso, en la foto a 768 px. Se busca una vez por foto.
+- **Encontrarla** (`Luna.swift`, `motor/src/luna.rs`, `tools/procesador/luna.py`: la misma cuenta tres veces; si cambia una, las tres. Desde la 0.43 falta la de `luna.rs`): un disco claro con relieve sobre cielo liso, en la foto a 768 px. Se busca una vez por foto.
 - **Dejarla en su sitio** (`Moon.fit`): para la tabla de ESE filtro (con su Carácter y Calidez) calcula qué brillo y contraste necesita antes del filtro para no salir más clara que en la foto ni perder el relieve, y sin confundirse con el cielo. Lo aplica `develop` («LUNA»), solo dentro del disco y según la intensidad.
 - No actúa en Dream, Impreso, looks de película ni doble exposición, ni con lunas crecientes, quemadas o de menos de un 0,75 % del lado largo de radio. Con un cielo muy claro corrige menos.
 - Probado en el Mac de GitHub con el motor de la app: la ve en las 5 fotos de luna; de los 217 filtros, entre 0 y 11 la dejan más clara que en la foto y 2 le quitan más de la mitad del relieve. Corregidos por el camino: un cerco oscuro si la luna tenía resplandor y un letrero de Shibuya tomado por luna.
-- `python3 tools/procesador/luna.py --escenas …` fabrica escenas de prueba con el mapa real de la luna.
+- `python3 tools/procesador/luna.py --escenas …` fabrica escenas de prueba con el mapa real de la luna, en varias fases (el mapa está en el paquete de npm `globe.gl`, `example/moon-landing-sites/lunar_surface.jpg`).
 - Los Macs de GitHub a veces no aparecen en 15 minutos y el trabajo sale «failure» («not acquired by Runner»): no es un fallo de la app, se relanza.
 
 ## 0.41 (cuatro parches pedidos por el usuario)

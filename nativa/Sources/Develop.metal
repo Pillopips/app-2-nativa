@@ -42,7 +42,7 @@ struct Extra {
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
-constant float LUNA_FLOOR = 0.18f;      // lo más oscuro de la luna nunca llega al cielo (el mismo número en Luna.swift, luna.rs y luna.py)
+constant float LUNA_FLOOR = 0.08f;      // lo más oscuro de la luna nunca llega al cielo (el mismo número en Luna.swift, luna.rs y luna.py)
 
 constexpr sampler sLin(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 

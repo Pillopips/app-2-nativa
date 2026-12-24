@@ -17,7 +17,7 @@ struct Moon {
     /// Por dónde empieza el control al poner un filtro de VSCO.
     static let start: Float = 8
     /// Lo más oscuro de la luna nunca llega al cielo (el mismo número que LUNA_FLOOR en Develop.metal).
-    private static let floor: Float = 0.18
+    private static let floor: Float = 0.08
 
     private static func quantile(_ v: [Float], _ q: Float) -> Float {
         let p = q * Float(v.count - 1), i = Int(p)
@@ -339,8 +339,8 @@ struct Moon {
             func at(_ v: Float) -> Float { let q = min(v, 1); return Self.out(tb, mix, col.0 * q, col.1 * q, col.2 * q) }
             let y5 = p50, n5 = Self.out(tb, mix, col.0 * y5, col.1 * y5, col.2 * y5), sk = Self.out(tb, mix, sky.0, sky.1, sky.2)
             // nunca tan apagada que se confunda con el cielo; las manchas, hasta el doble de marcadas mientras quepan entre el cielo y la luna
-            let goal = min(n5, max(0.38, sk + 0.32 * max(n5 - sk, 0)))
-            let rel = min(2.2 * (p90 - p10), 1.6 * max(goal - sk, 0), 0.75 * goal), bottom = ring + Self.floor * (p2 - ring)
+            let goal = min(n5, max(0.38, sk + 0.38 * max(n5 - sk, 0)))
+            let rel = min(2.2 * (p90 - p10), 2.2 * max(goal - sk, 0), 0.75 * goal), bottom = ring + Self.floor * (p2 - ring)
             var best: (e: Float, f: Fit) = (.greatestFiniteMagnitude, Fit(t: y5, k: 1, from: n5, to: n5))
             for j in 0..<36 {
                 let k = 0.7 + 0.1 * Float(j)

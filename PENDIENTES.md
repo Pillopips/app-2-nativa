@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 24-12-2026, con la 0.42 de iPhone y la 0.4 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 24-12-2026, con la 0.43 de iPhone y la 0.4 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -29,7 +29,7 @@ Sin hacer nada más:
 - Curvas HDR: ya se compararon sin filtro, P5 y F2. No hace falta que el usuario mande nada.
 
 ## Por comprobar en el iPhone
-- 0.42: fotos suyas con luna y varios filtros, también en HDR.
+- 0.43: el control «Luna» en fotos suyas (si el 8 de salida es bastante, con HDR encendido y apagado, y tocar una luna pequeña o creciente) y, al importar, mantener pulsada una foto: ampliar, pasar de una a otra, elegir y cerrar hacia abajo.
 - 0.41: el marco de Ajustar contra los bordes, una luna en HDR en la app frente a Fotos, y cuánto pesa una foto en Máxima.
 - 0.40: pintar un cielo con el pincel sin levantar el dedo (que vaya fluido y no deje franjas) y el pelo en Impreso rosa y arcoíris.
 - 0.39: dos toques en el Estudio, importar viendo las fotos enteras, mover una capa de foto con el dedo, guardar varias a la vez y capas en fotos de 48 MP.
@@ -47,21 +47,14 @@ Sin hacer nada más:
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Capas, Pincel e Historial salen apagados hasta que se hagan. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
-- **iPhone 0.43 (lo siguiente; pedido por el usuario el 24-12-2026, todo en una sola reinstalación):**
-  1. **Control «Luna»**, aprobado («el ajuste que vamos a añadir»). Lo que ha visto en la 0.42: en cuanto pone un filtro la luna sale muy brillante, y esperaba un ajuste mucho más fuerte, como en los ejemplos.
-     - Motivo: `Moon.fit` solo intenta que no quede más clara que en la foto (`techo` = brillo de la foto + 0,02); si ya era clara, sigue clara. Además no actúa si mide menos del 1,5 % del lado largo (con la cámara a 1x, siempre), si es creciente o si está casi toda quemada.
-     - De 0 a 12, también sin filtro: baja el brillo de la luna y marca las manchas, solo dentro del disco. Que empiece ya subido (a lo automático le falta fuerza) y que en 0 no toque nada.
-     - Tocar la luna para señalarla cuando la app no la encuentra (pequeña, creciente, cielo claro).
-     - Dream e Impreso no cambian si no se toca el control. Nada de lunas inventadas: si está blanca del todo, solo se puede oscurecer.
-     - Mirar también con el botón HDR encendido y apagado. Va en los tres sitios (`Luna.swift`, `luna.rs`, `luna.py`, `Develop.metal`) y en Android y PC.
-  2. **Importar: ver una foto a pantalla completa** (`ImportScreen` en `PhotoImport.swift`). Propuesto: mantener pulsada una foto la abre; ampliar con los dedos, deslizar a la siguiente y ✓ para elegirla; un toque y dos toques, como ahora. Falta que diga si le vale así; su mensaje llegó cortado («y si…»).
-- **Luna:** lo automático, hecho en la 0.42 de iPhone y la 0.2 de Android y PC.
+- **iPhone 0.43:** hecha el 24-12-2026 (control «Luna», tocar la luna para señalarla y fotos a pantalla completa al importar). Los detalles, en `ESTADO.md`.
+- **Luna en Android y PC:** el control de la 0.43 falta ahí; siguen con lo automático de la 0.42. Qué hay que tocar, en `ESTADO.md` («0.43»).
 - **Navegador:** el editor web antiguo sigue en `web/`, parado. **Pendiente (aprobado por el usuario el 24-12-2026):** versión nueva de navegador con el mismo motor que Android y PC, para cuando esas dos estén terminadas. Sin probar todavía; ojo con la primera carga (decenas de MB) y el límite de tamaño de Safari en el iPhone.
 - Vídeo: no. El usuario ya tiene otra app para eso.
 
 ## Baúl de secundarias
 ### Fallos
-- Luna: una persona en una cafetería se tomó por luna (relieve 0,378). Bajar el límite de 0,45 a 0,35 en `Luna.swift`, `luna.rs` y `luna.py` y volver a probar las fotos con luna; en iPhone necesita versión nueva.
+- Luna: una persona en una cafetería se tomó por luna (relieve 0,378). En la 0.43 de iPhone se arregla pidiendo que sea bien redonda, sin bajar el límite de 0,45 (se perderían lunas llenas con mucho contraste); falta probarlo con esa foto. En Android y PC, al llevar el control.
 - Dream 2 · sujeto nítido deja la cara morada en retratos con pared amarilla (igual en iPhone).
 - Dream Original: cerco verde cuando el cielo pasa de amarillo a azul. No se toca: el usuario quiere ese look como está.
 - Impreso: entre las ramas de un árbol muy tupido el cielo se queda sin pintar.

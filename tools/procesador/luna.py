@@ -92,13 +92,13 @@ def tabla(T, c):                      # la tabla del filtro sobre una lista de c
     for n in range(8):
         d = [(n >> j) & 1 for j in range(3)]; w = np.prod([f[..., j] if d[j] else 1 - f[..., j] for j in range(3)], 0); o = o + w[..., None] * T[a[..., 2] + d[2], a[..., 1] + d[1], a[..., 0] + d[0]]
     return o
-SUELO, EMPIEZA = .18, 8               # lo más oscuro de la luna nunca llega al cielo (LUNA_FLOOR en Develop.metal) · por dónde empieza el control
+SUELO, EMPIEZA = .08, 8               # lo más oscuro de la luna nunca llega al cielo (LUNA_FLOOR en Develop.metal) · por dónde empieza el control
 def sale(T, I): return lambda c: L(np.clip(c, 0, 1)) if T is None else L(np.clip(c, 0, 1) * (1 - I) + I * tabla(T, c))          # brillo que da el filtro, con su intensidad
 def curva(o, t, k):                   # dónde quedan lo oscuro, lo medio y lo claro de la luna (nunca tan oscuro como el cielo)
     low = np.maximum(t * (o['p2'] / o['p50']) ** k, o['ring'] + SUELO * (o["p2"] - o["ring"])); return [np.maximum(t * (o[q] / o['p50']) ** k, low) for q in ('p10', 'p50', 'p90')]
 def ajuste(o, T, I=1.):               # brillo medio (t) y contraste (k) que necesita la luna para que con este filtro quede como dice el control a 12
     F = sale(T, I); y5, y2, ring = o['p50'], o['p2'], o['ring']; n5, cielo = (float(F(c[None])[0]) for c in (o['col'] * y5, o['cielo'])); hueco = max(n5 - cielo, 0)
-    meta = min(n5, max(.38, cielo + .32 * hueco)); rel = min(2.2 * (o['p90'] - o['p10']), 1.6 * max(meta - cielo, 0), .75 * meta); fondo = ring + SUELO * (y2 - ring)
+    meta = min(n5, max(.38, cielo + .38 * hueco)); rel = min(2.2 * (o['p90'] - o['p10']), 2.2 * max(meta - cielo, 0), .75 * meta); fondo = ring + SUELO * (y2 - ring)
     t = y5 - .01 * np.arange(76); k = .7 + .1 * np.arange(36); t, k = np.meshgrid(t[t > ring + .1 * (y5 - ring)], k, indexing='ij'); r = np.stack([F(np.minimum(z, 1)[..., None] * o['col']) for z in curva(o, t, k)])
     J = 3 * np.abs(r[1] - meta) + 2 * np.abs(r[2] - r[0] - rel) + 2 * np.maximum(fondo - t * (y2 / y5) ** k, 0) + .004 * np.abs(k - 1); i = np.unravel_index(J.argmin(), J.shape); return float(t[i]), float(k[i]), n5, float(r[1][i])
 def extra(o, T, s=EMPIEZA, I=1.):     # los números que recibe el sombreador con el control en s (0 a 12)
