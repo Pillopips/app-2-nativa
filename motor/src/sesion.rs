@@ -287,7 +287,7 @@ impl Sesion {
     }
 
     /// La foto a tamaño completo, en RGB de 8 bits, calculada por trozos.
-    pub fn completa(&mut self, e0: &Edicion) -> R<(Vec<u8>, u32, u32)> { if let Some(p) = &mut self.pincel { p.ve_a(e0.mascara); } let r = self.por_trozos(e0); self.suelta(); r }
+    pub fn completa(&mut self, e0: &Edicion) -> R<(Vec<u8>, u32, u32)> { if let Some(p) = &mut self.pincel { p.ve_a(e0.mascara); } self.looks_media.suelta(); self.looks_mini.suelta(); self.capas.clear(); self.debajo.clear(); self.salidas.clear(); let r = self.por_trozos(e0); self.suelta(); r }
     /// Prepara una edición para revelarla por trozos a tamaño completo: el look, si lleva, se calcula al tamaño de la vista.
     fn prepara(&mut self, e: &Edicion, tope: Tope, de: De, marco: bool) -> R<(Edicion, Lugar, Extra, Option<Hecho>)> {
         let marco = marco && con_marco(e); let l = self.lugar(e, 1., false, marco); let tipo = Tipo::de(e.filtro.as_deref());
