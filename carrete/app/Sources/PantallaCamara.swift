@@ -44,6 +44,7 @@ struct PantallaCamara: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { if prueba?.1 == esta { withAnimation { prueba = nil } } }
         }
         .onChange(of: elegidas) { _, e in guard !e.isEmpty else { return }; elegidas = []; Task { await trae(e) } }
+        .alert("No ha salido la foto", isPresented: Binding(get: { ojo.fallo != nil }, set: { if !$0 { ojo.fallo = nil } })) { Button("Vale") {} } message: { Text("No se ha gastado ningún fotograma. " + (ojo.fallo ?? "")) }
         .alert("Se acabó el carrete", isPresented: Binding(get: { acabado != nil }, set: { if !$0 { acabado = nil } })) {
             Button("Revelar ahora") { if let a = acabado { alm.rebobina(a); irACarretes() } }
             Button("Luego", role: .cancel) {}
@@ -152,7 +153,7 @@ struct PantallaCamara: View {
             }.disabled(ojo.disparando || r == nil).accessibilityLabel("Disparar")
             Spacer()
             Button { if let u = r?.fotos.last, let r { withAnimation { prueba = (r.id, u.id) } } } label: {
-                ZStack { RoundedRectangle(cornerRadius: 8).fill(Color.black); if let r, let u = r.fotos.last { Copia(url: Almacen.archivo(r.id, u.id, "prueba.jpg"), lado: 300, marca: alm.vuelta).clipShape(RoundedRectangle(cornerRadius: 8)) }; RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.22), lineWidth: 1.5) }.frame(width: 72, height: 72)
+                ZStack { RoundedRectangle(cornerRadius: 8).fill(Color.black); if let r, let u = r.fotos.last { ProgressView().tint(.white); Copia(url: Almacen.archivo(r.id, u.id, "prueba.jpg"), lado: 300, marca: alm.vuelta).clipShape(RoundedRectangle(cornerRadius: 8)) }; RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.22), lineWidth: 1.5) }.frame(width: 72, height: 72)
             }.frame(width: 106, alignment: .trailing).disabled(r?.fotos.isEmpty ?? true).accessibilityLabel("Ver la última prueba")
         }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 14)
     }

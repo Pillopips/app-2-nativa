@@ -17,6 +17,7 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
     private var focal = 35.0
     @Published var denegado = false
     @Published var sinCamara = false
+    @Published var fallo: String?
     @Published var disparando = false
     @Published var base = 24.0                    // focal equivalente del iPhone, por el ancho
 
@@ -77,12 +78,18 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
             let bayer = tipos.first { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
             let a: AVCapturePhotoSettings
             if let t = pro ?? bayer { a = AVCapturePhotoSettings(rawPixelFormatType: t); self.foto.raw = true } else { a = AVCapturePhotoSettings(); self.foto.raw = false }
-            a.photoQualityPrioritization = pro == nil && bayer != nil ? .speed : .balanced
+            a.photoQualityPrioritization = pro != nil ? .quality : bayer != nil ? .speed : .balanced      // sin .quality no da los 48 MP; con .speed respeta la exposición
             a.maxPhotoDimensions = self.salida.maxPhotoDimensions
             let conFlash = flash && self.salida.supportedFlashModes.contains(.on)
             a.flashMode = conFlash ? .on : .off; self.foto.flash = conFlash
             if let c = self.salida.connection(with: .video), c.isVideoRotationAngleSupported(angulo) { c.videoRotationAngle = angulo }
-            let ya = { self.salida.capturePhoto(with: a, delegate: self) }
+            let ya = {
+                guard let motivo = intenta({ self.salida.capturePhoto(with: a, delegate: self) }) else { return }
+                // la cámara no acepta el RAW así: una foto normal, y que no se pierda el momento
+                print("SIN RAW", motivo); self.foto.raw = false; self.mitad = false
+                let n = AVCapturePhotoSettings()
+                if let otro = intenta({ self.salida.capturePhoto(with: n, delegate: self) }) { DispatchQueue.main.async { self.disparando = false; self.fallo = otro } }
+            }
             // una sola toma RAW: medio paso atrás de luz para no quemar el cielo (la película aguanta más que el sensor)
             let t = CMTimeMultiplyByFloat64(d.exposureDuration, multiplier: 0.5)
             if pro == nil, bayer != nil, !conFlash, d.isExposureModeSupported(.custom), t >= d.activeFormat.minExposureDuration, (try? d.lockForConfiguration()) != nil {
@@ -107,7 +114,7 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
         if let r = ma?["12"] as? [NSNumber], let m = r.map({ $0.doubleValue }).filter({ $0 > 0.03 && $0 < 1000 }).max() { f.metros = m }
         else if let l = disp?.lensPosition { let q = max(0.02, (0.80 - Double(l)) * 7); f.metros = 1 / q }
         let hecho = alAcabar; alAcabar = nil
-        DispatchQueue.main.async { if let datos { hecho?(datos, f) } }
+        DispatchQueue.main.async { if let datos { hecho?(datos, f) } else { self.fallo = error?.localizedDescription ?? "La cámara no ha devuelto la foto." } }
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor s: AVCaptureResolvedPhotoSettings, error: Error?) {
         cola.async {

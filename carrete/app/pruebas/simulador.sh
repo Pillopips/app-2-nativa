@@ -14,7 +14,7 @@ abre nuevo; sleep 6; foto 1-nuevo
 abre gasta "portra400:reflex"; for i in $(seq 1 80); do sleep 10; if [ $i = 13 ]; then foto 4-revelando; fi; tail -1 sal/gasta.log | grep -q "6/6" && break; done; foto 4-final
 abre copias; sleep 8; foto 5-copias
 abre foto; sleep 8; foto 6-foto
-abre camara; sleep 12; foto 2-camara
+abre camara; sleep 30; foto 2-camara
 abre carretes; sleep 8; foto 3-carretes
 D=$(xcrun simctl get_app_container $ID $B data); n=0; for f in $(find "$D/Documents/rollos" -name "*.jpg" ! -name "*digital*" ! -name "*prueba*"); do n=$((n+1)); sips -s format jpeg -s formatOptions 85 --resampleHeightWidthMax 1800 "$f" --out sal/revelada-$n.jpg > /dev/null; [ $n = 1 ] && cp "$f" sal/entera.jpg; done
 P=$(find "$D/Documents/rollos" -name "*prueba.jpg" | head -1); [ -n "$P" ] && cp "$P" sal/prueba.jpg

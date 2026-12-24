@@ -20,7 +20,7 @@ enum Luz {
         let tipo = CGImageSourceCreateWithData(datos as CFData, nil).flatMap { CGImageSourceGetType($0) as String? }
         if f.raw, let r = CIRAWFilter(imageData: datos, identifierHint: tipo ?? "com.adobe.raw-image") {
             // sin nada de cocina: ni curva, ni nitidez, ni quitar ruido, ni mapa de tonos. Luz de día fija, como la película.
-            r.boostAmount = 0; r.boostShadowAmount = 0; r.exposure = 0; r.isGamutMappingEnabled = false
+            r.boostAmount = 0; r.boostShadowAmount = 0; r.exposure = 0; r.baselineExposure = 0; r.isGamutMappingEnabled = false
             if r.isSharpnessSupported { r.sharpnessAmount = 0 }
             if r.isContrastSupported { r.contrastAmount = 0 }
             if r.isDetailSupported { r.detailAmount = 0 }
