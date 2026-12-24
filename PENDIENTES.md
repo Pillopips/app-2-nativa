@@ -46,7 +46,7 @@ Sin hacer nada más:
   3. Capas, Doble exposición y Pincel.
   4. HDR (JPG «Ultra HDR») y RAW.
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
-  6. **HUD nuevo de Windows, que será el del navegador en ventanas de 1000 px o más** (pedido el 24-12-2026: el actual se confunde, el scroll es raro y parece táctil). Maqueta que se puede tocar: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ — **enseñada, a la espera del visto bueno; no tocar la app hasta tenerlo.** Va antes que Capas.
+  6. **HUD nuevo de Windows, que será el del navegador en ventanas de 1000 px o más** (pedido el 24-12-2026: el actual se confunde, el scroll es raro y parece táctil). Maqueta que se puede tocar: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ — **aprobada por el usuario el 24-12-2026. Es lo siguiente que toca hacer**, antes que Capas. Copia en `tools/maqueta-windows/`: de ahí salen medidas, colores y textos.
      - Izquierda: todos los preajustes en rejilla con títulos de grupo, buscador y categorías, con scroll vertical normal. Nada de scroll horizontal.
      - Centro: la foto; la rueda amplía y se arrastra para moverla.
      - Derecha: el preajuste puesto con todos sus controles a la vista (Silueta, Sujeto nítido y Paleta incluidos), y debajo Luz, Color, Detalle… plegables, con número que se puede escribir. La rueda sobre un control solo mueve el panel.

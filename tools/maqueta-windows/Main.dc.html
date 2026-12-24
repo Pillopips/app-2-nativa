@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b0b0c}
+a{color:#ededef;text-decoration:none}a:hover{color:#ffffff}
+button,input,select{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0}
+button{cursor:pointer}button:disabled{cursor:default}
+:focus-visible{outline:2px solid #ffffff;outline-offset:1px}
+.v{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#55555c #141416}
+.o:hover{background:#2a2a2e}
+.k:hover .n{color:#ffffff}.k:hover .m{filter:brightness(1.15)}
+.r{-webkit-appearance:none;appearance:none;width:100%;height:26px;cursor:pointer}
+.r::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#ffffff;box-shadow:0 0 0 3px #141416}
+.r::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#ffffff;box-shadow:0 0 0 3px #141416}
+.i{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+.m{background-image:url(/_blob/683db1483fbf43725ca43236cfe5244e);background-size:1800% 1600%}
+.h0{background:url(/_blob/10ac93adb83a5c0eb6ef1a7d28427178) 0 0/300% 300%}
+.h1{background:url(/_blob/77390f35f3b4a53086e635221bffaeb2) 0 0/300% 300%}
+.h2{background:url(/_blob/fe07bf51968e4103c7b0f06daf80be30) 0 0/300% 300%}
+.h3{background:url(/_blob/c5715d2f1dc01c6f84042f26ef38141f) 0 0/300% 300%}
+.h4{background:url(/_blob/2c6c484522a690b3a8d47bba65e47e5d) 0 0/300% 300%}
+.h5{background:url(/_blob/5c1d806646e87fce68a3dcad2dd72389) 0 0/300% 300%}
+.h6{background:url(/_blob/a1a2232f0aad11ee637ab85bcef1c2d1) 0 0/300% 300%}
+.h7{background:url(/_blob/e44900baeb3421508da6b0ddd950fec0) 0 0/300% 300%}
+.h8{background:url(/_blob/3db89e69699a96f38524f53825063926) 0 0/300% 300%}
+.b0{background:url(/_blob/4663159fa583a1358ed439170e58ab1e) 0 0/600% 600%}
+.b1{background:url(/_blob/c3335132f7dd69259e18503e120cf79e) 0 0/600% 600%}
+.b2{background:url(/_blob/6df67bf52307dadf2929482d46721bbf) 0 0/600% 600%}
+.b3{background:url(/_blob/8ca18d70fabf0d442c7a6ed3abf7d8e2) 0 0/600% 600%}
+.b4{background:url(/_blob/f904fa39ada6410791a70a7662166b3d) 0 0/600% 600%}
+.b5{background:url(/_blob/08e218e6898588715b1ac1c9409a5074) 0 0/600% 600%}
+</style>
+</helmet>
+<div ref="{{ raiz }}" style="width: 100%; height: 100vh; min-height: 560px; display: flex; flex-direction: column; background: #0b0b0c; color: #ededef; font-family: 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.35; overflow: hidden">
+
+<header style="height: 52px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #141416; border-bottom: 1px solid #26262a; box-sizing: border-box">
+  <div style="flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px">
+    <a class="o" href="Estudio.dc.html" title="Volver al Estudio (Esc)" style="display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 12px 0 6px; border-radius: 6px; font-weight: 600"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5L7.5 12L14.5 19"></path></svg>Estudio</a>
+    <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+    <span style="color: #a3a3ab; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Viajes / Herradura.jpg</span>
+    </sc-if>
+  </div>
+  <div style="display: flex; align-items: center; gap: 2px">
+    <button class="o" onClick="{{ deshace }}" disabled="{{ noDeshace }}" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" style="width: 36px; height: 34px; border-radius: 6px; display: grid; place-items: center; opacity: {{ opDes }}"><svg class="i" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7L3.5 12.5L9 12.5M4 12.5C4 8.7 6.7 5.4 10.4 4.6C14.1 3.9 17.9 5.9 19.4 9.4C20.9 12.9 19.6 17 16.5 19.1C13.3 21.2 9.1 20.9 6.4 18.2"></path></svg></button>
+    <button class="o" onClick="{{ rehace }}" disabled="{{ noRehace }}" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" style="width: 36px; height: 34px; border-radius: 6px; display: grid; place-items: center; opacity: {{ opReh }}"><svg class="i" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 7L20.5 12.5L15 12.5M20 12.5C20 8.7 17.3 5.4 13.6 4.6C9.9 3.9 6.1 5.9 4.6 9.4C3.1 12.9 4.4 17 7.5 19.1C10.7 21.2 14.9 20.9 17.6 18.2"></path></svg></button>
+    <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+    <span style="width: 1px; height: 20px; background: #35353a; margin: 0 8px"></span>
+    <button class="o" onPointerDown="{{ ve }}" onPointerUp="{{ suelta }}" onPointerLeave="{{ suelta }}" title="Mantén pulsado para ver la foto original (barra espaciadora)" style="height: 34px; padding: 0 12px; border-radius: 6px; display: flex; align-items: center; gap: 7px; touch-action: none"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM14.8 12C14.8 13.5 13.5 14.8 12 14.8C10.5 14.8 9.2 13.5 9.2 12C9.2 10.5 10.5 9.2 12 9.2C13.5 9.2 14.8 10.5 14.8 12Z"></path></svg>Ver original</button>
+    <span style="width: 1px; height: 20px; background: #35353a; margin: 0 8px"></span>
+    <button class="o" onClick="{{ menos }}" title="Alejar (Ctrl y −)" aria-label="Alejar" style="width: 34px; height: 34px; border-radius: 6px; font-size: 18px">−</button>
+    <button class="o" onClick="{{ ajusta }}" title="Ajustar a la ventana (Ctrl+0)" style="min-width: 72px; height: 34px; border-radius: 6px; font-variant-numeric: tabular-nums">{{ zoomTxt }}</button>
+    <button class="o" onClick="{{ mas }}" title="Acercar (Ctrl y +)" aria-label="Acercar" style="width: 34px; height: 34px; border-radius: 6px; font-size: 18px">+</button>
+    </sc-if>
+  </div>
+  <div style="flex: 1 1 0; display: flex; justify-content: flex-end; gap: 8px">
+    <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+    <button class="o" onClick="{{ limpia }}" style="height: 34px; padding: 0 12px; border-radius: 6px; color: #c7c7cc">Restablecer todo</button>
+    </sc-if>
+    <button title="Guardar o compartir (Ctrl+S)" style="height: 34px; padding: 0 16px; border-radius: 6px; background: #f2f2f3; color: #0b0b0c; font-weight: 600">Guardar</button>
+  </div>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex; flex-direction: {{ sentido }}">
+
+  <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+  <aside aria-label="Preajustes" style="width: 316px; flex: none; display: flex; flex-direction: column; background: #141416; border-right: 1px solid #26262a">
+    <div style="padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 10px">
+      <label style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; background: #222226; color: #a3a3ab"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0M15.5 15.5L20.5 20.5"></path></svg><input id="busca" value="{{ q }}" onChange="{{ busca }}" placeholder="Buscar: AU5, Portra, Dream…" aria-label="Buscar un preajuste" style="flex: 1; min-width: 0; height: 100%; color: #ededef; outline: none"></label>
+      <div style="display: flex; flex-wrap: wrap; gap: 4px">
+        <sc-for list="{{ cats }}" as="c" hint-placeholder-count="8">
+        <button onClick="{{ c.pon }}" style="height: 28px; padding: 0 10px; border-radius: 14px; background: {{ c.f }}; color: {{ c.c }}; font-weight: {{ c.w }}">{{ c.t }}</button>
+        </sc-for>
+      </div>
+    </div>
+    <div class="v" style="flex: 1; min-height: 0; padding: 0 4px 24px 10px">
+      <sc-if value="{{ nada }}" hint-placeholder-val="{{ false }}">
+      <p style="color: #a3a3ab; margin: 24px 4px; line-height: 1.5">{{ nadaTxt }}</p>
+      </sc-if>
+      <sc-for list="{{ grupos }}" as="g" hint-placeholder-count="3">
+      <section>
+        <h2 style="position: sticky; top: 0; z-index: 1; margin: 0; padding: 9px 0 5px 4px; background: #141416; font-size: 12px; font-weight: 600; color: #c7c7cc; display: flex; justify-content: space-between; padding-right: 8px"><span>{{ g.t }}</span><span style="color: #a3a3ab; font-weight: 400">{{ g.n }}</span></h2>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; padding: 4px 4px 10px">
+          <sc-for list="{{ g.l }}" as="p" hint-placeholder-count="6">
+          <button class="k" onClick="{{ p.pon }}" title="{{ p.tt }}" aria-pressed="{{ p.on }}" style="text-align: left; display: flex; flex-direction: column; gap: 4px">
+            <span class="m" style="display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; background-position: {{ p.bp }}; box-shadow: {{ p.sombra }}"></span>
+            <span class="n" style="font-size: 12px; line-height: 1.25; color: {{ p.c }}; font-weight: {{ p.w }}">{{ p.t }}</span>
+          </button>
+          </sc-for>
+        </div>
+      </section>
+      </sc-for>
+    </div>
+  </aside>
+  </sc-if>
+
+  <main onWheel="{{ rueda }}" onPointerDown="{{ coge }}" onPointerMove="{{ mueve }}" onPointerUp="{{ deja }}" onDoubleClick="{{ doble }}" style="flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; cursor: {{ cursor }}; touch-action: none">
+    <div style="position: absolute; inset: {{ aire }}; container-type: size; display: grid; place-items: center">
+      <div style="width: min(100cqw, 133.333cqh); aspect-ratio: 4 / 3; position: relative; transform: {{ mov }}">
+        <div style="position: absolute; inset: 0; box-sizing: border-box; background: {{ marcoC }}; padding: {{ marcoG }}">
+          <div style="position: relative; width: 100%; height: 100%; overflow: hidden; filter: {{ luz }}">
+            <div class="h0" style="position: absolute; inset: 0"></div>
+            <div class="{{ f1.k }}" style="position: absolute; inset: 0; background-position: {{ f1.p }}; opacity: {{ f1.o }}"></div>
+            <div class="h0" style="position: absolute; inset: 0; background-position: {{ f2.p }}; opacity: {{ f2.o }}"></div>
+          </div>
+        </div>
+        <sc-if value="{{ recorta }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; overflow: hidden; display: grid; place-items: center"><div style="position: relative; {{ caja }}; box-shadow: 0 0 0 2000px rgba(0,0,0,.6); border: 1px solid #ffffff; box-sizing: border-box; background-image: linear-gradient(to right, transparent calc(33.33% - 1px), rgba(255,255,255,.4) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255,255,255,.4) 66.66%, transparent calc(66.66% + 1px)), linear-gradient(transparent calc(33.33% - 1px), rgba(255,255,255,.4) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255,255,255,.4) 66.66%, transparent calc(66.66% + 1px))">
+          <sc-for list="{{ asas }}" as="a" hint-placeholder-count="8"><span style="position: absolute; {{ a.s }}; background: #ffffff"></span></sc-for>
+        </div></div>
+        </sc-if>
+      </div>
+    </div>
+    <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; color: #a3a3ab; font-size: 12px; pointer-events: none"><span>4032 × 3024 · JPG</span><span>{{ pista }}</span></div>
+    </sc-if>
+  </main>
+
+  <sc-if value="{{ ancha }}" hint-placeholder-val="{{ true }}">
+  <aside aria-label="Edición de la foto" style="width: 340px; flex: none; display: flex; flex-direction: column; background: #141416; border-left: 1px solid #26262a">
+    <div class="v" style="flex: 1; min-height: 0; padding-bottom: 32px">
+
+      <sc-if value="{{ enAjustes }}" hint-placeholder-val="{{ true }}">
+      <section style="padding: 12px 8px 12px 16px; background: #1a1a1d; border-bottom: 1px solid #26262a">
+        <div style="display: flex; align-items: center; gap: 10px; padding-right: 8px">
+          <span class="m" style="width: 40px; height: 40px; border-radius: 4px; flex: none; background-position: {{ pre.bp }}"></span>
+          <div style="flex: 1; min-width: 0"><div style="font-size: 14px; font-weight: 600">{{ pre.t }}</div><div style="color: #a3a3ab; font-size: 12px">{{ pre.g }}</div></div>
+          <sc-if value="{{ pre.hay }}" hint-placeholder-val="{{ true }}">
+          <button class="o" onClick="{{ pre.fav }}" title="{{ pre.favT }}" aria-label="{{ pre.favT }}" style="width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center"><svg class="i" width="18" height="18" viewBox="0 0 24 24" style="fill: {{ pre.favF }}" aria-hidden="true"><path d="M12 3.8L14.5 9.1L20.3 9.8L16 13.8L17.1 19.5L12 16.7L6.9 19.5L8 13.8L3.7 9.8L9.5 9.1Z"></path></svg></button>
+          <button class="o" onClick="{{ pre.quita }}" title="Quitar el preajuste" aria-label="Quitar el preajuste" style="width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center"><svg class="i" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18"></path></svg></button>
+          </sc-if>
+        </div>
+        <sc-if value="{{ pre.hay }}" hint-placeholder-val="{{ true }}">
+        <div style="padding: 8px 8px 0 0">
+          <sc-for list="{{ pre.l }}" as="s" hint-placeholder-count="3">
+          <div style="display: grid; grid-template-columns: 104px minmax(0, 1fr) 46px; align-items: center; gap: 8px; height: 30px"><button onDoubleClick="{{ s.cero }}" title="Doble clic: volver a su sitio" style="text-align: left; color: {{ s.c }}">{{ s.t }}</button><input class="r" type="range" min="{{ s.min }}" max="{{ s.max }}" step="0.1" value="{{ s.v }}" onChange="{{ s.pon }}" onPointerDown="{{ marca }}" onDoubleClick="{{ s.cero }}" aria-label="{{ s.t }}" style="background: {{ s.bg }}"><input value="{{ s.tx }}" onChange="{{ s.escribe }}" onFocus="{{ marca }}" aria-label="{{ s.t }}, valor" style="width: 100%; box-sizing: border-box; height: 24px; border-radius: 4px; text-align: right; padding: 0 6px; background: #26262a; font-variant-numeric: tabular-nums"></div>
+          </sc-for>
+          <sc-if value="{{ pre.pal }}" hint-placeholder-val="{{ false }}">
+          <div style="display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0"><span style="color: #c7c7cc">Paleta</span><div style="display: flex; flex-wrap: wrap; gap: 8px">
+            <sc-for list="{{ pre.pals }}" as="q" hint-placeholder-count="6"><button onClick="{{ q.pon }}" title="{{ q.t }}" aria-label="{{ q.t }}" style="width: 24px; height: 24px; border-radius: 50%; background: {{ q.g }}; box-shadow: {{ q.s }}"></button></sc-for>
+          </div></div>
+          </sc-if>
+        </div>
+        </sc-if>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ recorta }}" hint-placeholder-val="{{ false }}">
+      <section style="padding: 16px">
+        <h2 style="margin: 0 0 10px; font-size: 13px; font-weight: 600">Formato</h2>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+          <sc-for list="{{ formatos }}" as="f" hint-placeholder-count="9"><button onClick="{{ f.pon }}" style="height: 34px; border-radius: 6px; background: {{ f.f }}; color: {{ f.c }}; font-weight: {{ f.w }}">{{ f.t }}</button></sc-for>
+        </div>
+        <h2 style="margin: 20px 0 10px; font-size: 13px; font-weight: 600">Girar</h2>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+          <button style="height: 34px; border-radius: 6px; background: #26262a">Izquierda</button><button style="height: 34px; border-radius: 6px; background: #26262a">Derecha</button><button style="height: 34px; border-radius: 6px; background: #26262a">Espejo</button>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ enBordes }}" hint-placeholder-val="{{ false }}">
+      <section style="padding: 16px">
+        <h2 style="margin: 0 0 10px; font-size: 13px; font-weight: 600">Marco</h2>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+          <sc-for list="{{ marcos }}" as="f" hint-placeholder-count="8"><button onClick="{{ f.pon }}" style="height: 34px; border-radius: 6px; background: {{ f.f }}; color: {{ f.c }}; font-weight: {{ f.w }}">{{ f.t }}</button></sc-for>
+        </div>
+        <h2 style="margin: 20px 0 10px; font-size: 13px; font-weight: 600">Color</h2>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap">
+          <sc-for list="{{ tintas }}" as="q" hint-placeholder-count="7"><button onClick="{{ q.pon }}" title="{{ q.t }}" aria-label="{{ q.t }}" style="width: 28px; height: 28px; border-radius: 50%; background: {{ q.g }}; box-shadow: {{ q.s }}"></button></sc-for>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ enFormulas }}" hint-placeholder-val="{{ false }}">
+      <section style="padding: 16px; display: flex; flex-direction: column; gap: 6px">
+        <button style="height: 38px; border-radius: 6px; background: #f2f2f3; color: #0b0b0c; font-weight: 600">Guardar esta edición como fórmula</button>
+        <button class="o" style="height: 44px; border-radius: 6px; text-align: left; padding: 0 12px; background: #1f1f22; display: flex; justify-content: space-between; align-items: center"><span>Desierto cálido</span><span style="color: #a3a3ab; font-size: 12px">KP4 · 5 ajustes</span></button>
+        <button class="o" style="height: 44px; border-radius: 6px; text-align: left; padding: 0 12px; background: #1f1f22; display: flex; justify-content: space-between; align-items: center"><span>Noche con grano</span><span style="color: #a3a3ab; font-size: 12px">CineStill 800T · 3 ajustes</span></button>
+      </section>
+      </sc-if>
+
+      <sc-for list="{{ secciones }}" as="s" hint-placeholder-count="6">
+      <section style="border-bottom: 1px solid #26262a">
+        <button class="o" onClick="{{ s.abre }}" aria-expanded="{{ s.on }}" style="width: 100%; height: 40px; padding: 0 14px 0 16px; display: flex; align-items: center; gap: 8px; text-align: left; font-weight: 600"><span style="flex: 1">{{ s.t }}</span><sc-if value="{{ s.tocada }}" hint-placeholder-val="{{ false }}"><span title="Tiene cambios" style="width: 6px; height: 6px; border-radius: 50%; background: #ffffff"></span></sc-if><svg class="i" width="16" height="16" viewBox="0 0 24 24" style="transform: {{ s.gira }}; color: #a3a3ab" aria-hidden="true"><path d="M6 9.5L12 15.5L18 9.5"></path></svg></button>
+        <sc-if value="{{ s.on }}" hint-placeholder-val="{{ true }}">
+        <div style="padding: 0 16px 12px">
+          <sc-if value="{{ s.curva }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; gap: 4px; padding-bottom: 8px"><button style="flex: 1; height: 28px; border-radius: 6px; background: #f2f2f3; color: #0b0b0c; font-weight: 600">RGB</button><button style="flex: 1; height: 28px; border-radius: 6px; background: #26262a">Rojo</button><button style="flex: 1; height: 28px; border-radius: 6px; background: #26262a">Verde</button><button style="flex: 1; height: 28px; border-radius: 6px; background: #26262a">Azul</button></div>
+          <svg viewBox="0 0 300 220" style="display: block; width: 100%; background: #1f1f22; border-radius: 6px" role="img" aria-label="Curva de tonos"><path d="M75 0V220M150 0V220M225 0V220M0 55H300M0 110H300M0 165H300" stroke="#333338" fill="none"></path><path d="M0 220C60 190 90 165 120 135C170 82 220 40 300 0" stroke="#ffffff" stroke-width="2" fill="none"></path><circle cx="78" cy="174" r="5" fill="#ffffff"></circle><circle cx="214" cy="48" r="5" fill="#ffffff"></circle></svg>
+          </sc-if>
+          <sc-if value="{{ s.hsl }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; justify-content: space-between; padding: 4px 0 8px">
+            <sc-for list="{{ bandas }}" as="b" hint-placeholder-count="8"><button onClick="{{ b.pon }}" title="{{ b.t }}" aria-label="{{ b.t }}" style="width: 24px; height: 24px; border-radius: 50%; background: {{ b.g }}; box-shadow: {{ b.s }}"></button></sc-for>
+          </div>
+          </sc-if>
+          <sc-if value="{{ s.granos }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 8px">
+            <sc-for list="{{ tiposGrano }}" as="f" hint-placeholder-count="5"><button onClick="{{ f.pon }}" style="height: 28px; padding: 0 10px; border-radius: 14px; background: {{ f.f }}; color: {{ f.c }}; font-weight: {{ f.w }}">{{ f.t }}</button></sc-for>
+          </div>
+          </sc-if>
+          <sc-for list="{{ s.l }}" as="x" hint-placeholder-count="6">
+          <div style="display: grid; grid-template-columns: 104px minmax(0, 1fr) 46px; align-items: center; gap: 8px; height: 30px"><button onDoubleClick="{{ x.cero }}" title="Doble clic: volver a su sitio" style="text-align: left; color: {{ x.c }}">{{ x.t }}</button><input class="r" type="range" min="{{ x.min }}" max="{{ x.max }}" step="0.1" value="{{ x.v }}" onChange="{{ x.pon }}" onPointerDown="{{ marca }}" onDoubleClick="{{ x.cero }}" aria-label="{{ x.t }}" style="background: {{ x.bg }}"><input value="{{ x.tx }}" onChange="{{ x.escribe }}" onFocus="{{ marca }}" aria-label="{{ x.t }}, valor" style="width: 100%; box-sizing: border-box; height: 24px; border-radius: 4px; text-align: right; padding: 0 6px; background: #26262a; font-variant-numeric: tabular-nums"></div>
+          </sc-for>
+        </div>
+        </sc-if>
+      </section>
+      </sc-for>
+    </div>
+  </aside>
+
+  <nav aria-label="Herramientas" style="width: 72px; flex: none; background: #141416; border-left: 1px solid #26262a; padding: 8px 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="8">
+    <button class="o" onClick="{{ t.pon }}" disabled="{{ t.no }}" title="{{ t.tt }}" aria-pressed="{{ t.on }}" style="height: 56px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: {{ t.f }}; color: {{ t.c }}; font-size: 11px; font-weight: {{ t.w }}"><svg class="i" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ t.d }}"></path></svg>{{ t.t }}</button>
+    </sc-for>
+  </nav>
+  </sc-if>
+
+  <sc-if value="{{ angosta }}" hint-placeholder-val="{{ false }}">
+  <section aria-label="Controles" style="flex: none; background: #0b0b0c; padding-bottom: 6px">
+    <div style="display: flex; gap: 18px; padding: 10px 16px 8px; overflow-x: auto; scrollbar-width: none; white-space: nowrap">
+      <sc-for list="{{ cats }}" as="c" hint-placeholder-count="5"><button onClick="{{ c.pon }}" style="height: 28px; color: {{ c.cm }}; font-weight: {{ c.w }}">{{ c.t }}</button></sc-for>
+    </div>
+    <div style="display: flex; gap: 6px; padding: 0 12px 10px; overflow-x: auto; scrollbar-width: none">
+      <sc-for list="{{ tira }}" as="p" hint-placeholder-count="6">
+      <button onClick="{{ p.pon }}" aria-pressed="{{ p.on }}" style="flex: none; width: 72px; border-radius: 4px; overflow: hidden; background: #26262a"><span class="m" style="display: block; width: 72px; height: 72px; background-position: {{ p.bp }}"></span><span style="display: block; height: 24px; line-height: 24px; font-size: 11px; font-weight: 600; background: {{ p.fm }}; color: {{ p.cm }}; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px">{{ p.t }}</span></button>
+      </sc-for>
+    </div>
+    <div style="display: flex">
+      <sc-for list="{{ abajo }}" as="t" hint-placeholder-count="5">
+      <button style="flex: 1; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: {{ t.c }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ t.d }}"></path></svg>{{ t.t }}</button>
+      </sc-for>
+    </div>
+  </section>
+  </sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+const GRUPOS = 'Dream e Impreso@272:Dream,Dream · sujeto nítido,Dream 2,Dream 2 · sujeto nítido,Impreso 70,Impreso 70 · rosa,Impreso 70 · arcoíris|Carácter y Calidez@5:AU1,AU5,AV4,AV8@70:FA1,FF5,FN16,FP1,FP2,FP4,FP8,FR4X,FR4,FS16,FS1,FS4,FT6,FV5@86:IH5@101:KA1,KA3X,KA3,KC25,KCP2,KE1,KG1,KG2,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP9,KT32,KU1,KU4,KU8,KX4|Copias exactas@1:P5 (VSCO)|Agave@2:AGA1,AGA2,AGA3|Alchemy@9:Q10,Q1,Q2,Q3,Q4,Q5,Q6,Q7,Q8,Q9|Analog Classic@19:K1,K2,K3|Analog@22:A10,A1,A2,A3,A4,A5,A6,A7,A8,A9|B&W Classic@32:B1,B2,B3,B4,B5,B6|B&W Fade@38:X1,X2,X3,X4,X5,X6|Billboard Music Awards@44:BBMA|Chromatic@45:C1,C2,C3,C4,C5,C6,C7,C8,C9|Clean@54:S1,S2,S3,S4,S5,S6|Distortia@60:D1,D2|Essence@62:E1,E2,E3,E4,E5,E6,E7,E8|HYPEBEAST@84:HB1,HB2|Indigo@87:IND1,IND2|Instant@89:P1,P2,P3,P4,P5,P6,P7,P8,P9|Isle of Dogs@98:DOG1,DOG2,DOG3|Krochet Kids@123:KK1,KK2|Landscape Series@125:L10,L11,L12,L1,L2,L3,L4,L5,L6,L7,L8,L9|Legacy@137:01,02,03,04,05,06,07,08,09,10|Mellow@147:F1,F2,F3|Minimalist@150:J1,J2,J3,J4,J5,J6|Mood@156:M1,M2,M3,M4,M5,M6|Moody@162:T1,T2,T3|Neocha@165:NC|New Modern@166:N1,N2,N3|NikeLab@169:ACG|Polychrome@170:H1,H2,H3,H4,H5,H6|Portraits@176:G1,G2,G3,G4,G5,G6,G7,G8,G9|Sumac@185:SUM1,SUM2|The Artificial Light Series@187:AL1,AL2,AL3,AL4,AL5,AL6|The Infrared Series@193:IR1,IR2,IR3,IR4,IR5,IR6,IR7|The Street Style Series@200:SS1,SS2,SS3|The Urban Series@203:U1,U2,U3,U4,U5,U6|Valence@209:V1,V2,V3,V4,V5,V6,V7,V8|WWF@217:WWF|Película@218:Portra 160,Portra 400,Portra 800,Gold 200,UltraMax 400,ColorPlus 200,Ektar 100,Superia 400,C200,Pro 400H,CineStill 800T,CineStill 50D,Lomo 400,Vista 200,Velvia 50,Provia 100F,Ektachrome E100,Instax,Desechable,Cross-process,Tri-X 400,HP5 Plus 400,Delta 3200,T-Max 100|Tendencia@242:Flash,Flash sucio,Flash noche,Digicam 2000,Caducada ámbar,Caducada verde,Caducada magenta,Fugas de luz,Caducada B/N,Glow suave,Dreamy,Dreamy rosa,Glow dorado,Verano,Invierno,Polaroid|Looks@258:Natural,Retrato cálido,Dorado,Cine verde,Frío azulado,B&N clásico,B&N crudo,Desvaído,Mate,Atardecer,Retro 70,Otoño,Noche neón,Piel suave';
+const VIVAS = { 'Dream e Impreso': 3, 'Carácter y Calidez': 11, 'Copias exactas': 10, 'Película': 52 };
+let sig = 1000;
+const G = GRUPOS.split('|').map((g) => {
+  const [t, ...tr] = g.split('@'); const l = [];
+  tr.forEach((s) => { const i = s.indexOf(':'); s.slice(i + 1).split(',').forEach((n, k) => l.push({ n, m: +s.slice(0, i) + k })); });
+  l.forEach((p, k) => { p.g = t; p.v = VIVAS[t] ? VIVAS[t] + k : sig++; p.id = p.m; });
+  return { t, l };
+});
+const TODOS = Object.fromEntries(G.flatMap((g) => g.l).map((p) => [p.id, p]));
+const LOOKS = ['Película', 'Tendencia', 'Looks', 'Dream e Impreso'];
+const mini = (m) => `${(m % 18) / 17 * 100}% ${Math.floor(m / 18) / 15 * 100}%`;
+const grande = (v) => v >= 1000 ? { k: 'b' + Math.floor((v - 1000) / 36), p: `${((v - 1000) % 36 % 6) / 5 * 100}% ${Math.floor((v - 1000) % 36 / 6) / 5 * 100}%` } : { k: 'h' + Math.floor(v / 9), p: `${(v % 9 % 3) / 2 * 100}% ${Math.floor(v % 9 / 3) / 2 * 100}%` };
+const D = -6;
+const SEC = {
+  ajustes: [['Luz', ['Exposición', 'Contraste', 'Altas luces', 'Sombras', 'Blancos', 'Negros'], D], ['Color', ['Temperatura', 'Matiz', 'Saturación', 'Vibrance', 'Tono de piel'], D], ['Detalle', ['Afilar', 'Claridad'], 0], ['Grano', ['Intensidad', 'Tamaño', 'Color'], 0], ['Curvas', [], 0], ['HSL', ['Tono', 'Saturación ', 'Luminosidad'], D], ['Tono dividido', ['Sombras ', 'Medios', 'Luces'], 0], ['Acabado', ['Descoloración', 'Suavizar luces', 'Estampa'], 0]],
+  efectos: [['Flash', ['Flash', 'Alcance', 'Opacidad'], 0], ['Resplandor', ['Resplandor', 'Radio', 'Opacidad '], 0], ['Halación', ['Halación', 'Tamaño '], 0], ['Fuga de luz', ['Fuga', 'Posición'], 0], ['Polvo y arañazos', ['Cantidad'], 0], ['Aberración cromática', ['Aberración'], 0], ['Dreamy', ['Dreamy', 'Radio '], 0], ['Desenfoque de Dream', ['Desenfoque', 'Luz expansiva', 'Foco'], 0], ['Color de Dream', ['Balance', 'Tinte'], 0]],
+  recortar: [['Enderezar', ['Ángulo'], -45]], bordes: [['Medidas', ['Grosor', 'Esquinas', 'Sombra'], 0]], formulas: []
+};
+const RANGO = { 'Ángulo': [-45, 45, 0], 'Grosor': [0, 12, 3] };
+const PAL = [['Original', '#3b4a86,#b23b2b,#e39640'], ['Petróleo', '#265474,#b4382f,#de924e'], ['Violeta', '#46488d,#b53630,#ec846a'], ['Brasa', '#3e4e5e,#aa4224,#d89248'], ['Esmeralda', '#2e5652,#ba3419,#c49a22'], ['Térmico', '#b83321,#d88a2a,#88ce96']];
+const ARCO = [['Clásico', '#4a86a2,#809c52,#e69642,#fd8282'], ['Petróleo', '#185264,#548082,#da625c,#face96'], ['Violeta', '#2c3e7a,#a654a6,#fa8484,#ffb884'], ['Brasa', '#48264a,#c83c40,#fca642,#ffd874'], ['Esmeralda', '#1e4e66,#42a06c,#ced268,#fce28a'], ['Térmico', '#543674,#f27432,#deda54,#80e2d6'], ['Pastel', '#acaad8,#b8dcba,#f4e6b0,#ffb0b4']];
+const IC = {
+  ajustes: 'M4 7L12 7M16 7L20 7M16 7A2 2 0 1 1 12 7A2 2 0 1 1 16 7M4 17L7 17M11 17L20 17M11 17A2 2 0 1 1 7 17A2 2 0 1 1 11 17',
+  efectos: 'M10 4L11.6 8.4L16 10L11.6 11.6L10 16L8.4 11.6L4 10L8.4 8.4ZM18 14L18.8 16.2L21 17L18.8 17.8L18 20L17.2 17.8L15 17L17.2 16.2Z',
+  recortar: 'M7 3L7 16A2 2 0 0 0 9 18L21 18M17 21L17 8A2 2 0 0 0 15 6L3 6',
+  bordes: 'M5 3.5L19 3.5A1.5 1.5 0 0 1 20.5 5L20.5 19A1.5 1.5 0 0 1 19 20.5L5 20.5A1.5 1.5 0 0 1 3.5 19L3.5 5A1.5 1.5 0 0 1 5 3.5ZM7.5 7L16.5 7L16.5 15.5L7.5 15.5Z',
+  capas: 'M12 3.5L20.5 8.1L12 12.7L3.5 8.1ZM3.5 12.2L12 16.8L20.5 12.2M3.5 16.4L12 21L20.5 16.4',
+  pincel: 'M14.6 5.4L18.6 9.4L10.9 17.1L6.9 13.1ZM17.6 3.4C18.3 2.6 19.5 2.4 20.3 3.1C21.1 3.8 21.3 5 20.6 5.8L19.1 7.3L16.2 4.4ZM6.9 13.1C4.6 13.1 3.5 14.7 3.5 16.5C3.5 17.9 2.9 18.8 2 19.5C5.5 20.7 9.4 19.8 10.8 16.8',
+  formulas: 'M7 3L17 3A1 1 0 0 1 18 4L18 20.5L12 16.7L6 20.5L6 4A1 1 0 0 1 7 3ZM12 7.5L12 12.5M9.5 10L14.5 10',
+  historial: 'M4 12C4 15.8 6.7 19.1 10.4 19.9C14.1 20.6 17.9 18.6 19.4 15.1C20.9 11.6 19.6 7.5 16.5 5.4C13.3 3.3 9.1 3.6 6.4 6.3M4 4.5L4 8.7L8.2 8.7M12 8L12 12.4L15 14.2',
+  pre: 'M14 9.5A5 5 0 1 1 4 9.5A5 5 0 1 1 14 9.5M20 9.5A5 5 0 1 1 10 9.5A5 5 0 1 1 20 9.5M17 15A5 5 0 1 1 7 15A5 5 0 1 1 17 15',
+  mas: 'M5 12L5.5 12M12 12L12.5 12M19 12L19.5 12'
+};
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { ancho: 1440, e: { pre: 274, x: {}, pal: 0, asp: 'Original', marco: 'Sin marco', tinta: 0, banda: 0, tipo: '' }, pasado: [], futuro: [], cat: 'Todos', q: '', tab: 'ajustes', abiertas: { Luz: 1, Color: 1, Enderezar: 1, Medidas: 1, Flash: 1 }, favs: { 274: 1, 112: 1, 219: 1 }, original: false, z: 1, px: 0, py: 0 };
+    this.raiz = (el) => { if (this.ojo) { this.ojo.disconnect(); this.ojo = null; } if (el) { this.ojo = new ResizeObserver(() => { const w = el.clientWidth; if (w && w !== this.state.ancho) this.setState({ ancho: w }); }); this.ojo.observe(el); } };
+  }
+  pon(c, paso = true) { const { e, pasado } = this.state; this.setState({ e: { ...e, ...c }, ...(paso ? { pasado: [...pasado.slice(-60), e], futuro: [] } : {}) }); }
+  renderVals() {
+    const S = this.state, e = S.e, P = TODOS[e.pre], ancha = S.ancho >= 1000;
+    const val = (k, d) => e.x[k] ?? d;
+    const num = (v, dos) => dos ? (Math.abs(v) < 0.05 ? '0,0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1).replace('.', ',')) : v.toFixed(1).replace('.', ',');
+    const barra = (k, t, min, max, def) => {
+      const v = val(k, def), dos = min < 0, a = (Math.min(v, dos ? 0 : min) - min) / (max - min), b = (Math.max(v, dos ? 0 : min) - min) / (max - min), px = (q) => `calc(7px + (100% - 14px) * ${q.toFixed(4)})`;
+      const cambia = (n, paso) => this.pon({ x: { ...this.state.e.x, [k]: Math.max(min, Math.min(max, n)) } }, paso);
+      return { t: t.trim(), min, max, v, tx: num(v, dos), c: Math.abs(v - def) > 0.04 ? '#ffffff' : '#c7c7cc', bg: `linear-gradient(to right, #3f3f45 0 ${px(a)}, #f2f2f3 0 ${px(b)}, #3f3f45 0) center / 100% 2px no-repeat`,
+        pon: (ev) => { let n = +ev.target.value; if (dos && Math.abs(n) < (max - min) * 0.012) n = 0; cambia(n, false); }, cero: () => cambia(def, true), escribe: (ev) => { const n = parseFloat(ev.target.value.replace(',', '.').replace('−', '-')); if (!isNaN(n)) cambia(n, false); } };
+    };
+    // preajuste
+    const fx = P && P.g === 'Dream e Impreso', dream = fx && P.n.startsWith('Dream'), nit = fx && (P.n.includes('nítido') || !dream) ? 12 : 0;
+    let l = [];
+    if (P) {
+      l.push(barra('Intensidad*', 'Intensidad', 0, 12, 12));
+      if (P.g === 'Carácter y Calidez') l.push(barra('Carácter*', 'Carácter', -6, 6, 0), barra('Calidez*', 'Calidez', -6, 6, 0));
+      if (fx) { l.push(barra('Desenfoque*', 'Desenfoque', 0, 12, 6), barra('Ruido*', 'Ruido', 0, 12, 6), barra('Nítido*', 'Sujeto nítido', 0, 12, nit)); if (dream) l.push(barra('Silueta*', 'Silueta', 0, 12, 0)); }
+    }
+    const pals = !fx ? [] : P.n.includes('arcoíris') ? ARCO : dream ? PAL : [];
+    const elige = (id) => () => { const x = Object.fromEntries(Object.entries(this.state.e.x).filter(([k]) => !k.endsWith('*'))); this.pon({ pre: id, x, pal: 0 }); };
+    // lista de la izquierda
+    const q = S.q.trim().toLowerCase(), CAT = ['Todos', 'Favoritos', 'Dream', 'Carácter y Calidez', 'VSCO', 'Película', 'Tendencia', 'Looks'];
+    const vale = (g, p) => (q ? p.n.toLowerCase().includes(q) || g.t.toLowerCase().includes(q) : S.cat === 'Todos' || (S.cat === 'Favoritos' ? S.favs[p.id] : S.cat === 'Dream' ? g.t === 'Dream e Impreso' : S.cat === 'VSCO' ? !LOOKS.includes(g.t) : S.cat === g.t));
+    const ficha = (p) => { const on = p.id === e.pre; return { t: p.n, tt: p.n + ' · ' + p.g, on, bp: mini(p.m), pon: elige(p.id), c: on ? '#ffffff' : '#c7c7cc', w: on ? 600 : 400, sombra: on ? '0 0 0 2px #141416, 0 0 0 4px #ffffff' : 'none', fm: on ? '#f2f2f3' : '#26262a', cm: on ? '#0b0b0c' : '#ededef' }; };
+    const grupos = G.map((g) => { const f = g.l.filter((p) => vale(g, p)); return { t: g.t, n: f.length, l: f.map(ficha) }; }).filter((g) => g.n);
+    const op = (t, on, pon) => ({ t, pon, f: on ? '#f2f2f3' : '#26262a', c: on ? '#0b0b0c' : '#ededef', cm: on ? '#ffffff' : '#a3a3ab', w: on ? 600 : 400 });
+    const punto = (t, g, on, pon) => ({ t, g, pon, s: on ? '0 0 0 2px #141416, 0 0 0 4px #ffffff' : 'inset 0 0 0 1px rgba(255,255,255,.2)' });
+    // foto
+    const F = P ? grande(P.v) : { k: 'h0', p: '0% 0%' }, sil = dream ? val('Silueta*', 0) / 12 : 0, v = (k) => val(k, 0), it = val('Intensidad*', 12) / 12;
+    const luz = S.original ? 'none' : `brightness(${(2 ** (v('Exposición') / 7) + v('Sombras') * 0.012).toFixed(3)}) contrast(${(1 + v('Contraste') * 0.06).toFixed(3)}) saturate(${Math.max(0, 1 + v('Saturación') / 6 + v('Vibrance') * 0.05).toFixed(3)}) sepia(${Math.max(0, v('Temperatura') * 0.04).toFixed(3)}) blur(${(val('Desenfoque', 0) * 0.4).toFixed(2)}px)`;
+    const T = [['ajustes', 'Ajustes', 'Luz, color, detalle, grano y curvas'], ['efectos', 'Efectos', 'Flash, halación, fugas de luz…'], ['recortar', 'Recortar', 'Recortar, girar y enderezar'], ['bordes', 'Bordes', 'Marcos'], ['capas', 'Capas', 'Capas: llega en la próxima versión', 1], ['pincel', 'Pincel', 'Pincel: llega en la próxima versión', 1], ['formulas', 'Fórmulas', 'Tus ediciones guardadas'], ['historial', 'Historial', 'Historial: llega en la próxima versión', 1]];
+    const AS = { Libre: [84, 78], Original: [100, 100], '1:1': [75, 100], '4:5': [60, 100], '3:4': [56.25, 100], '2:3': [50, 100], '3:2': [100, 88.9], '16:9': [100, 75], '9:16': [42.2, 100] };
+    const sec = (SEC[S.tab] || []).map(([t, xs, min]) => {
+      const on = !!S.abiertas[t], ls = xs.map((x) => { const r = RANGO[x.trim()] || [min, -min || 12, 0]; return barra(t === 'Color de Dream' || t === 'Grano' || t === 'HSL' ? t + x + (t === 'HSL' ? e.banda : '') : x, x, r[0], r[1], r[2]); });
+      return { t, on, l: on ? ls : [], tocada: ls.some((b) => b.c === '#ffffff'), curva: t === 'Curvas', hsl: t === 'HSL', granos: t === 'Grano', gira: on ? 'rotate(180deg)' : 'none', abre: () => this.setState({ abiertas: { ...this.state.abiertas, [t]: !on } }) };
+    });
+    const TIN = [['Blanco', '#ffffff'], ['Negro', '#000000'], ['Gris claro', '#cccccc'], ['Gris', '#808080'], ['Crema', '#f5f0e6'], ['Amarillo', '#f5cd3d'], ['Naranja', '#f08a28']], sin = e.marco === 'Sin marco';
+    const zoom = (n) => { n = Math.max(1, Math.min(8, n)); this.setState(n <= 1.01 ? { z: 1, px: 0, py: 0 } : { z: n }); };
+    return {
+      raiz: this.raiz, ancha, angosta: !ancha, sentido: ancha ? 'row' : 'column', aire: ancha ? '24px 28px 34px' : '8px',
+      marca: () => this.setState({ pasado: [...this.state.pasado.slice(-60), this.state.e], futuro: [] }),
+      deshace: () => { const { pasado, futuro } = this.state; if (pasado.length) this.setState({ e: pasado[pasado.length - 1], pasado: pasado.slice(0, -1), futuro: [e, ...futuro] }); },
+      rehace: () => { const { pasado, futuro } = this.state; if (futuro.length) this.setState({ e: futuro[0], futuro: futuro.slice(1), pasado: [...pasado, e] }); },
+      noDeshace: !S.pasado.length, noRehace: !S.futuro.length, opDes: S.pasado.length ? 1 : 0.35, opReh: S.futuro.length ? 1 : 0.35,
+      ve: () => this.setState({ original: true }), suelta: () => S.original && this.setState({ original: false }), limpia: () => this.pon({ pre: 0, x: {}, pal: 0, asp: 'Original', marco: 'Sin marco' }),
+      zoomTxt: S.z === 1 ? 'Ajustada' : Math.round(S.z * 100) + ' %', menos: () => zoom(S.z / 1.4), mas: () => zoom(S.z * 1.4), ajusta: () => zoom(1), rueda: (ev) => zoom(S.z * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)), doble: () => zoom(S.z > 1 ? 1 : 2.5),
+      coge: (ev) => { if (S.z > 1) { this.en = [ev.clientX - S.px, ev.clientY - S.py]; ev.currentTarget.setPointerCapture(ev.pointerId); } }, mueve: (ev) => { if (this.en) this.setState({ px: ev.clientX - this.en[0], py: ev.clientY - this.en[1] }); }, deja: () => { this.en = null; },
+      mov: `translate(${S.px}px, ${S.py}px) scale(${S.z}) rotate(${S.tab === 'recortar' || v('Ángulo') ? v('Ángulo') : 0}deg)`, cursor: S.z > 1 ? 'grab' : 'default', pista: S.original ? 'Foto original' : 'Rueda: ampliar · Doble clic: 250 %',
+      q: S.q, busca: (ev) => this.setState({ q: ev.target.value }), cats: CAT.map((t) => op(t, !q && t === S.cat, () => this.setState({ cat: t, q: '' }))), grupos, nada: !grupos.length, nadaTxt: q ? `No hay ningún preajuste con «${S.q}».` : 'Marca la estrella de un preajuste para tenerlo aquí.', tira: grupos.flatMap((g) => g.l).slice(0, 60),
+      f1: { ...F, o: S.original || !P ? 0 : it }, f2: { p: P && P.n.startsWith('Dream 2') ? '50% 0%' : '100% 0%', o: S.original ? 0 : sil * it }, luz,
+      marcoC: sin || S.original ? 'transparent' : TIN[e.tinta][1], marcoG: sin || S.original ? '0' : `${val('Grosor', 3) * 0.7}% ${val('Grosor', 3) * 0.7}% ${val('Grosor', 3) * (e.marco === 'Polaroid' ? 2 : 0.7)}%`,
+      enAjustes: S.tab === 'ajustes', recorta: S.tab === 'recortar', enBordes: S.tab === 'bordes', enFormulas: S.tab === 'formulas', secciones: sec,
+      pre: P ? { hay: true, t: P.n, g: P.g, bp: mini(P.m), l, pal: pals.length > 0, pals: pals.map(([t, c], k) => punto(t, `linear-gradient(${c})`, e.pal === k, () => this.pon({ pal: k }))), fav: () => this.setState({ favs: { ...S.favs, [P.id]: !S.favs[P.id] } }), favT: S.favs[P.id] ? 'Quitar de favoritos' : 'Añadir a favoritos', favF: S.favs[P.id] ? '#ffffff' : 'none', quita: () => this.pon({ pre: 0 }) } : { hay: false, t: 'Sin preajuste', g: 'Elige uno en la lista de la izquierda', bp: '0% 0%', l: [], pals: [] },
+      caja: `width: ${AS[e.asp][0]}%; height: ${AS[e.asp][1]}%`, asas: [[0, 0], [1, 0], [0, 1], [1, 1]].flatMap(([x, y]) => [`${x ? 'right' : 'left'}: -2px; ${y ? 'bottom' : 'top'}: -2px; width: 22px; height: 4px`, `${x ? 'right' : 'left'}: -2px; ${y ? 'bottom' : 'top'}: -2px; width: 4px; height: 22px`]).map((s) => ({ s })),
+      formatos: Object.keys(AS).map((t) => op(t, t === e.asp, () => this.pon({ asp: t }))), marcos: ['Sin marco', 'Liso', 'Polaroid', 'Paspartú', 'Tinta', 'Escáner', 'Película 35', 'Tira 35 mm'].map((t) => op(t, t === e.marco, () => this.pon({ marco: t }))), tintas: TIN.map(([t, g], k) => punto(t, g, k === e.tinta, () => this.pon({ tinta: k }))),
+      bandas: [['Rojo', '#e5484d'], ['Naranja', '#f5873b'], ['Amarillo', '#f2c94c'], ['Verde', '#7cc46b'], ['Aguamarina', '#3cc4c4'], ['Azul', '#4a7de8'], ['Morado', '#8e5ae0'], ['Magenta', '#d94fb0']].map(([t, g], k) => punto(t, g, k === e.banda, () => this.pon({ banda: k }, false))), tiposGrano: ['Fino', 'Medio', 'Grueso', 'Tri-X', 'Portra'].map((t) => op(t, t === e.tipo, () => this.pon({ tipo: t }))),
+      tabs: T.map(([k, t, tt, no]) => { const on = S.tab === k; return { t, tt, no: !!no, on, d: IC[k], pon: () => this.setState({ tab: k }), f: on ? '#2f2f34' : 'transparent', c: no ? '#77777f' : on ? '#ffffff' : '#c7c7cc', w: on ? 600 : 400 }; }),
+      abajo: [['pre', 'Preajustes'], ['ajustes', 'Herramientas'], ['efectos', 'Efectos'], ['formulas', 'Fórmulas'], ['mas', 'Más']].map(([k, t], i) => ({ t, d: IC[k], c: i ? '#a3a3ab' : '#ffffff' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

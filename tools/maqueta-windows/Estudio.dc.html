@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Estudio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b0b0c}
+a{color:#ededef;text-decoration:none}a:hover{color:#ffffff}
+button,input,select{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0}
+button{cursor:pointer}
+:focus-visible{outline:2px solid #ffffff;outline-offset:1px}
+select option{background:#222226;color:#ededef}
+.v{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#55555c #141416}
+.o:hover{background:#2a2a2e}
+.o .x{opacity:0}.o:hover .x,.o:focus-within .x{opacity:1}
+.f:hover .e{filter:brightness(1.12)}
+.e{background-image:url(/_blob/e0b49c45b9e45b5b0b3e83767151f633);background-size:500% 400%}
+.i{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+</style>
+</helmet>
+<div style="width: 100%; height: 100vh; min-height: 560px; display: flex; flex-direction: column; background: #0b0b0c; color: #ededef; font-family: 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.35; overflow: hidden">
+
+<header style="min-height: 52px; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; background: #141416; border-bottom: 1px solid #26262a; box-sizing: border-box">
+  <h1 style="margin: 0; font-size: 15px; font-weight: 600; flex: 1 1 180px">Estudio</h1>
+  <label style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; background: #222226; color: #a3a3ab; flex: 0 1 260px"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0M15.5 15.5L20.5 20.5"></path></svg><input id="busca-foto" value="{{ q }}" onChange="{{ busca }}" placeholder="Buscar por nombre" aria-label="Buscar una foto por nombre" style="flex: 1; min-width: 0; height: 100%; color: #ededef; outline: none"></label>
+  <label style="display: flex; align-items: center; gap: 8px; color: #a3a3ab">Ordenar<select id="orden" value="{{ orden }}" onChange="{{ ordena }}" style="height: 34px; padding: 0 8px; border-radius: 6px; background: #222226; color: #ededef"><option value="nuevas">Últimas añadidas</option><option value="fecha">Fecha de la foto</option><option value="nombre">Nombre</option><option value="editadas">Editadas primero</option><option value="carpeta">Por carpetas</option></select></label>
+  <label title="Tamaño de las miniaturas" style="display: flex; align-items: center; gap: 8px; color: #a3a3ab">Tamaño<input id="tamano" type="range" min="130" max="300" value="{{ tam }}" onChange="{{ mide }}" style="width: 96px; accent-color: #f2f2f3"></label>
+  <button title="Importar fotos (Ctrl+O)" style="height: 34px; padding: 0 16px; border-radius: 6px; background: #f2f2f3; color: #0b0b0c; font-weight: 600">Importar fotos</button>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex">
+  <aside class="v" aria-label="Carpetas" style="width: 236px; flex: none; background: #141416; border-right: 1px solid #26262a; padding: 10px 8px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+    <sc-for list="{{ fijas }}" as="c" hint-placeholder-count="3">
+    <button class="o" onClick="{{ c.ve }}" aria-pressed="{{ c.on }}" style="flex: none; height: 34px; border-radius: 6px; padding: 0 10px; display: flex; align-items: center; gap: 10px; background: {{ c.f }}; font-weight: {{ c.w }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ c.d }}"></path></svg><span style="flex: 1; text-align: left">{{ c.t }}</span><span style="color: #a3a3ab; font-weight: 400">{{ c.n }}</span></button>
+    </sc-for>
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 16px 4px 4px 10px"><h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #c7c7cc">Tus carpetas</h2><button class="o" onClick="{{ crea }}" title="Nueva carpeta (Ctrl+Mayús+N)" aria-label="Nueva carpeta" style="width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center"><svg class="i" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5L12 19M5 12L19 12"></path></svg></button></div>
+    <sc-for list="{{ carpetas }}" as="c" hint-placeholder-count="3">
+    <div class="o" onDragOver="{{ c.encima }}" onDragLeave="{{ c.fuera }}" onDrop="{{ c.suelta }}" style="flex: none; height: 34px; border-radius: 6px; display: flex; align-items: center; background: {{ c.f }}; box-shadow: {{ c.s }}">
+      <sc-if value="{{ c.escribe }}" hint-placeholder-val="{{ false }}">
+      <input value="{{ texto }}" onChange="{{ teclea }}" onKeyDown="{{ tecla }}" onBlur="{{ acepta }}" autofocus="true" placeholder="Nombre de la carpeta" aria-label="Nombre de la carpeta" style="flex: 1; min-width: 0; height: 28px; margin: 0 4px; padding: 0 8px; border-radius: 4px; background: #0b0b0c; box-shadow: inset 0 0 0 1px #77777f; outline: none">
+      </sc-if>
+      <sc-if value="{{ c.normal }}" hint-placeholder-val="{{ true }}">
+      <button onClick="{{ c.ve }}" onDoubleClick="{{ c.renombra }}" aria-pressed="{{ c.on }}" title="Doble clic: cambiar el nombre. Arrastra fotos aquí para guardarlas dentro." style="flex: 1; min-width: 0; height: 100%; padding: 0 4px 0 10px; display: flex; align-items: center; gap: 10px; font-weight: {{ c.w }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7A2 2 0 0 1 5.5 5L9.5 5L11.5 7.5L18.5 7.5A2 2 0 0 1 20.5 9.5L20.5 17A2 2 0 0 1 18.5 19L5.5 19A2 2 0 0 1 3.5 17Z"></path></svg><span style="flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ c.t }}</span></button>
+      <button class="x" onClick="{{ c.borra }}" title="Quitar la carpeta (las fotos se quedan en el Estudio)" aria-label="Quitar la carpeta" style="width: 26px; height: 26px; display: grid; place-items: center; color: #a3a3ab"><svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18"></path></svg></button>
+      <span style="color: #a3a3ab; padding-right: 10px; min-width: 14px; text-align: right">{{ c.n }}</span>
+      </sc-if>
+    </div>
+    </sc-for>
+    <button class="o" onClick="{{ crea }}" style="flex: none; height: 34px; border-radius: 6px; padding: 0 10px; display: flex; align-items: center; gap: 10px; color: #c7c7cc"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5L12 19M5 12L19 12"></path></svg>Nueva carpeta</button>
+    <button class="o" title="Mete todas las fotos de una carpeta de Windows, con su mismo nombre" style="flex: none; height: 34px; border-radius: 6px; padding: 0 10px; display: flex; align-items: center; gap: 10px; color: #c7c7cc"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4L12 14.5M7.8 10.5L12 14.7L16.2 10.5M4.5 16L4.5 19.5L19.5 19.5L19.5 16"></path></svg>Importar carpeta del PC</button>
+  </aside>
+
+  <main style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <sc-if value="{{ hay }}" hint-placeholder-val="{{ true }}">
+    <div style="flex: none; min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 16px; background: #1f1f22; box-sizing: border-box">
+      <strong style="font-weight: 600; margin-right: 8px">{{ cuantas }}</strong>
+      <a href="Main.dc.html" style="height: 32px; line-height: 32px; padding: 0 14px; border-radius: 6px; background: #f2f2f3; color: #0b0b0c; font-weight: 600">Editar</a>
+      <label style="display: flex; align-items: center; gap: 8px"><span style="padding-left: 6px; color: #a3a3ab">Mover a</span><select id="mover" value="" onChange="{{ mueve }}" style="height: 32px; padding: 0 8px; border-radius: 6px; background: #2f2f34; color: #ededef"><option value="">Elige carpeta</option><sc-for list="{{ destinos }}" as="d" hint-placeholder-count="3"><option value="{{ d.v }}">{{ d.t }}</option></sc-for></select></label>
+      <button class="o" style="height: 32px; padding: 0 12px; border-radius: 6px">Copiar edición</button>
+      <button class="o" style="height: 32px; padding: 0 12px; border-radius: 6px">Pegar edición</button>
+      <button class="o" style="height: 32px; padding: 0 12px; border-radius: 6px">Guardar</button>
+      <button class="o" style="height: 32px; padding: 0 12px; border-radius: 6px; color: #ff8a82">Eliminar</button>
+      <button class="o" onClick="{{ suelta }}" style="height: 32px; padding: 0 12px; border-radius: 6px; margin-left: auto; color: #c7c7cc">Quitar selección</button>
+    </div>
+    </sc-if>
+    <div class="v" style="flex: 1; min-height: 0; padding: 4px 16px 24px">
+      <sc-if value="{{ nada }}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 72px auto; max-width: 340px; text-align: center; color: #a3a3ab; line-height: 1.5">{{ nadaTxt }}</p>
+      </sc-if>
+      <sc-for list="{{ bloques }}" as="b" hint-placeholder-count="1">
+      <section>
+        <h2 style="margin: 0; padding: 14px 0 10px; font-size: 14px; font-weight: 600; display: flex; gap: 8px">{{ b.t }}<span style="color: #a3a3ab; font-weight: 400">{{ b.n }}</span></h2>
+        <div style="display: grid; grid-template-columns: {{ columnas }}; gap: 10px">
+          <sc-for list="{{ b.l }}" as="p" hint-placeholder-count="12">
+          <button class="f" draggable="true" onDragStart="{{ p.lleva }}" onClick="{{ p.toca }}" aria-pressed="{{ p.on }}" title="{{ p.tt }}" style="text-align: left; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+            <span class="e" style="display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; background-position: {{ p.bp }}; box-shadow: {{ p.s }}; position: relative">
+              <sc-if value="{{ p.editada }}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 10px; background: rgba(0,0,0,.72); font-size: 11px; color: #ffffff">{{ p.filtro }}</span></sc-if>
+              <sc-if value="{{ p.on }}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; color: #0b0b0c; display: grid; place-items: center"><svg class="i" width="14" height="14" viewBox="0 0 24 24" style="stroke-width: 2.6" aria-hidden="true"><path d="M5 12.5L9.6 17.1L19 7.4"></path></svg></span></sc-if>
+            </span>
+            <span style="font-size: 12px; color: {{ p.c }}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%">{{ p.t }}</span>
+          </button>
+          </sc-for>
+        </div>
+      </section>
+      </sc-for>
+    </div>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+const FOTOS = ['Herradura', 'Acantilado', 'Burano', 'Fiat 500', 'Jersey rojo', 'Conciergerie', 'Nieve', 'Palmera', 'San Giorgio', 'Karaweik', 'Barista', 'Rayas', 'Skye', 'Bosque', 'Puente Margarita', 'Noche en la sierra', 'Orilla', 'Luces de noche', 'Etive', 'Palmeras'];
+const EN = { Viajes: [0, 1, 2, 5, 8, 9, 12], Retratos: [4, 10, 11], Noche: [14, 15, 17] };
+const HECHAS = { 0: 'Dream 2', 2: 'AU5', 4: 'Portra 400', 6: 'KP4', 11: 'FP4', 14: 'CineStill 800T', 17: 'Impreso 70' };
+const FECHA = [7, 3, 12, 1, 18, 11, 5, 9, 13, 16, 19, 17, 2, 4, 10, 6, 8, 15, 0, 14];
+class Component extends DCLogic {
+  state = { q: '', orden: 'nuevas', tam: 190, ver: '*', sel: { 0: 1 }, carpetas: ['Viajes', 'Retratos', 'Noche'], donde: Object.fromEntries(Object.entries(EN).flatMap(([c, l]) => l.map((i) => [i, c]))), nombra: null, texto: '', encima: null };
+  acaba(ok) {
+    const { nombra, texto, carpetas, donde } = this.state; if (nombra === null) return;
+    const t = texto.trim(), viejo = carpetas[nombra], rep = carpetas.some((c, k) => c === t && k !== nombra);
+    if (!ok || !t || rep) { this.setState({ nombra: null, carpetas: viejo ? carpetas : carpetas.filter((c) => c) }); return; }
+    this.setState({ nombra: null, carpetas: carpetas.map((c, k) => k === nombra ? t : c), donde: Object.fromEntries(Object.entries(donde).map(([i, c]) => [i, viejo && c === viejo ? t : c])), ver: viejo ? (this.state.ver === viejo ? t : this.state.ver) : t });
+  }
+  lleva(ids, c) { const d = { ...this.state.donde }; ids.forEach((i) => { if (c) d[i] = c; else delete d[i]; }); this.setState({ donde: d, encima: null, sel: {} }); }
+  renderVals() {
+    const S = this.state, ids = FOTOS.map((_, i) => i), sel = ids.filter((i) => S.sel[i]), q = S.q.trim().toLowerCase();
+    const cabe = (i) => (S.ver === '*' || (S.ver === '-' ? !S.donde[i] : S.ver === '!' ? HECHAS[i] : S.donde[i] === S.ver)) && FOTOS[i].toLowerCase().includes(q);
+    const orden = { nuevas: (a, b) => a - b, carpeta: (a, b) => a - b, fecha: (a, b) => FECHA[b] - FECHA[a], nombre: (a, b) => FOTOS[a].localeCompare(FOTOS[b]), editadas: (a, b) => !!HECHAS[b] - !!HECHAS[a] || a - b }[S.orden];
+    const l = ids.filter(cabe).sort(orden);
+    const foto = (i) => { const on = !!S.sel[i]; return { t: FOTOS[i] + '.jpg', tt: FOTOS[i] + '.jpg · Doble clic: editar · Ctrl o Mayús: elegir varias', on, bp: `${(i % 5) / 4 * 100}% ${Math.floor(i / 5) / 3 * 100}%`, s: on ? '0 0 0 3px #ffffff' : 'none', c: on ? '#ffffff' : '#a3a3ab', editada: !!HECHAS[i], filtro: HECHAS[i] || '',
+      toca: (ev) => { let s = ev.ctrlKey || ev.metaKey ? { ...S.sel, [i]: !on } : { [i]: 1 }; if (ev.shiftKey && this.ult !== undefined) { const a = l.indexOf(this.ult), b = l.indexOf(i); s = Object.fromEntries(l.slice(Math.min(a, b), Math.max(a, b) + 1).map((k) => [k, 1])); } else this.ult = i; this.setState({ sel: s }); },
+      lleva: (ev) => { this.van = on ? sel : [i]; ev.dataTransfer.setData('text/plain', 'fotos'); ev.dataTransfer.effectAllowed = 'move'; } }; };
+    const tit = { '*': 'Todas las fotos', '-': 'Sin carpeta', '!': 'Editadas' }[S.ver] || S.ver, bloque = (t, x) => ({ t, n: x.length, l: x.map(foto) });
+    const bloques = S.orden === 'carpeta' && S.ver === '*' ? [...S.carpetas.filter((c) => c).map((c) => bloque(c, l.filter((i) => S.donde[i] === c))), bloque('Sin carpeta', l.filter((i) => !S.donde[i]))].filter((b) => b.n) : l.length ? [bloque(tit, l)] : [];
+    const fila = (v, t, n, d) => ({ t, n, d, on: S.ver === v, f: S.ver === v ? '#2f2f34' : 'transparent', w: S.ver === v ? 600 : 400, ve: () => this.setState({ ver: v, sel: {} }) });
+    return {
+      q: S.q, busca: (e) => this.setState({ q: e.target.value }), orden: S.orden, ordena: (e) => this.setState({ orden: e.target.value }), tam: S.tam, mide: (e) => this.setState({ tam: +e.target.value }), columnas: `repeat(auto-fill, minmax(${S.tam}px, 1fr))`,
+      fijas: [fila('*', 'Todas las fotos', ids.length, 'M4 4L11 4L11 11L4 11ZM13 4L20 4L20 11L13 11ZM4 13L11 13L11 20L4 20ZM13 13L20 13L20 20L13 20Z'), fila('!', 'Editadas', Object.keys(HECHAS).length, 'M4 7L12 7M16 7L20 7M16 7A2 2 0 1 1 12 7A2 2 0 1 1 16 7M4 17L7 17M11 17L20 17M11 17A2 2 0 1 1 7 17A2 2 0 1 1 11 17'), fila('-', 'Sin carpeta', ids.filter((i) => !S.donde[i]).length, 'M6 4L18 4A3 3 0 0 1 21 7L21 17A3 3 0 0 1 18 20L6 20A3 3 0 0 1 3 17L3 7A3 3 0 0 1 6 4ZM3.5 17.5L8.5 13L12.5 16.5L15.5 14L20.5 18')],
+      carpetas: S.carpetas.map((c, k) => ({ ...fila(c, c, ids.filter((i) => c && S.donde[i] === c).length, ''), escribe: S.nombra === k, normal: S.nombra !== k, s: S.encima === k ? 'inset 0 0 0 2px #ffffff' : 'none', renombra: () => this.setState({ nombra: k, texto: c }), borra: () => this.setState({ carpetas: S.carpetas.filter((_, j) => j !== k), donde: Object.fromEntries(Object.entries(S.donde).filter(([, v]) => v !== c)), ver: S.ver === c ? '*' : S.ver }), encima: (e) => { e.preventDefault(); if (S.encima !== k) this.setState({ encima: k }); }, fuera: () => this.setState({ encima: null }), suelta: (e) => { e.preventDefault(); this.lleva(this.van || [], c); } })),
+      crea: () => S.nombra === null && this.setState({ carpetas: [...S.carpetas, ''], nombra: S.carpetas.length, texto: '' }), texto: S.texto, teclea: (e) => this.setState({ texto: e.target.value }), tecla: (e) => { if (e.key === 'Enter') this.acaba(true); if (e.key === 'Escape') this.acaba(false); }, acepta: () => this.acaba(true),
+      hay: sel.length > 0, cuantas: sel.length === 1 ? FOTOS[sel[0]] + '.jpg' : sel.length + ' fotos elegidas', suelta: () => this.setState({ sel: {} }), destinos: [...S.carpetas.filter((c) => c).map((c) => ({ v: c, t: c })), { v: '-', t: 'Sin carpeta' }], mueve: (e) => { const v = e.target.value; if (v) this.lleva(sel, v === '-' ? null : v); },
+      bloques, nada: !l.length, nadaTxt: q ? `No hay ninguna foto que se llame «${S.q}».` : 'Esta carpeta está vacía. Arrastra fotos hasta su nombre, o elígelas y usa «Mover a».'
+    };
+  }
+}
+</script>
+</body>
+</html>
