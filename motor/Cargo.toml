@@ -1,6 +1,6 @@
 [package]
 name = "editor2"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Motor de Editor 2 para Android y PC: las mismas cuentas que la app de iPhone, sobre wgpu"
 
@@ -23,10 +23,15 @@ moxcms = "0.7"
 pollster = "0.4"
 jni = { version = "0.21", default-features = false }
 log = "0.4"
+# para leer los píxeles deprisa en móviles que no dan memoria con caché por el camino normal (gpu.rs, Lector)
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+ash = { version = "0.38", default-features = false }
 
 # DirectX 12 solo se usa si no hay Vulkan; su compilador antiguo (FXC) no puede con el revelado
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "31", default-features = false, features = ["static-dxc"] }
+rfd = "0.15"
+raw-window-handle = "0.6"
 
 [profile.release]
 opt-level = 3

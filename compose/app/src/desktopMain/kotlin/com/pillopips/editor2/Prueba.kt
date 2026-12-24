@@ -1,0 +1,56 @@
+package com.pillopips.editor2
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
+import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.CoroutineContext
+
+/** Solo para GitHub (rama dev): maneja la ventana ancha sin pantalla, con clics de verdad, y guarda capturas. Uso: EDITOR2_CAPTURAS=carpeta «Editor 2» fotos… */
+@OptIn(ExperimentalComposeUiApi::class)
+object Prueba {
+    private class Cola : CoroutineDispatcher() { val q = ConcurrentLinkedQueue<Runnable>(); override fun dispatch(context: CoroutineContext, block: Runnable) { q.add(block) }; fun vacia() { while (true) (q.poll() ?: return).run() } }
+
+    fun corre(dir: File, fotos: List<File>) {
+        dir.mkdirs(); Sonda.on = true; val cola = Cola(); var llegan by mutableStateOf(emptyList<Entrada>())
+        val e = ImageComposeScene(1440, 900, Density(1f), cola) { App(llegan) { llegan = emptyList() } }
+        fun pinta() = run { cola.vacia(); Snapshot.sendApplyNotifications(); cola.vacia(); e.render(System.nanoTime()) }
+        fun espera(ms: Long) { val fin = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < fin) { pinta(); Thread.sleep(12) } }
+        fun captura(n: String) { File(dir, "$n.jpg").writeBytes(pinta().encodeToData(EncodedImageFormat.JPEG, 86)!!.bytes); println("captura $n") }
+        fun ev(t: PointerEventType, o: Offset, d: Offset = Offset.Zero, ctrl: Boolean = false) { e.sendPointerEvent(t, o, d, keyboardModifiers = PointerKeyboardModifiers(isCtrlPressed = ctrl)); pinta() }
+        fun clic(o: Offset, ctrl: Boolean = false) { ev(PointerEventType.Move, o); ev(PointerEventType.Press, o, ctrl = ctrl); ev(PointerEventType.Release, o, ctrl = ctrl); espera(60) }
+        fun donde(t: String) = Sonda.sitios[t] ?: error("no está «$t»; hay: ${Sonda.sitios.keys.take(400)}")
+        fun arrastra(a: Offset, b: Offset, captura: String? = null) { ev(PointerEventType.Move, a); ev(PointerEventType.Press, a); for (i in 1..12) { ev(PointerEventType.Move, a + (b - a) * (i / 12f)); espera(12) }; captura?.let { captura(it) }; ev(PointerEventType.Release, b); espera(120) }
+        fun quieto(max: Long = 180_000) { val fin = System.currentTimeMillis() + max; var n = 0; while (System.currentTimeMillis() < fin && n < 40) { espera(50); n = if (Motor.trabajando()) 0 else n + 1 } }
+        fun paso(n: String, f: () -> Unit) = runCatching(f).onFailure { println("FALLO en $n: ${it.message}"); runCatching { captura("fallo-$n") } }
+
+        espera(800); captura("01-estudio-vacio")
+        paso("importar") { llegan = Sistema.lee(fotos); espera(3000); quieto(); captura("02-estudio") }
+        paso("carpetas") { listOf("Viajes", "Retratos", "Noche").forEach { Estudio.nuevaCarpeta(it) }; espera(300); val n = Estudio.fotos.map { it.nombre }
+            clic(donde(n[0]) - Offset(0f, 60f)); clic(donde(n[1]) - Offset(0f, 60f), true); captura("03-elegidas"); arrastra(donde(n[1]) - Offset(0f, 60f), donde("Viajes"), "04-arrastrando"); check(Estudio.fotos.count { it.carpeta == "Viajes" } == 2) { "no se han movido" }
+            Estudio.mueve(Estudio.fotos.drop(3).take(4).map { it.id }, "Noche"); clic(donde("Últimas añadidas")); espera(200); captura("05-ordenar"); clic(donde("Por carpetas")); espera(300); captura("06-por-carpetas"); Estudio.orden = "nuevas"; espera(100); clic(donde("Viajes")); espera(200); captura("07-carpeta"); clic(donde("Todas las fotos")); espera(200) }
+        paso("editor") { val n = Estudio.fotos[2].nombre; val o = donde(n) - Offset(0f, 60f); clic(o); clic(o); espera(1500); quieto(); captura("10-editor") }
+        paso("preajuste") { clic(donde("Dream 2")); espera(500); quieto(); captura("11-dream2"); clic(donde("Carácter y Calidez")); espera(300); clic(donde("AU5")); espera(300); quieto(); captura("12-au5") }
+        paso("rueda") { val o = donde("Contraste"); val antes = Estudio.abiertas.toList(); repeat(6) { ev(PointerEventType.Scroll, o + Offset(150f, 0f), Offset(0f, 1f)); espera(60) }; espera(300); captura("13-panel-abajo"); check(antes == Estudio.abiertas.toList()); listOf("Grano", "HSL", "Tono dividido").forEach { runCatching { clic(donde(it)) }; espera(80) }; repeat(6) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, 2f)); espera(60) }; espera(400); captura("14-panel-mas") }
+        paso("control") { repeat(30) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, -3f)) }; espera(300); val y = donde("Exposición").y; arrastra(Offset(215f, y), Offset(265f, y)); quieto(); captura("15-exposicion"); clic(Offset(385f, y)); espera(200); captura("16-escribir-numero"); clic(Offset(700f, 870f)) }
+        paso("foto") { repeat(5) { ev(PointerEventType.Scroll, Offset(700f, 420f), Offset(0f, -1f)); espera(40) }; espera(200); captura("17-ampliada"); clic(donde("Ajustada").let { it }, false) }
+        paso("efectos") { runCatching { clic(donde("Ajustada")) }; clic(Offset(720f, 26f)); clic(donde("Efectos")); espera(300); captura("18-efectos") }
+        paso("recortar") { clic(donde("Recortar")); espera(500); quieto(); clic(donde("4:5")); espera(300); quieto(); captura("19-recortar") }
+        paso("bordes") { clic(donde("Bordes")); espera(300); clic(donde("Polaroid")); espera(300); quieto(); captura("20-bordes") }
+        paso("formulas") { clic(donde("Fórmulas")); espera(300); clic(donde("Guardar esta edición como fórmula")); espera(400); captura("21-formula"); Sistema.atras(); espera(200) }
+        paso("guardar") { clic(donde("Guardar")); espera(300); captura("22-guardar"); Sistema.atras(); espera(200) }
+        paso("salir") { clic(donde("Estudio")); espera(300); captura("23-salir"); clic(donde("Guardar borrador")); espera(1500); quieto(); captura("24-estudio-editada") }
+        println("FIN de las capturas")
+    }
+}

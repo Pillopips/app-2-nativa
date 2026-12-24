@@ -23,11 +23,13 @@ pub struct Fxu {
 #[derive(Clone, Copy)]
 pub struct Sitio { pub out: [f32; 2], pub off: [f32; 2], pub src: [f32; 2], pub m: [f32; 4], pub marco: bool }
 
+/// El grano en mosaico de cada look: tarda en hacerse, así que es uno para la vista, la vista rápida y las miniaturas.
+pub type Ruidos = HashMap<i32, Tex>;
 /// El look ya calculado, listo para la pasada final a cualquier tamaño.
 pub struct Hecho { u: Fxu, res: Tex, work: Tex, mask: Option<Tex>, nz: Tex, ug: Option<Tex> }
 
 #[derive(Default)]
-pub struct Looks { pool: HashMap<String, Tex>, clave: String, ruido: HashMap<i32, Tex>, cielo: Option<(Vec<f32>, Vec<f32>, Option<(Cielo, f32)>)> }
+pub struct Looks { pool: HashMap<String, Tex>, clave: String, cielo: Option<(Vec<f32>, Vec<f32>, Option<(Cielo, f32)>)> }
 
 fn s2l(c: f32) -> f32 { if c <= 0.04045 { c / 12.92 } else { ((c.max(0.) + 0.055) / 1.055).powf(2.4) } }
 fn impar(x: f32) -> i32 { (x.round() as i32).max(1) | 1 }
@@ -132,8 +134,8 @@ impl Looks {
 
     /// Calcula el look sobre `pre` (la foto ya revelada, al tamaño de la vista). `w`, `h` = tamaño de la salida final; `foto` = la original.
     #[allow(clippy::too_many_arguments)]
-    pub fn prepara(&mut self, g: &Gpu, tipo: Tipo, ed: &Edicion, pre: &Tex, foto: &Tex, persona: Option<&Tex>, suavizada: f32, s: Sitio, w: u32, h: u32, ug: Option<(Grano, f32, f32)>) -> R<Hecho> {
-        let guardado = &mut self.cielo; let nz = Self::ruido(&mut self.ruido, g, match tipo { Tipo::Dream => 0, Tipo::Dream2 => 2, _ => 1 }); let imp = !tipo.dream();
+    pub fn prepara(&mut self, g: &Gpu, ruidos: &mut Ruidos, tipo: Tipo, ed: &Edicion, pre: &Tex, foto: &Tex, persona: Option<&Tex>, suavizada: f32, s: Sitio, w: u32, h: u32, ug: Option<(Grano, f32, f32)>) -> R<Hecho> {
+        let guardado = &mut self.cielo; let nz = Self::ruido(ruidos, g, match tipo { Tipo::Dream => 0, Tipo::Dream2 => 2, _ => 1 }); let imp = !tipo.dream();
         let long = pre.w.max(pre.h) as f32; let (pw, ph) = (pre.w as f32, pre.h as f32); let k = (1440. / w.max(h) as f32 * (w.max(h) as f32 / long)).min(1.);
         let (ww, wh) = (((pw * k).round() as u32).max(8), ((ph * k).round() as u32).max(8)); let ak = (256. / if imp { pw } else { long }).min(1.);
         let (aw, ah) = (((pw * ak).round() as u32).max(8), ((ph * ak).round() as u32).max(8)); let clave = format!("{ww}x{wh}|{tipo:?}"); if self.clave != clave { self.pool.clear(); self.clave = clave; }

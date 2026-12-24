@@ -1,10 +1,14 @@
 //! Una foto abierta: copia reducida para la vista previa, desenfoque para los efectos, y la exportación a tamaño completo por trozos.
-use crate::{datos::datos, dream, edicion::{con_marco, lienzo, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{Hecho, Looks, Sitio, Tipo}, luna::{self, Luna}, polvo, red::{self, Red}};
+use crate::{datos::datos, dream, edicion::{con_marco, lienzo, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, polvo, red::{self, Carrera, Red}};
+use std::time::{Duration, Instant};
 
 pub struct Sesion {
-    g: &'static Gpu, pub w: u32, pub h: u32, pub p3: bool, datos_foto: std::sync::Arc<Vec<u8>>, proxy: Tex, blur: Tex, mini: Option<Tex>, stats: [f32; 4], piel: f32,
-    luts: Vec<(String, Tex, [f32; 8])>, luna: Option<Option<Luna>>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_mini: Looks, polvo: Option<(i64, Tex)>, pub reducida: bool,
+    g: &'static Gpu, pub w: u32, pub h: u32, pub p3: bool, datos_foto: std::sync::Arc<Vec<u8>>, proxy: Tex, media: Option<Tex>, blur: Tex, mini: Option<Tex>, stats: [f32; 4], piel: f32,
+    luts: Vec<(String, Tex, [f32; 8])>, luna: Option<Option<Luna>>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_media: Looks, looks_mini: Looks, ruidos: Ruidos, salidas: Vec<(bool, Tex)>, carrera: Option<(Red, Vec<f32>, Carrera)>, polvo: Option<(i64, Tex)>, pub reducida: bool,
 }
+/// Qué se está haciendo: la vista previa, la vista a la mitad (mientras se mueve un control) o una miniatura.
+#[derive(Clone, Copy, PartialEq)]
+enum Modo { Vista, Rapida, Mini }
 /// Dónde cae la salida dentro de la foto (Placement).
 #[derive(Clone, Copy)]
 struct Lugar { w: u32, h: u32, cw: u32, ch: u32, reflong: f32, m: [f32; 4], ox: f32, oy: f32 }
@@ -36,7 +40,7 @@ impl Sesion {
         let full = g.sube8(&f.px, f.w, f.h); let mut e = g.enc(); let (pw, ph) = tam(lado as f32); let proxy = g.tex(pw, ph); g.escala(&mut e, &full, &proxy, true, f.p3);
         g.envia(e); drop(full); let mut e = g.enc(); let (bw, bh) = tam(1024.); let base = g.tex(bw, bh); g.escala(&mut e, &proxy, &base, true, false); let blur = g.tex_mips(bw, bh); g.copia(&mut e, &base, &blur); g.mips(&mut e, &blur);
         let (sw, sh) = tam(96.); let s = g.tex(sw, sh); g.escala(&mut e, &proxy, &s, true, false); let (stats, piel) = g.lee8(e, &s, sw, sh, false, estadisticas)?;
-        Ok(Sesion { g, w: f.w, h: f.h, p3: f.p3, datos_foto: bytes, proxy, blur, mini: None, stats, piel, luts: vec![], luna: None, persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_mini: Default::default(), polvo: None, reducida })
+        Ok(Sesion { g, w: f.w, h: f.h, p3: f.p3, datos_foto: bytes, proxy, media: None, blur, mini: None, stats, piel, luts: vec![], luna: None, persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_media: Default::default(), looks_mini: Default::default(), ruidos: Default::default(), salidas: vec![], carrera: None, polvo: None, reducida })
     }
 
     /// La tabla del filtro y cómo dejar la luna de la foto (si hay) para ese filtro.
@@ -54,17 +58,28 @@ impl Sesion {
         Ok(self.luna.flatten())
     }
     /// Máscara del sujeto (una vez por foto): las personas y, si no hay, un objeto o un animal que destaque sin dudas. En una calle o un paisaje, nada.
-    pub fn sujeto(&mut self) -> R<Option<Tex>> {
-        if self.persona.is_none() {
-            let n = red::LADO as u32; let t = self.g.tex(n, n); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); let px = self.g.lee_f(e, &t)?; let rgb: Vec<f32> = px.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]].map(|v| v.clamp(0., 1.))).collect();
-            // cuánto ocupa y cuánto duda (lo que no es ni 0 ni 1)
-            let mide = |m: &[f32]| { let k = m.len() as f32; (m.iter().filter(|v| **v > 0.5).count() as f32 / k, m.iter().map(|v| 4. * v * (1. - v)).sum::<f32>() / m.iter().sum::<f32>().max(1e-3)) };
-            let mut m = red::mascara(self.g, Red::Personas, &rgb)?; let (a, d) = mide(&m); let mut vale = a > 0.0008 && (d < 0.40 || (a < 0.008 && d < 0.55));
-            if !vale { m = red::mascara(self.g, Red::Objetos, &rgb)?; let (a, d) = mide(&m); vale = a > 0.003 && d < 0.30; }
-            self.ocupa = if vale { mide(&m).0 } else { 0. };
-            self.persona = Some(vale.then(|| self.g.sube_f(&m.iter().flat_map(|v| [*v, 0., 0., 1.]).collect::<Vec<_>>(), n, n)));
-        }
-        Ok(self.persona.clone().flatten())
+    pub fn sujeto(&mut self) -> R<Option<Tex>> { while self.persona.is_none() { self.busca_sujeto(usize::MAX / 2)?; } Ok(self.persona.clone().flatten()) }
+    /// La va buscando por adelantado, un trocito cada vez. Devuelve si queda algo por hacer.
+    pub fn adelanta(&mut self) -> R<bool> {
+        if self.persona.is_some() || self.g.info.device_type == wgpu::DeviceType::Cpu { return Ok(false); }
+        let t = Instant::now(); while self.persona.is_none() && t.elapsed() < Duration::from_millis(24) { self.busca_sujeto(1)?; self.g.espera(); } Ok(self.persona.is_none())
+    }
+    fn busca_sujeto(&mut self, pasos: usize) -> R<()> {
+        let n = red::LADO as u32; let Some((red, _, c)) = &mut self.carrera else {
+            let t = self.g.tex(n, n); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); let px = self.g.lee_f(e, &t)?; let rgb: Vec<f32> = px.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]].map(|v| v.clamp(0., 1.))).collect();
+            let c = Carrera::nueva(self.g, Red::Personas, &rgb)?; self.carrera = Some((Red::Personas, rgb, c)); return Ok(()) };
+        let red = *red; if c.sigue(self.g, pasos)? { return Ok(()); }
+        // cuánto ocupa y cuánto duda (lo que no es ni 0 ni 1)
+        let mide = |m: &[f32]| { let k = m.len() as f32; (m.iter().filter(|v| **v > 0.5).count() as f32 / k, m.iter().map(|v| 4. * v * (1. - v)).sum::<f32>() / m.iter().sum::<f32>().max(1e-3)) };
+        let (_, rgb, c) = self.carrera.take().unwrap(); let m = c.acaba(self.g)?; let (a, d) = mide(&m);
+        let vale = if red == Red::Personas { a > 0.0008 && (d < 0.40 || (a < 0.008 && d < 0.55)) } else { a > 0.003 && d < 0.30 };
+        if !vale && red == Red::Personas { let c = Carrera::nueva(self.g, Red::Objetos, &rgb)?; self.carrera = Some((Red::Objetos, rgb, c)); return Ok(()); }
+        self.ocupa = if vale { a } else { 0. }; self.persona = Some(vale.then(|| self.g.sube_f(&m.iter().flat_map(|v| [*v, 0., 0., 1.]).collect::<Vec<_>>(), n, n))); Ok(())
+    }
+    /// Una textura para el resultado, que se aprovecha de una vista a la siguiente. `pre` = la de antes del look.
+    fn salida(&mut self, pre: bool, w: u32, h: u32) -> Tex {
+        if let Some(i) = self.salidas.iter().position(|s| s.0 == pre && s.1.w == w && s.1.h == h) { let s = self.salidas.remove(i); self.salidas.push(s.clone()); return s.1; }
+        let t = self.g.tex(w, h); if self.salidas.len() > 5 { self.salidas.remove(0); } self.salidas.push((pre, t.clone())); t
     }
     pub fn sujeto_ocupa(&self) -> f32 { self.ocupa }
     fn largo_recorte(&self, e: &Edicion) -> f32 { let r = e.geo.recorte(self.w as f32, self.h as f32, false); r.0.max(r.1).max(1.) }
@@ -100,41 +115,59 @@ impl Sesion {
         self.g.run(enc, "develop", &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&ex), bytemuck::cast_slice(cv), bytemuck::cast_slice(&ly), bytemuck::cast_slice(&hb)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
     }
 
-    fn look(&mut self, tipo: Tipo, src: &Tex, e: &Edicion, tope: Tope, esc: f32, mini: bool, w: u32, h: u32, esc_sal: f64, marco: bool) -> R<(Hecho, Tex)> {
+    fn look(&mut self, tipo: Tipo, src: &Tex, e: &Edicion, tope: Tope, esc: f32, modo: Modo, w: u32, h: u32, esc_sal: f64, marco: bool) -> R<(Hecho, Tex)> {
+        let mini = modo == Modo::Mini;
         let mut sg = e.clone(); sg.pon("grain", 0.); let l = self.lugar(e, esc, false, marco); let mut x = self.extra(&sg, esc as f64, mini, marco && con_marco(e))?; x.borde = false;
-        let pre = self.g.tex(l.cw, l.ch); let mut enc = self.g.enc(); self.revela(&mut enc, src, &sg, tope, l, &x, &pre, Trozo { x: 0, y: 0, w: l.cw, h: l.ch, p3: false })?; self.g.envia(enc);
+        let pre = self.salida(true, l.cw, l.ch); let mut enc = self.g.enc(); self.revela(&mut enc, src, &sg, tope, l, &x, &pre, Trozo { x: 0, y: 0, w: l.cw, h: l.ch, p3: false })?; self.g.envia(enc);
         let ug = self.pon_grano(e, esc_sal)?.map(|g| (g, (1. / esc_sal) as f32, (self.largo_recorte(e) / 4032.).powf(-0.33).clamp(0.5, 2.5)));
         let suav = if e.p("dzBlur") > 0. { let r = e.geo.recorte(self.w as f32, self.h as f32, false); (0.045 * e.p("dzBlur") * self.w.max(self.h) as f32 / r.0.max(1.)).min(0.08) } else { 0. };
         let s = Sitio { out: [l.w as f32, l.h as f32], off: [l.ox, l.oy], src: [src.w as f32, src.h as f32], m: l.m, marco: marco && con_marco(e) };
         // en una gráfica simulada las miniaturas no esperan a buscar al sujeto
         let falta = !matches!(tipo, Tipo::Dream | Tipo::Dream2) || e.fx_sil > 0. || e.fx_sharp > 0.; let pm = if !falta { None } else if mini && self.g.info.device_type == wgpu::DeviceType::Cpu { self.persona.clone().flatten() } else { self.sujeto()? };
-        let lk = if mini { &mut self.looks_mini } else { &mut self.looks }; Ok((lk.prepara(self.g, tipo, e, &pre, src, pm.as_ref(), suav, s, w, h, ug)?, pre))
+        let lk = match modo { Modo::Mini => &mut self.looks_mini, Modo::Rapida => &mut self.looks_media, _ => &mut self.looks }; Ok((lk.prepara(self.g, &mut self.ruidos, tipo, e, &pre, src, pm.as_ref(), suav, s, w, h, ug)?, pre))
     }
 
-    fn pinta(&mut self, src: Tex, e0: &Edicion, todo: bool, marco: bool, mini: bool) -> R<(wgpu::CommandEncoder, Tex)> {
-        let (e, tope) = e0.efectiva(); let esc = src.w as f32 / self.w as f32; let l = self.lugar(&e, esc, todo, marco); let dst = self.g.tex(l.cw, l.ch); let tz = Trozo { x: 0, y: 0, w: l.cw, h: l.ch, p3: false };
+    fn pinta(&mut self, src: Tex, e0: &Edicion, todo: bool, marco: bool, modo: Modo) -> R<(wgpu::CommandEncoder, Tex)> {
+        let mini = modo == Modo::Mini;
+        let (e, tope) = e0.efectiva(); let esc = src.w as f32 / self.w as f32; let l = self.lugar(&e, esc, todo, marco); let dst = self.salida(false, l.cw, l.ch); let tz = Trozo { x: 0, y: 0, w: l.cw, h: l.ch, p3: false };
         if let Some(t) = Tipo::de(e.filtro.as_deref()) {
-            if !todo { let (hecho, pre) = self.look(t, &src, &e, tope, esc, mini, l.cw, l.ch, esc as f64, marco)?; let mut enc = self.g.enc(); if mini { &self.looks_mini } else { &self.looks }.acaba(self.g, &mut enc, &hecho, &pre, &dst, l.cw, l.ch, tz)?; return Ok((enc, dst)); }
+            if !todo { let (hecho, pre) = self.look(t, &src, &e, tope, esc, modo, l.cw, l.ch, esc as f64, marco)?; let mut enc = self.g.enc(); self.looks.acaba(self.g, &mut enc, &hecho, &pre, &dst, l.cw, l.ch, tz)?; return Ok((enc, dst)); }
         }
         let lut = self.lut(&e)?; let mut x = self.extra(&e, esc as f64, mini, marco && !todo && con_marco(&e))?; if let Some((t, l)) = &lut { x.lut = Some(t); x.luna = *l; } x.borde = true; x.grano = self.pon_grano(&e, esc as f64)?; x.vivos = self.p3;
         let mut enc = self.g.enc(); self.revela(&mut enc, &src, &e, tope, l, &x, &dst, tz)?; Ok((enc, dst))
     }
 
     /// Vista previa: llama a `f` con los píxeles RGBA de 8 bits, el ancho y el alto. `todo` = foto entera, sin recortar (pantalla de recorte).
-    pub fn vista<T>(&mut self, e: &Edicion, todo: bool, f: impl FnOnce(&[u8], u32, u32) -> T) -> R<T> {
-        let (enc, t) = self.pinta(self.proxy.clone(), e, todo, true, false)?; self.g.lee8(enc, &t, t.w, t.h, false, |p| f(p, t.w, t.h))
+    /// `rapida` = a la mitad de tamaño, para mientras se mueve un control en un aparato lento.
+    pub fn vista<T>(&mut self, e: &Edicion, todo: bool, rapida: bool, f: impl FnOnce(&[u8], u32, u32) -> T) -> R<T> {
+        let (src, modo) = if rapida { (self.la_media(), Modo::Rapida) } else { (self.proxy.clone(), Modo::Vista) };
+        let (enc, t) = self.pinta(src, e, todo, true, modo)?; self.g.lee8(enc, &t, t.w, t.h, false, |p| f(p, t.w, t.h))
+    }
+    fn la_media(&mut self) -> Tex {
+        if let Some(t) = &self.media { return t.clone(); } let t = self.g.tex(self.proxy.w.div_ceil(2), self.proxy.h.div_ceil(2)); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); self.g.envia(e); self.media = Some(t.clone()); t
+    }
+    /// En qué se va el tiempo de una vista previa (en este aparato), con la media de varias.
+    pub fn desglose(&mut self, e: &Edicion) -> R<String> {
+        let mut v: Vec<[f64; 5]> = vec![]; let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.; let mut destino = vec![0u8; 64 << 20]; let mut mb = 0.;
+        for _ in 0..7 {
+            let t0 = Instant::now(); let (enc, t) = self.pinta(self.proxy.clone(), e, false, true, Modo::Vista)?; let t1 = Instant::now(); self.g.envia(enc); self.g.espera(); let t2 = Instant::now(); let mut t3 = t2;
+            self.g.lee8(self.g.enc(), &t, t.w, t.h, false, |p| { t3 = Instant::now(); mb = p.len() as f64 / 1048576.; let n = p.len().min(destino.len()); destino[..n].copy_from_slice(&p[..n]); })?; let t4 = Instant::now();
+            v.push([ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, t4), ms(t0, t4)]);
+        }
+        let m = |i: usize| { let mut a: Vec<f64> = v.iter().skip(1).map(|x| x[i]).collect(); a.sort_by(f64::total_cmp); a[a.len() / 2] }; let c = |x: f64| format!("{x:.1}").replace('.', ",");
+        Ok(format!("En qué se va: preparar {} ms, revelar {} ms, pasar a 8 bits {} ms, traerla {} ms ({:.0} MB/s, memoria {}); en total {} ms", c(m(0)), c(m(1)), c(m(2)), c(m(3)), mb / (m(3) / 1000.).max(1e-6), self.g.lectura, c(m(4))))
     }
     /// Miniatura de un filtro o look sobre esta foto (200 px).
     pub fn miniatura<T>(&mut self, filtro: Option<&str>, f: impl FnOnce(&[u8], u32, u32) -> T) -> R<T> {
         if self.mini.is_none() { let k = (200. / self.w.max(self.h) as f32).min(1.); let t = self.g.tex(((self.w as f32 * k).round() as u32).max(1), ((self.h as f32 * k).round() as u32).max(1)); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); self.g.envia(e); self.mini = Some(t); }
-        let mut e = Edicion { filtro: filtro.map(|s| s.to_string()), ..Default::default() }; e.f_grain = 0.; e.fx_grain = 0.; let t = self.mini.clone().unwrap(); let (enc, t) = self.pinta(t, &e, false, false, true)?; self.g.lee8(enc, &t, t.w, t.h, false, |p| f(p, t.w, t.h))
+        let mut e = Edicion { filtro: filtro.map(|s| s.to_string()), ..Default::default() }; e.f_grain = 0.; e.fx_grain = 0.; let t = self.mini.clone().unwrap(); let (enc, t) = self.pinta(t, &e, false, false, Modo::Mini)?; self.g.lee8(enc, &t, t.w, t.h, false, |p| f(p, t.w, t.h))
     }
 
     /// La foto a tamaño completo, en RGB de 8 bits, calculada por trozos.
     pub fn completa(&mut self, e0: &Edicion) -> R<(Vec<u8>, u32, u32)> {
         let f = foto::cabe(foto::abre(&self.datos_foto)?, self.g.max_tex).0; let src = self.g.sube8(&f.px, f.w, f.h); drop(f);
         let (e, tope) = e0.efectiva(); let l = self.lugar(&e, 1., false, true); let (w, h) = (l.cw, l.ch); let tipo = Tipo::de(e.filtro.as_deref()); let marco = con_marco(&e);
-        let hecho = match tipo { Some(t) => { let p = self.proxy.clone(); let esc = p.w as f32 / self.w as f32; Some(self.look(t, &p, &e, tope, esc, false, w, h, 1., true)?.0) } None => None };
+        let hecho = match tipo { Some(t) => { let p = self.proxy.clone(); let esc = p.w as f32 / self.w as f32; Some(self.look(t, &p, &e, tope, esc, Modo::Vista, w, h, 1., true)?.0) } None => None };
         let mut er = e.clone(); if tipo.is_some() { er.pon("grain", 0.); } let lut = self.lut(&e)?; let mut x = self.extra(&er, 1., false, marco)?; if let Some((t, l)) = &lut { x.lut = Some(t); x.luna = *l; } x.vivos = self.p3 && tipo.is_none(); x.grano = self.pon_grano(&er, 1.)?;
         const P: u32 = 2048; let (tw, th) = (P.min(w), P.min(h)); let a = self.g.tex(tw, th); let b = hecho.as_ref().map(|_| self.g.tex(tw, th)); let mut out = vec![0u8; w as usize * h as usize * 3];
         for y in (0..h).step_by(P as usize) { for xx in (0..w).step_by(P as usize) {

@@ -19,11 +19,57 @@ pub struct Tex { pub t: Texture, pub v: TextureView, pub w: u32, pub h: u32 }
 
 struct Kernel { pipe: ComputePipeline, tex: Vec<(u32, bool)>, bufs: Vec<u32>, smp: Vec<Sampler>, lay: Vec<BindGroupLayout>, tiled: bool, line: bool }
 
+/// Por dónde vuelven los píxeles al procesador. Se guarda de una vez para otra: pedir memoria nueva en cada vista cuesta mucho en un móvil.
+struct Lector { n: u64, a: Buffer, b: Buffer, propia: Option<propia::Memoria> }
+
+/// En algunas gráficas de móvil la memoria que da wgpu para leer va sin caché, y copiar de ahí es lentísimo. Si hay otra con caché, se pide a mano.
+#[cfg(not(target_vendor = "apple"))]
+mod propia {
+    use ash::vk; use wgpu::{hal::api::Vulkan, *};
+    pub struct Memoria { ptr: *const u8, mem: vk::DeviceMemory }
+    unsafe impl Send for Memoria {}
+    const VE: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::HOST_VISIBLE; const CACHE: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::HOST_CACHED; const JUNTA: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::HOST_COHERENT;
+    /// (tipos de memoria con caché, si wgpu ya usa una de ellas)
+    pub fn tipos(a: &Adapter) -> (Vec<u32>, bool) {
+        let Some(h) = (unsafe { a.as_hal::<Vulkan>() }) else { return (vec![], true) }; let p = unsafe { h.shared_instance().raw_instance().get_physical_device_memory_properties(h.raw_physical_device()) };
+        let t = &p.memory_types[..p.memory_type_count as usize]; let v = (0..t.len() as u32).filter(|i| t[*i as usize].property_flags.contains(VE | CACHE)).collect(); (v, t.iter().any(|t| t.property_flags.contains(VE | CACHE | JUNTA)))
+    }
+    pub fn crea(dev: &Device, tipos: &[u32], size: u64) -> Option<(Buffer, Memoria)> { unsafe {
+        let h = dev.as_hal::<Vulkan>()?; let d = h.raw_device(); let vb = d.create_buffer(&vk::BufferCreateInfo::default().size(size).usage(vk::BufferUsageFlags::TRANSFER_DST).sharing_mode(vk::SharingMode::EXCLUSIVE), None).ok()?;
+        let r = d.get_buffer_memory_requirements(vb); let mal = |m: Option<vk::DeviceMemory>| { d.destroy_buffer(vb, None); if let Some(m) = m { d.free_memory(m, None); } None::<(Buffer, Memoria)> };
+        let Some(t) = tipos.iter().copied().find(|t| r.memory_type_bits & (1 << t) != 0) else { return mal(None) }; let Ok(mem) = d.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(r.size).memory_type_index(t), None) else { return mal(None) };
+        if d.bind_buffer_memory(vb, mem, 0).is_err() { return mal(Some(mem)); } let Ok(ptr) = d.map_memory(mem, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty()) else { return mal(Some(mem)) };
+        let hb = wgpu::hal::vulkan::Buffer::from_raw_managed(vb, mem, 0, r.size); drop(h);      // desde aquí la suelta wgpu
+        Some((dev.create_buffer_from_hal::<Vulkan>(hb, &BufferDescriptor { label: Some("lectura"), size, usage: BufferUsages::COPY_DST, mapped_at_creation: false }), Memoria { ptr: ptr as *const u8, mem }))
+    } }
+    impl Memoria {
+        /// Lo que ha escrito la gráfica, ya terminado el trabajo.
+        pub fn lee(&self, dev: &Device, n: usize) -> Result<&[u8], String> { unsafe {
+            let h = dev.as_hal::<Vulkan>().ok_or("sin Vulkan")?; h.raw_device().invalidate_mapped_memory_ranges(&[vk::MappedMemoryRange::default().memory(self.mem).offset(0).size(vk::WHOLE_SIZE)]).map_err(|e| e.to_string())?; Ok(std::slice::from_raw_parts(self.ptr, n))
+        } }
+    }
+    /// Que lo copiado se vea desde el procesador (va en su propia lista de órdenes: wgpu no deja mezclarlas).
+    pub fn barrera(dev: &Device) -> Option<CommandBuffer> { unsafe {
+        let h = dev.as_hal::<Vulkan>()?; let d = h.raw_device().clone(); drop(h); let mut e = dev.create_command_encoder(&Default::default());
+        e.as_hal_mut::<Vulkan, _, _>(|c| if let Some(c) = c { d.cmd_pipeline_barrier(c.raw_handle(), vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::HOST, vk::DependencyFlags::empty(), &[vk::MemoryBarrier::default().src_access_mask(vk::AccessFlags::TRANSFER_WRITE).dst_access_mask(vk::AccessFlags::HOST_READ)], &[], &[]) });
+        Some(e.finish())
+    } }
+}
+#[cfg(target_vendor = "apple")]
+mod propia {
+    use wgpu::*;
+    pub struct Memoria;
+    pub fn tipos(_: &Adapter) -> (Vec<u32>, bool) { (vec![], true) }
+    pub fn crea(_: &Device, _: &[u32], _: u64) -> Option<(Buffer, Memoria)> { None }
+    impl Memoria { pub fn lee(&self, _: &Device, _: usize) -> Result<&[u8], String> { Err("no".into()) } }
+    pub fn barrera(_: &Device) -> Option<CommandBuffer> { None }
+}
+
 pub struct Gpu {
     pub dev: Device, pub q: Queue, pub info: AdapterInfo, pub max_tex: u32,
     kernels: Mutex<HashMap<String, Arc<Kernel>>>, meta: serde_json::Value,
     util: Mutex<HashMap<&'static str, Arc<ComputePipeline>>>, util_mod: ShaderModule, util_lay: [BindGroupLayout; 2], lin: Sampler,
-    vacia: Tex, vacia3d: Tex, vacia_arr: Tex, tira: [Tex; 3],
+    vacia: Tex, vacia3d: Tex, vacia_arr: Tex, tira: [Tex; 3], lector: Mutex<Option<Lector>>, con_cache: Vec<u32>, pub lectura: &'static str,
 }
 
 /// Trozo de la salida que se calcula: esquina, tamaño de la salida entera y si la foto de entrada está en P3.
@@ -67,6 +113,8 @@ impl Gpu {
             max_texture_dimension_2d: l.max_texture_dimension_2d, max_buffer_size: l.max_buffer_size,
             max_storage_buffer_binding_size: l.max_storage_buffer_binding_size, ..Limits::default()
         };
+        // EDITOR2_LECTURA = «propia» o «normal», para probar los dos caminos
+        let (mut con_cache, normal) = propia::tipos(&a); let pide = std::env::var("EDITOR2_LECTURA").unwrap_or_default(); let lectura = if (normal && pide != "propia") || pide == "normal" { con_cache.clear(); if normal { "con caché" } else { "sin caché" } } else if con_cache.is_empty() { "sin caché" } else { "con caché, a mano" };
         let (dev, q) = pollster::block_on(a.request_device(&DeviceDescriptor { required_limits: lim, memory_hints: MemoryHints::MemoryUsage, ..Default::default() })).map_err(|e| e.to_string())?;
         dev.on_uncaptured_error(Arc::new(|e| { let m = e.to_string(); eprintln!("GPU: {m}"); FALLO.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(m); }));
         let mk = |w, h, n, dim, usage| {
@@ -87,7 +135,7 @@ impl Gpu {
             meta: serde_json::from_str(include_str!("../shaders/kernels.json")).map_err(|e| e.to_string())?,
             lin: muestreo(&dev, "coord, filter::linear"), util_mod, util_lay,
             vacia: mk(1, 1, 1, TextureDimension::D2, rd), vacia3d: mk(1, 1, 1, TextureDimension::D3, rd), vacia_arr: mk(1, 1, 6, TextureDimension::D2, rd),
-            tira: std::array::from_fn(|_| mk(1, 1, 1, TextureDimension::D2, TextureUsages::STORAGE_BINDING)), dev, q,
+            tira: std::array::from_fn(|_| mk(1, 1, 1, TextureDimension::D2, TextureUsages::STORAGE_BINDING)), lector: Mutex::new(None), con_cache, lectura, dev, q,
         })
     }
 
@@ -233,26 +281,37 @@ impl Gpu {
     pub fn envia(&self, e: CommandEncoder) { self.q.submit([e.finish()]); }
     pub fn espera(&self) { let _ = self.dev.poll(PollType::wait_indefinitely()); }
 
+    fn lector(&self, n: u64) -> Lector {
+        // si el guardado se queda corto o es enorme para esto, se cambia; si lo está usando otro hilo, se hace uno
+        if let Some(l) = self.lector.lock().unwrap_or_else(|p| p.into_inner()).take() { if l.n >= n && l.n <= n.max(1 << 20) * 6 { return l; } }
+        let a = self.dev.create_buffer(&BufferDescriptor { label: None, size: n, usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC, mapped_at_creation: false });
+        if !self.con_cache.is_empty() { if let Some((b, m)) = propia::crea(&self.dev, &self.con_cache, n) { return Lector { n, a, b, propia: Some(m) }; } }
+        Lector { n, a, b: self.dev.create_buffer(&BufferDescriptor { label: None, size: n, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }), propia: None }
+    }
     /// Pasa una textura a 8 bits y llama a `f` con los píxeles (RGBA, sin huecos entre filas).
     pub fn lee8<T>(&self, mut e: CommandEncoder, src: &Tex, w: u32, h: u32, p3: bool, f: impl FnOnce(&[u8]) -> T) -> R<T> {
         use wgpu::util::DeviceExt;
-        let size = (w * h * 4) as u64;
-        let a = self.dev.create_buffer(&BufferDescriptor { label: None, size, usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC, mapped_at_creation: false });
-        let b = self.dev.create_buffer(&BufferDescriptor { label: None, size, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+        let size = (w * h * 4) as u64; let l = self.lector(size);
         let u: [i32; 12] = [0, 0, 0, 0, 0, 0, 0, 0, w as i32, h as i32, p3 as i32, w as i32];
         let ub = self.dev.create_buffer_init(&util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&u), usage: BufferUsages::STORAGE });
         let g = self.dev.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.util_lay[1], entries: &[
-            BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&src.v) }, BindGroupEntry { binding: 2, resource: ub.as_entire_binding() }, BindGroupEntry { binding: 4, resource: a.as_entire_binding() }] });
+            BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&src.v) }, BindGroupEntry { binding: 2, resource: ub.as_entire_binding() }, BindGroupEntry { binding: 4, resource: l.a.as_entire_binding() }] });
         { let pipe = self.util_pipe("empaqueta"); let mut p = e.begin_compute_pass(&Default::default()); p.set_pipeline(&pipe); p.set_bind_group(0, &g, &[]); p.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1); }
-        e.copy_buffer_to_buffer(&a, 0, &b, 0, size);
-        self.envia(e); self.mapa(&b, f)
+        e.copy_buffer_to_buffer(&l.a, 0, &l.b, 0, size);
+        let r = if let Some(m) = &l.propia { self.q.submit(std::iter::once(e.finish()).chain(propia::barrera(&self.dev))); self.termina()?; f(m.lee(&self.dev, size as usize)?) } else { self.envia(e); self.mapa_n(&l.b, size, f)? };
+        *self.lector.lock().unwrap_or_else(|p| p.into_inner()) = Some(l); Ok(r)
     }
-    pub fn mapa<T>(&self, b: &Buffer, f: impl FnOnce(&[u8]) -> T) -> R<T> {
-        let (tx, rx) = std::sync::mpsc::channel(); b.slice(..).map_async(MapMode::Read, move |r| { let _ = tx.send(r); });
+    /// Espera a que la gráfica acabe y mira si ha fallado algo.
+    fn termina(&self) -> R<()> {
         self.dev.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
-        if let Some(m) = FALLO.lock().unwrap_or_else(|p| p.into_inner()).take() { return Err(m.lines().take(6).collect::<Vec<_>>().join(" ")); }
+        match FALLO.lock().unwrap_or_else(|p| p.into_inner()).take() { Some(m) => Err(m.lines().take(6).collect::<Vec<_>>().join(" ")), None => Ok(()) }
+    }
+    pub fn mapa<T>(&self, b: &Buffer, f: impl FnOnce(&[u8]) -> T) -> R<T> { self.mapa_n(b, b.size(), f) }
+    fn mapa_n<T>(&self, b: &Buffer, n: u64, f: impl FnOnce(&[u8]) -> T) -> R<T> {
+        let (tx, rx) = std::sync::mpsc::channel(); b.slice(..n).map_async(MapMode::Read, move |r| { let _ = tx.send(r); });
+        self.termina()?;
         rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-        let r = { let m = b.slice(..).get_mapped_range().map_err(|e| e.to_string())?; f(&m) }; b.unmap(); Ok(r)
+        let r = { let m = b.slice(..n).get_mapped_range().map_err(|e| e.to_string())?; f(&m) }; b.unmap(); Ok(r)
     }
     /// Lee una textura pequeña en coma flotante (4 valores por píxel). Los valores rotos salen a 0 (o a 1 si son +infinito).
     pub fn lee_f(&self, mut e: CommandEncoder, t: &Tex) -> R<Vec<f32>> {

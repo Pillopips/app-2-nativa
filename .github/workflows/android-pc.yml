@@ -73,6 +73,31 @@ jobs:
           cat sal/medida.txt || true
           for f in cap/*.jpg; do echo "LAMINA $(basename $f)"; base64 -w 180 $f; echo LAMINA-FIN; done
 
+  # La ventana ancha del PC, manejada sola y sin pantalla (compose/…/Prueba.kt). Lo más rápido para ver si compila y cómo queda.
+  pantallas:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - uses: actions/cache@v4
+        with: { path: motor/target, key: "motor-linux-${{ hashFiles('motor/Cargo.toml', 'motor/src/**') }}", restore-keys: motor-linux- }
+      - name: Compilar la interfaz
+        run: gradle -p compose :app:compileKotlinDesktop --no-daemon -q
+      - name: Motor, gráfica simulada y fotos libres
+        run: |
+          (cd motor && cargo build --release --lib) & sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers > /dev/null; pip install --break-system-packages -q pillow
+          python3 tools/looks/fotos_reales.py fotos; wait
+          mkdir -p compose/app/recursos/linux-x64 && cp motor/target/release/libeditor2.so compose/app/recursos/linux-x64/
+      - name: Capturas
+        run: |
+          export EDITOR2_CAPTURAS=$PWD/cap EDITOR2_CARPETA=$PWD/datos; gradle -p compose :app:run --no-daemon -q --args="$(ls $PWD/fotos/*.png | tr '\n' ' ')" || true
+          for f in cap/*.jpg; do echo "LAMINA $(basename $f)"; base64 -w 180 $f; echo LAMINA-FIN; done
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -103,6 +128,10 @@ jobs:
         run: |
           curl -sfL -o foto.jpg "https://images.pexels.com/photos/14767317/pexels-photo-14767317.jpeg?w=2400"; ls -la foto.jpg
           timeout 600 motor/target/release/editor2-prueba.exe
+      - name: Fotos libres
+        shell: bash
+        continue-on-error: true
+        run: pip install -q pillow && python tools/looks/fotos_reales.py fotos
       - name: Probar el programa
         shell: pwsh
         continue-on-error: true

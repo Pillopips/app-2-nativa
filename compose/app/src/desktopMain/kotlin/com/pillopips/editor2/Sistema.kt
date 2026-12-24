@@ -1,10 +1,30 @@
 package com.pillopips.editor2
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,10 +58,28 @@ object Sistema {
     fun imagen(b: ByteArray): ImageBitmap? = runCatching { Image.makeFromEncoded(b).toComposeImageBitmap() }.getOrNull()
     fun jpg(i: ImageBitmap, lado: Int): ByteArray { val k = minOf(1f, lado.toFloat() / maxOf(i.width, i.height)); val s = Surface.makeRasterN32Premul((i.width * k).toInt().coerceAtLeast(1), (i.height * k).toInt().coerceAtLeast(1)); s.canvas.drawImageRect(Image.makeFromBitmap(i.asSkiaBitmap()), Rect.makeWH(i.width.toFloat(), i.height.toFloat()), Rect.makeWH(s.width.toFloat(), s.height.toFloat()), SamplingMode.MITCHELL, null, true); return s.makeImageSnapshot().encodeToData(EncodedImageFormat.JPEG, 82)!!.bytes }
 
-    fun lee(fs: List<File>) = fs.filter { it.extension.lowercase() in extensiones }.map { Entrada(it.name, it.readBytes()) }
+    private fun deArchivo(f: File, carpeta: String? = null) = Entrada(f.name, carpeta, Estudio.fecha(f.lastModified())) { f.readBytes() }
+    private fun vale(f: File) = f.isFile && f.extension.lowercase() in extensiones
+    /** Las fotos de una carpeta del PC (sin mirar en las de dentro), por nombre. */
+    fun deCarpeta(d: File) = (d.listFiles() ?: emptyArray()).filter { vale(it) }.sortedBy { it.name.lowercase() }.map { deArchivo(it, d.name.ifEmpty { "Fotos" }) }
+    fun lee(fs: List<File>) = fs.flatMap { if (it.isDirectory) deCarpeta(it) else if (vale(it)) listOf(deArchivo(it)) else emptyList() }
     @Composable fun selector(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); return { a.launch { val l = withContext(Dispatchers.IO) { val d = FileDialog(null as Frame?, "Elige tus fotos", FileDialog.LOAD); d.isMultipleMode = true; d.file = extensiones.joinToString(";") { "*.$it" }; d.isVisible = true; lee(d.files.toList()) }; if (l.isNotEmpty()) f(l) } } }
-    @Composable fun Atras(si: Boolean, f: () -> Unit) { if (si) atras = f }
-    var atras: () -> Unit = {}
+    /** La ventana de Windows de «elegir carpeta» (la abre el motor: Java solo trae la suya, muy antigua). */
+    @Composable fun selectorCarpeta(f: (List<Entrada>) -> Unit): () -> Unit { val a = rememberCoroutineScope(); val cf by rememberUpdatedState(f); return { a.launch { val l = withContext(Dispatchers.IO) { runCatching { Motor.eligeCarpeta(ventana, "Elige la carpeta que quieres añadir")?.let { deCarpeta(File(it)) } }.getOrNull() }; if (l != null) cf(l) } } }
+    var ventana = 0L; var alCerrar: () -> Unit = {}
+
+    /** Qué hace Esc: lo último que se haya abierto. */
+    private val pila = mutableListOf<() -> Unit>()
+    @Composable fun Atras(si: Boolean, f: () -> Unit) { val cf by rememberUpdatedState(f); if (si) DisposableEffect(Unit) { val g: () -> Unit = { cf() }; pila.add(g); onDispose { pila.remove(g) } } }
+    fun atras() { pila.lastOrNull()?.invoke() }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable fun Pista(t: String, m: Modifier = Modifier, c: @Composable () -> Unit) = TooltipArea({ Box(Modifier.widthIn(max = 280.dp).background(D.encima, RoundedCornerShape(6.dp)).border(1.dp, D.pista, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) { Texto(t, 12f, D.texto, lineas = 4) } }, m, 650, content = c)
+    private val barra = ScrollbarStyle(32.dp, 8.dp, RoundedCornerShape(4.dp), 200, D.pista, D.no)
+    private fun Modifier.barra() = fillMaxHeight().padding(2.dp)
+    @Composable fun BarraScroll(s: ScrollState, m: Modifier) = VerticalScrollbar(rememberScrollbarAdapter(s), m.barra(), style = barra)
+    @Composable fun BarraScroll(s: LazyListState, m: Modifier) = VerticalScrollbar(rememberScrollbarAdapter(s), m.barra(), style = barra)
+    @Composable fun BarraScroll(s: LazyGridState, m: Modifier) = VerticalScrollbar(rememberScrollbarAdapter(s), m.barra(), style = barra)
 
     fun guarda(b: ByteArray, n: String): String = runCatching {
         val d = File(System.getProperty("user.home"), "Pictures/Editor 2").apply { mkdirs() }; var f = File(d, n); var k = 2; while (f.exists()) f = File(d, "${n.substringBeforeLast('.')} (${k++}).${n.substringAfterLast('.')}"); f.writeBytes(b); "Guardada en Imágenes › Editor 2 › ${f.name}"

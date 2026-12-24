@@ -1,7 +1,7 @@
 //! Puente con la interfaz (Kotlin): com.pillopips.editor2.Motor. Las sesiones viajan como un número.
-use crate::{datos::datos, edicion::Edicion, gpu::gpu, sesion::Sesion};
+use crate::{datos::datos, edicion::Edicion, foto, gpu::gpu, sesion::Sesion};
 use jni::{objects::{JByteArray, JByteBuffer, JObject, JString}, sys::{jboolean, jbyteArray, jfloatArray, jint, jlong, jstring}, JNIEnv};
-use std::{panic::{catch_unwind, AssertUnwindSafe}, ptr::null_mut, sync::Mutex};
+use std::{panic::{catch_unwind, AssertUnwindSafe}, ptr::null_mut, sync::{atomic::{AtomicU32, Ordering}, Mutex}};
 
 type S = Mutex<Sesion>;
 fn lanza<T>(env: &mut JNIEnv, r: std::thread::Result<Result<T, String>>, mal: T) -> T {
@@ -10,6 +10,10 @@ fn lanza<T>(env: &mut JNIEnv, r: std::thread::Result<Result<T, String>>, mal: T)
 }
 fn texto(env: &mut JNIEnv, s: &JString) -> Option<String> { if s.is_null() { None } else { env.get_string(s).ok().map(|s| s.into()) } }
 unsafe fn ses<'a>(p: jlong) -> &'a S { &*(p as *const S) }
+
+/// Cuenta lo que se está haciendo (solo lo mira la prueba automática).
+static HACIENDO: AtomicU32 = AtomicU32::new(0);
+struct Trabajo; impl Trabajo { fn nuevo() -> Trabajo { HACIENDO.fetch_add(1, Ordering::SeqCst); Trabajo } } impl Drop for Trabajo { fn drop(&mut self) { HACIENDO.fetch_sub(1, Ordering::SeqCst); } }
 
 /// Copia los píxeles al búfer de la interfaz. Devuelve (ancho << 32 | alto), o −(bytes que hacen falta) si no cabe.
 fn copia(env: &JNIEnv, b: &JByteBuffer, p: &[u8], w: u32, h: u32) -> Result<jlong, String> {
@@ -23,7 +27,7 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_nombre(mut env: JNIEnv, 
 }
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_abre(mut env: JNIEnv, _o: JObject, b: JByteArray, lado: jint) -> jlong {
-    let v = env.convert_byte_array(&b).map_err(|e| e.to_string());
+    let _t = Trabajo::nuevo(); let v = env.convert_byte_array(&b).map_err(|e| e.to_string());
     let r = catch_unwind(AssertUnwindSafe(|| Sesion::abre(v?, lado as u32).map(|s| Box::into_raw(Box::new(Mutex::new(s))) as jlong))); lanza(&mut env, r, 0)
 }
 #[no_mangle]
@@ -36,13 +40,13 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_medidas(env: JNIEnv, _o:
     env.new_float_array(4).and_then(|a| env.set_float_array_region(&a, 0, &v).map(|_| a.into_raw())).unwrap_or(null_mut())
 }
 #[no_mangle]
-pub extern "system" fn Java_com_pillopips_editor2_Motor_vista(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString, todo: jboolean, b: JByteBuffer) -> jlong {
-    let j = texto(&mut env, &ed).unwrap_or_default(); let e2 = unsafe { env.unsafe_clone() };
-    let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); s.vista(&Edicion::de_json(&j), todo != 0, |p, w, h| copia(&e2, &b, p, w, h))? })); lanza(&mut env, r, 0)
+pub extern "system" fn Java_com_pillopips_editor2_Motor_vista(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString, todo: jboolean, rapida: jboolean, b: JByteBuffer) -> jlong {
+    let _t = Trabajo::nuevo(); let j = texto(&mut env, &ed).unwrap_or_default(); let e2 = unsafe { env.unsafe_clone() };
+    let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); s.vista(&Edicion::de_json(&j), todo != 0, rapida != 0, |p, w, h| copia(&e2, &b, p, w, h))? })); lanza(&mut env, r, 0)
 }
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_miniatura(mut env: JNIEnv, _o: JObject, s: jlong, id: JString, b: JByteBuffer) -> jlong {
-    let id = texto(&mut env, &id); let e2 = unsafe { env.unsafe_clone() };
+    let _t = Trabajo::nuevo(); let id = texto(&mut env, &id); let e2 = unsafe { env.unsafe_clone() };
     let r = catch_unwind(AssertUnwindSafe(|| { let mut s = unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()); s.miniatura(id.as_deref(), |p, w, h| copia(&e2, &b, p, w, h))? })); lanza(&mut env, r, 0)
 }
 #[no_mangle]
@@ -71,3 +75,37 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_tabla(mut env: JNIEnv, _
 pub extern "system" fn Java_com_pillopips_editor2_Motor_comprueba(mut env: JNIEnv, _o: JObject) -> jstring {
     let r = catch_unwind(|| Ok(crate::muestras::resumen())); let s = lanza(&mut env, r, String::new()); env.new_string(s).map(|s| s.into_raw()).unwrap_or(null_mut())
 }
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_adelanta(mut env: JNIEnv, _o: JObject, s: jlong) -> jboolean {
+    let r = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).adelanta())); lanza(&mut env, r, false) as jboolean
+}
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_trabajando(_env: JNIEnv, _o: JObject) -> jboolean { (HACIENDO.load(Ordering::SeqCst) > 0) as jboolean }
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_mini(mut env: JNIEnv, _o: JObject, b: JByteArray, lado: jint) -> jbyteArray {
+    let _t = Trabajo::nuevo(); let v = env.convert_byte_array(&b).map_err(|e| e.to_string()); let r = catch_unwind(AssertUnwindSafe(|| foto::mini(&v?, lado as u32)));
+    let v = lanza(&mut env, r, vec![]); if v.is_empty() { return null_mut(); } env.byte_array_from_slice(&v).map(|a| a.into_raw()).unwrap_or(null_mut())
+}
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_fecha(env: JNIEnv, _o: JObject, b: JByteArray) -> jlong {
+    let Ok(v) = env.convert_byte_array(&b) else { return 0 }; catch_unwind(|| foto::fecha(&v)).unwrap_or(0) as jlong
+}
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_desglose(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString) -> jstring {
+    let j = texto(&mut env, &ed).unwrap_or_default(); let r = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).desglose(&Edicion::de_json(&j)))); let s = lanza(&mut env, r, String::new()); env.new_string(s).map(|s| s.into_raw()).unwrap_or(null_mut())
+}
+/// La ventana de Windows de «elegir carpeta». En los demás sistemas no hace nada.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_eligeCarpeta(mut env: JNIEnv, _o: JObject, ventana: jlong, titulo: JString) -> jstring {
+    let t = texto(&mut env, &titulo).unwrap_or_default(); let r = catch_unwind(|| elige_carpeta(ventana as isize, &t)).ok().flatten(); r.and_then(|s| env.new_string(s).ok()).map(|s| s.into_raw()).unwrap_or(null_mut())
+}
+#[cfg(windows)]
+fn elige_carpeta(ventana: isize, titulo: &str) -> Option<String> {
+    use raw_window_handle::*;
+    struct V(std::num::NonZeroIsize);
+    impl HasWindowHandle for V { fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> { Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(self.0))) }) } }
+    impl HasDisplayHandle for V { fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> { Ok(DisplayHandle::windows()) } }
+    let mut d = rfd::FileDialog::new().set_title(titulo); if let Some(v) = std::num::NonZeroIsize::new(ventana) { d = d.set_parent(&V(v)); } d.pick_folder().map(|p| p.to_string_lossy().into_owned())
+}
+#[cfg(not(windows))]
+fn elige_carpeta(_: isize, _: &str) -> Option<String> { None }

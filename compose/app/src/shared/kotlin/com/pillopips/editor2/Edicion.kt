@@ -75,11 +75,13 @@ data class Edicion(
     }
 }
 
-/** El valor como en VSCO: −6…+6 si va a los dos lados, 0…12 si solo sube. */
+private fun dosLados(a: Ajuste) = a.def > a.min + 1e-6f && a.def < a.max - 1e-6f
+/** El número que se lee en pantalla, como en VSCO: −6…+6 si va a los dos lados, 0…12 si solo sube. */
+fun enPantalla(x: Float, a: Ajuste): Float = if (a.paso >= 1f) x else if (dosLados(a)) (if (x >= a.def) (x - a.def) / (a.max - a.def) * 6 else (x - a.def) / (a.def - a.min) * 6) else (x - a.min) / (a.max - a.min) * 12
+/** Al revés: de lo que se escribe en pantalla al número del motor. */
+fun delPantalla(y: Float, a: Ajuste): Float = (if (a.paso >= 1f) y else if (dosLados(a)) a.def + y / 6 * (if (y >= 0) a.max - a.def else a.def - a.min) else a.min + y / 12 * (a.max - a.min)).coerceIn(a.min, a.max)
 fun valor(x: Float, a: Ajuste): String {
     if (a.paso >= 1f) return Math.round(x).toString()
-    val dos = a.def > a.min + 1e-6f && a.def < a.max - 1e-6f
-    var y = if (dos) (if (x >= a.def) (x - a.def) / (a.max - a.def) * 6 else (x - a.def) / (a.def - a.min) * 6) else (x - a.min) / (a.max - a.min) * 12
-    y = Math.round(y * 10) / 10f; if (kotlin.math.abs(y) < 0.05f) return "0"
-    val s = "%.1f".format(java.util.Locale.ROOT, kotlin.math.abs(y)).replace('.', ','); return if (y < 0) "−$s" else if (dos) "+$s" else s
+    val y = Math.round(enPantalla(x, a) * 10) / 10f; if (kotlin.math.abs(y) < 0.05f) return "0"
+    val s = "%.1f".format(java.util.Locale.ROOT, kotlin.math.abs(y)).replace('.', ','); return if (y < 0) "−$s" else if (dosLados(a)) "+$s" else s
 }

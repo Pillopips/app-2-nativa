@@ -62,12 +62,16 @@ import kotlin.random.Random
         if (!id.startsWith("fx:impreso")) Deslizador("Silueta", e.fxSil * 100, 0f, 100f, 0f, "${Math.round(e.fxSil * 100)}", null, fija) { m.cambia(m.edicion.copy(fxSil = Math.round(it) / 100f)) }
     }
 }
-@Composable private fun ColumnScope.Hsl(m: Modelo, k: Int, sel: (Int) -> Unit) {
+/** Los colores de las barras de tono, saturación y luminosidad de una banda. */
+fun coloresHsl(k: Int): List<List<Color>> {
     val c = Datos.bandas[k].second; val mx = maxOf(c.red, c.green, c.blue); val d = mx - minOf(c.red, c.green, c.blue); val h = if (d < 1e-6f) 0f else ((if (mx == c.red) (c.green - c.blue) / d else if (mx == c.green) (c.blue - c.red) / d + 2 else (c.red - c.green) / d + 4) * 60 + 360) % 360
-    DeAjuste(m, "hslH$k", "H", listOf(Color.hsv((h + 328) % 360, 0.8f, 0.95f), c, Color.hsv((h + 32) % 360, 0.8f, 0.95f))); DeAjuste(m, "hslS$k", "S", listOf(Color(0xff8c8c8c), c)); DeAjuste(m, "hslL$k", "L", listOf(Color.hsv(h, 0.9f, 0.22f), c, Color.hsv(h, 0.25f, 1f)))
+    return listOf(listOf(Color.hsv((h + 328) % 360, 0.8f, 0.95f), c, Color.hsv((h + 32) % 360, 0.8f, 0.95f)), listOf(Color(0xff8c8c8c), c), listOf(Color.hsv(h, 0.9f, 0.22f), c, Color.hsv(h, 0.25f, 1f)))
+}
+@Composable private fun ColumnScope.Hsl(m: Modelo, k: Int, sel: (Int) -> Unit) {
+    val c = coloresHsl(k); DeAjuste(m, "hslH$k", "H", c[0]); DeAjuste(m, "hslS$k", "S", c[1]); DeAjuste(m, "hslL$k", "L", c[2])
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceBetween) { Datos.bandas.forEachIndexed { j, b -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Punto(j == k, 26.dp, SolidColor(b.second)) { sel(j) }; Box(Modifier.padding(top = 3.dp).size(4.dp).clip(CircleShape).background(if (m.edicion.tocado(listOf("hslH$j", "hslS$j", "hslL$j"))) Color.White else Color.Transparent)) } } }
 }
-private val coloresDivididos = listOf("#e5484d" to 0f, "#f5873b" to 28f, "#f2c94c" to 50f, "#7cc46b" to 100f, "#3cc4c4" to 180f, "#4a7de8" to 220f, "#8e5ae0" to 270f, "#d94fb0" to 320f)
+val coloresDivididos = listOf("#e5484d" to 0f, "#f5873b" to 28f, "#f2c94c" to 50f, "#7cc46b" to 100f, "#3cc4c4" to 180f, "#4a7de8" to 220f, "#8e5ae0" to 270f, "#d94fb0" to 320f)
 @Composable private fun ColumnScope.Dividido(m: Modelo, k: Int, sel: (Int) -> Unit) {
     val z = listOf("sh", "mid", "hi")[k]; val e = m.edicion; val sat = e.ve("${z}Sat"); val hue = e.ve("${z}Hue")
     Pestanas(listOf("0" to "Sombras", "1" to "Medios", "2" to "Luces"), "$k", Modifier.align(Alignment.CenterHorizontally)) { sel(it.toInt()) }
@@ -84,13 +88,16 @@ private val coloresDivididos = listOf("#e5484d" to 0f, "#f5873b" to 28f, "#f2c94
 @Composable private fun Semilla(m: Modelo, id: String, t: String) = Row(Modifier.fillMaxWidth().height(46.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
     val x = m.edicion.ve(id); Texto(t, 12.5f, C.apagado, m = Modifier.weight(1f)); Boton("i-minus", 20.dp) { m.pon(m.edicion.con(id, (x - 1).coerceAtLeast(0f))) }; Texto("${Math.round(x)}", 15f, peso = FontWeight.SemiBold, m = Modifier.width(46.dp), centro = true); Boton("i-plus", 20.dp) { m.pon(m.edicion.con(id, (x + 1).coerceAtMost(9999f))) }; Boton("i-dice", 22.dp) { m.pon(m.edicion.con(id, Random.nextInt(1, 10000).toFloat())) }
 }
-private val coloresMarco = listOf(floatArrayOf(40f, 0f, 1f), floatArrayOf(40f, 0f, 0f), floatArrayOf(40f, 0f, 0.8f), floatArrayOf(40f, 0f, 0.5f), floatArrayOf(45f, 0.3f, 0.94f), floatArrayOf(46f, 0.9f, 0.6f), floatArrayOf(26f, 0.9f, 0.55f))
+val coloresMarco = listOf(floatArrayOf(40f, 0f, 1f), floatArrayOf(40f, 0f, 0f), floatArrayOf(40f, 0f, 0.8f), floatArrayOf(40f, 0f, 0.5f), floatArrayOf(45f, 0.3f, 0.94f), floatArrayOf(46f, 0.9f, 0.6f), floatArrayOf(26f, 0.9f, 0.55f))
+fun colorMarco(e: Edicion, c: FloatArray) = kotlin.math.abs(e.ve("frHue") - c[0]) < 0.6f && kotlin.math.abs(e.ve("frSat") - c[1]) < 0.006f && kotlin.math.abs(e.ve("frLum") - c[2]) < 0.006f
+/** Pone un marco; si el color era el suyo de siempre, cambia al que le va a este. */
+fun conMarco(e: Edicion, k: Int): Edicion { val st = Math.round(e.ve("frStyle")); var n = e; if (st == 0 || colorMarco(e, Datos.sugeridos[st])) n = n.con(mapOf("frHue" to Datos.sugeridos[k][0], "frSat" to Datos.sugeridos[k][1], "frLum" to Datos.sugeridos[k][2])); if (k >= 6) n = n.con("frSeed", Random.nextInt(1, 10000).toFloat()); return n.con("frStyle", k.toFloat()) }
 @Composable private fun ColumnScope.Bordes(m: Modelo) {
-    val e = m.edicion; val st = Math.round(e.ve("frStyle")); var mas by remember { mutableStateOf(false) }; var color by remember { mutableStateOf(false) }; fun es(c: FloatArray) = kotlin.math.abs(e.ve("frHue") - c[0]) < 0.6f && kotlin.math.abs(e.ve("frSat") - c[1]) < 0.006f && kotlin.math.abs(e.ve("frLum") - c[2]) < 0.006f
+    val e = m.edicion; val st = Math.round(e.ve("frStyle")); var mas by remember { mutableStateOf(false) }; var color by remember { mutableStateOf(false) }; fun es(c: FloatArray) = colorMarco(e, c)
     DeAjuste(m, "frThick", "Grosor")
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Boton("i-plus", 22.dp, caja = 40.dp, color = if (color) Color.White else C.suave) { color = !color }; coloresMarco.forEach { c -> Punto(es(c), 28.dp, SolidColor(Color.hsl(c[0], c[1], c[2])), true) { m.pon(e.con(mapOf("frHue" to c[0], "frSat" to c[1], "frLum" to c[2], "frStyle" to maxOf(1f, e.ve("frStyle"))))) } } }
     if (color) { DeAjuste(m, "frHue", "Tono"); DeAjuste(m, "frSat", "Intensidad"); DeAjuste(m, "frLum", "Brillo") }
-    FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { listOf(1, 2, 4, 6, 7, 8, 9).forEach { k -> Pastilla(Datos.marcos[k], st == k) { var n = e; if (st == 0 || es(Datos.sugeridos[st])) n = n.con(mapOf("frHue" to Datos.sugeridos[k][0], "frSat" to Datos.sugeridos[k][1], "frLum" to Datos.sugeridos[k][2])); if (k >= 6) n = n.con("frSeed", Random.nextInt(1, 10000).toFloat()); m.pon(n.con("frStyle", k.toFloat())) } } }
+    FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { listOf(1, 2, 4, 6, 7, 8, 9).forEach { k -> Pastilla(Datos.marcos[k], st == k) { m.pon(conMarco(e, k)) } } }
     FilaLarga(Modifier.fillMaxWidth()) { listOf("Mantener formato", "Bordes iguales", "Cuadrado").forEachIndexed { k, n -> Pastilla(n, Math.round(e.ve("frFit")) == k) { m.pon(e.con("frFit", k.toFloat())) } } }
     if (st >= 6) Semilla(m, "frSeed", "Variante"); Mas("Más ajustes", mas) { mas = !mas }; if (mas) { DeAjuste(m, "frRound", "Esquinas"); DeAjuste(m, "frShadow", "Sombra"); if (st >= 6) DeAjuste(m, "frRough", "Irregularidad") }
 }
@@ -102,29 +109,35 @@ private val coloresMarco = listOf(floatArrayOf(40f, 0f, 1f), floatArrayOf(40f, 0
         fun p(n: Geo) = m.pon(m.edicion.copy(geo = n.copy(w = 0f, h = 0f, ox = 0f, oy = 0f)))
         Boton("i-rotl") { p(g.copy(cuarto = (g.cuarto + 3) % 4)) }; Boton("i-rotr") { p(g.copy(cuarto = (g.cuarto + 1) % 4)) }; Boton("i-flip") { p(g.copy(espejo = !g.espejo)) } }
 }
+fun opcionDe(e: Edicion, o: Opciones): Int { val x = Math.round(e.ve(o.id)); return if (o.cero > 0) (if (x < 1) o.cero else x) - 1 else x }
+fun conOpcion(e: Edicion, o: Opciones, i: Int): Edicion { val n = e.con(o.id, (if (o.cero > 0) i + 1 else i).toFloat()); return if (o.id == "dzGrainMode" && i < 4) n.con("dzGrainSize", listOf(0.6f, 1f, 1.25f, 1f)[i]) else n }
 @Composable private fun ColumnScope.Sueltos(m: Modelo, f: Foco) {
     val p = f.pieza; if (p == null) f.ids.forEach { DeAjuste(m, it, if (f.ids.size > 1) Datos.porId.getValue(it).nombre else null) } else {
         p.items.forEach { DeAjuste(m, it.id, if (p.items.size > 1) it.nombre else null) }
-        p.opciones?.let { o -> val x = Math.round(m.edicion.ve(o.id)); val k = if (o.cero > 0) (if (x < 1) o.cero else x) - 1 else x
-            FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { o.nombres.forEachIndexed { i, n -> Pastilla(n, i == k) { var e = m.edicion.con(o.id, (if (o.cero > 0) i + 1 else i).toFloat()); if (o.id == "dzGrainMode" && i < 4) e = e.con("dzGrainSize", listOf(0.6f, 1f, 1.25f, 1f)[i]); m.pon(e) } } } }
+        p.opciones?.let { o -> val k = opcionDe(m.edicion, o)
+            FilaLarga(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { o.nombres.forEachIndexed { i, n -> Pastilla(n, i == k) { m.pon(conOpcion(m.edicion, o, i)) } } } }
         p.semilla?.let { Semilla(m, it, "Semilla") }
     }
 }
-/** Curvas: tocar pone un punto, arrastrarlo lo mueve y sacarlo del cuadro lo quita. */
+val coloresCurva = listOf(Color.White, Color(0xffff6b6b), Color(0xff6bd48a), Color(0xff6ba0ff))
 @Composable private fun ColumnScope.Curvas(m: Modelo, k: Int, sel: (Int) -> Unit) {
-    val col = listOf(Color.White, Color(0xffff6b6b), Color(0xff6bd48a), Color(0xff6ba0ff))[k]
     Pestanas(listOf("0" to "RGB", "1" to "Rojo", "2" to "Verde", "3" to "Azul"), "$k", Modifier.align(Alignment.CenterHorizontally)) { sel(it.toInt()) }
-    Canvas(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(230.dp).clip(RoundedCornerShape(6.dp)).background(C.alto).pointerInput(k) { awaitEachGesture {
-        val d = awaitFirstDown(); val w = size.width.toFloat()
-        fun p(o: Offset) = (o.x / w).coerceIn(0f, 1f) to (1 - o.y / w).coerceIn(0f, 1f)
+    CuadroCurva(m, k, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(230.dp))
+}
+/** Curva: tocar pone un punto, arrastrarlo lo mueve y sacarlo del cuadro lo quita. */
+@Composable fun CuadroCurva(m: Modelo, k: Int, mod: Modifier) {
+    val col = coloresCurva[k]
+    Canvas(mod.clip(RoundedCornerShape(6.dp)).background(C.alto).pointerInput(k) { awaitEachGesture {
+        val d = awaitFirstDown(); val w = size.width.toFloat(); val h = size.height.toFloat()
+        fun p(o: Offset) = (o.x / w).coerceIn(0f, 1f) to (1 - o.y / h).coerceIn(0f, 1f)
         var l = m.edicion.curvas[k].sortedBy { it.first }; val (x, y) = p(d.position)
         var i = l.indices.minByOrNull { kotlin.math.hypot(l[it].first - x, l[it].second - y) }!!; if (kotlin.math.hypot(l[i].first - x, l[i].second - y) > 0.1f) { l = (l + (x to y)).sortedBy { it.first }; i = l.indexOf(x to y) }; fun pon(n: Puntos) = m.cambia(m.edicion.copy(curvas = m.edicion.curvas.toMutableList().also { it[k] = n }))
         pon(l); d.consume(); val base = l
-        while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; if (!c.pressed) { m.fija(); break }; c.consume(); val ex = i == 0 || i == base.size - 1; val (nx, ny) = p(c.position); val fuera = c.position.y < -w * 0.15f || c.position.y > w * 1.15f
+        while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; if (!c.pressed) { m.fija(); break }; c.consume(); val ex = i == 0 || i == base.size - 1; val (nx, ny) = p(c.position); val fuera = c.position.y < -h * 0.15f || c.position.y > h * 1.15f
             pon(if (fuera && !ex) base.filterIndexed { j, _ -> j != i } else base.toMutableList().also { it[i] = (if (i == 0) nx.coerceAtMost(base[1].first - 0.02f) else if (i == base.size - 1) nx.coerceAtLeast(base[i - 1].first + 0.02f) else nx.coerceIn(base[i - 1].first + 0.02f, base[i + 1].first - 0.02f)) to ny }) }
     } }) {
-        val w = size.width; for (i in 1..3) { drawLine(C.alto3, Offset(w * i / 4, 0f), Offset(w * i / 4, w)); drawLine(C.alto3, Offset(0f, w * i / 4), Offset(w, w * i / 4)) }
-        val l = m.edicion.curvas[k].sortedBy { it.first }; val f = curva(l); val p = Path(); for (i in 0..100) { val x = i / 100f; val y = (1 - f(x).coerceIn(0f, 1f)) * w; if (i == 0) p.moveTo(0f, y) else p.lineTo(x * w, y) }; drawPath(p, col, style = Stroke(2.dp.toPx())); l.forEach { drawCircle(col, 5.dp.toPx(), Offset(it.first * w, (1 - it.second) * w)) }
+        val w = size.width; val h = size.height; for (i in 1..3) { drawLine(C.alto3, Offset(w * i / 4, 0f), Offset(w * i / 4, h)); drawLine(C.alto3, Offset(0f, h * i / 4), Offset(w, h * i / 4)) }
+        val l = m.edicion.curvas[k].sortedBy { it.first }; val f = curva(l); val p = Path(); for (i in 0..100) { val x = i / 100f; val y = (1 - f(x).coerceIn(0f, 1f)) * h; if (i == 0) p.moveTo(0f, y) else p.lineTo(x * w, y) }; drawPath(p, col, style = Stroke(2.dp.toPx())); l.forEach { drawCircle(col, 5.dp.toPx(), Offset(it.first * w, (1 - it.second) * h)) }
     }
 }
 private fun curva(p: Puntos): (Float) -> Float {
@@ -137,13 +150,16 @@ private fun curva(p: Puntos): (Float) -> Float {
 object Medida {
     var texto by mutableStateOf("")
     fun empieza(m: Modelo) { texto = ""; m.tarea { s -> texto = runCatching { mide(s, m.ancho, m.alto) }.getOrElse { "Ha fallado: ${it.message}" } } }
+    /** Desde el Estudio: abre la foto solo para medir. */
+    fun empieza(f: FotoGuardada) { texto = ""; kotlin.concurrent.thread(name = "medida") { texto = runCatching { val s = Motor.abre(Sistema.prepara(Estudio.original(f).readBytes()), Sistema.ladoVista); try { val m = Motor.medidas(s); mide(s, m[0].toInt(), m[1].toInt()) } finally { Motor.cierra(s) } }.getOrElse { "Ha fallado: ${it.message}" } } }
     /** Para las pruebas automáticas (sin tarjeta gráfica): colores y una vista previa. */
-    fun corta(s: Long, w: Int, h: Int): String { val b = java.nio.ByteBuffer.allocateDirect(64 shl 20); val o = StringBuilder("Editor 2 ${Sistema.version} · ${Sistema.aparato}\n${Motor.nombre()}\nFoto $w × $h\n${Motor.comprueba()}\n"); val t0 = System.nanoTime(); Motor.vista(s, Edicion(filtro = "Agfa AU1").json(), false, b); o.append("Vista con filtro: ${(System.nanoTime() - t0) / 1_000_000} ms\nExportar: ${Motor.exporta(s, Edicion(filtro = "Agfa AU1").json(), false, 95).size / 1024} KB\n"); return o.toString().also { println("EDITOR2-MEDIDA\n$it\nEDITOR2-FIN") } }
+    fun corta(s: Long, w: Int, h: Int): String { val b = java.nio.ByteBuffer.allocateDirect(64 shl 20); val o = StringBuilder("Editor 2 ${Sistema.version} · ${Sistema.aparato}\n${Motor.nombre()}\nFoto $w × $h\n${Motor.comprueba()}\n"); val t0 = System.nanoTime(); Motor.vista(s, Edicion(filtro = "Agfa AU1").json(), false, false, b); o.append("Vista con filtro: ${(System.nanoTime() - t0) / 1_000_000} ms\n${Motor.desglose(s, Edicion(filtro = "Agfa AU1").json())}\nExportar: ${Motor.exporta(s, Edicion(filtro = "Agfa AU1").json(), false, 95).size / 1024} KB\n"); return o.toString().also { println("EDITOR2-MEDIDA\n$it\nEDITOR2-FIN") } }
     fun mide(s: Long, w: Int, h: Int): String {
         val b = java.nio.ByteBuffer.allocateDirect(64 shl 20); val o = StringBuilder("Editor 2 ${Sistema.version} · ${Sistema.aparato}\n${Motor.nombre()}\nFoto $w × $h · vista ${Sistema.ladoVista}\n${Motor.comprueba()}\n\n")
         fun t(f: () -> Unit): Long { val t0 = System.nanoTime(); f(); return (System.nanoTime() - t0) / 1_000_000 }
         listOf("Sin ajustes" to Edicion(), "Filtro AU1" to Edicion(filtro = "Agfa AU1"), "Filtro + ajustes + grano" to Edicion(filtro = "Agfa AU1").con(mapOf("exposure" to 0.2f, "contrast" to 0.2f, "clarity" to 0.3f, "grain" to 0.4f)), "Dream" to Edicion(filtro = "fx:dream"), "Dream 2" to Edicion(filtro = "fx:dream2"), "Impreso 70 (la primera vez busca a la persona)" to Edicion(filtro = "fx:impreso"), "Impreso arcoíris" to Edicion().conFiltro("fx:impreso-arcoiris"))
-            .forEach { (n, e) -> val j = e.json(); val a = t { Motor.vista(s, j, false, b) }; val r = (0 until 8).map { t { Motor.vista(s, j, false, b) } }.sorted()[4]; o.append("$n: $r ms (la primera vez, $a ms)\n") }
+            .forEach { (n, e) -> val j = e.json(); val a = t { Motor.vista(s, j, false, false, b) }; val media = { rapida: Boolean -> (0 until 8).map { t { Motor.vista(s, j, false, rapida, b) } }.sorted()[4] }; val r = media(false); media(true); o.append("$n: $r ms (la primera vez, $a ms; moviendo un control, ${media(true)} ms)\n") }
+        run { Motor.vista(s, Edicion().json(), false, false, b); var w0 = 0; var h0 = 0; Motor.vista(s, Edicion().json(), false, false, b).let { w0 = (it shr 32).toInt(); h0 = (it and 0xffffffffL).toInt() }; val q = (0 until 8).map { t { Sistema.imagen(b, w0, h0) } }.sorted()[4]; o.append("\n${Motor.desglose(s, Edicion().json())}\nPasarla a la pantalla: $q ms\n\n") }
         listOf("Exportar con filtro" to Edicion(filtro = "Agfa AU1"), "Exportar con Dream 2" to Edicion(filtro = "fx:dream2")).forEach { (n, e) -> var k = 0; val a = t { k = Motor.exporta(s, e.json(), false, 95).size }; o.append("$n: ${"%.1f".format(java.util.Locale.ROOT, a / 1000.0).replace('.', ',')} s (${k / 1024 / 1024} MB)\n") }
         return o.toString().also { println("EDITOR2-MEDIDA\n$it\nEDITOR2-FIN") }
     }

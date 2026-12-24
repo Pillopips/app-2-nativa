@@ -19,7 +19,9 @@ fn main() {
     if a[2].ends_with(".jpg") { let t = Instant::now(); let b = s.exporta(&e, false, 95).unwrap(); println!("exportar {:?} · {} KB", t.elapsed(), b.len() / 1024); std::fs::write(&a[2], b).unwrap(); return; }
     let n: usize = std::env::var("VECES").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
     if let Ok(l) = serde_json::from_str::<Vec<serde_json::Value>>(&a[3]) {            // varias ediciones de la misma foto: salida-0.png, salida-1.png…
-        for (i, e) in l.iter().enumerate() { let t = Instant::now(); s.vista(&Edicion::de_json(&e.to_string()), false, |p, w, h| image::save_buffer(a[2].replace(".png", &format!("-{i}.png")), p, w, h, image::ColorType::Rgba8).unwrap()).unwrap(); println!("{i} {:?}", t.elapsed()); } return;
+        for (i, e) in l.iter().enumerate() { let t = Instant::now(); s.vista(&Edicion::de_json(&e.to_string()), false, false, |p, w, h| image::save_buffer(a[2].replace(".png", &format!("-{i}.png")), p, w, h, image::ColorType::Rgba8).unwrap()).unwrap(); println!("{i} {:?}", t.elapsed()); } return;
     }
-    for i in 0..n { let t = Instant::now(); s.vista(&e, false, |p, w, h| if i == n - 1 { image::save_buffer(&a[2], p, w, h, image::ColorType::Rgba8).unwrap() }).unwrap(); println!("vista {i} {:?}", t.elapsed()); }
+    let rapida = std::env::var("RAPIDA").is_ok(); if std::env::var("DESGLOSE").is_ok() { println!("{}", s.desglose(&e).unwrap()); }
+    if let Ok(f) = std::env::var("MINI") { let t = Instant::now(); let b = std::fs::read(&a[1]).unwrap(); let m = editor2::foto::mini(&b, 720).unwrap(); println!("mini {} KB {:?} · fecha {}", m.len() / 1024, t.elapsed(), editor2::foto::fecha(&b)); std::fs::write(f, m).unwrap(); }
+    for i in 0..n { let t = Instant::now(); s.vista(&e, false, rapida, |p, w, h| if i == n - 1 { image::save_buffer(&a[2], p, w, h, image::ColorType::Rgba8).unwrap() }).unwrap(); println!("vista {i} {:?}", t.elapsed()); }
 }

@@ -15,8 +15,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -52,12 +57,19 @@ object Sistema {
     fun imagen(b: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
     fun jpg(i: ImageBitmap, lado: Int): ByteArray { val b = i.asAndroidBitmap(); val k = minOf(1f, lado.toFloat() / maxOf(b.width, b.height)); val o = ByteArrayOutputStream(); Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true).compress(Bitmap.CompressFormat.JPEG, 82, o); return o.toByteArray() }
 
-    fun lee(u: Uri): Entrada? = runCatching { val r = app.contentResolver; val n = r.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "foto.jpg"; r.openInputStream(u)!!.use { Entrada(n, it.readBytes()) } }.getOrNull()
+    fun lee(u: Uri): Entrada? = runCatching { val r = app.contentResolver; val n = r.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "foto.jpg"; Entrada(n) { r.openInputStream(u)!!.use { it.readBytes() } } }.getOrNull()
     @Composable fun selector(f: (List<Entrada>) -> Unit): () -> Unit {
         val a = rememberCoroutineScope(); val l = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { us -> if (us.isNotEmpty()) a.launch { f(withContext(Dispatchers.IO) { us.mapNotNull { lee(it) } }) } }
         return { l.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
     @Composable fun Atras(si: Boolean, f: () -> Unit) = BackHandler(si, f)
+    var alCerrar: () -> Unit = {}
+    // cosas de la ventana ancha del PC, que aquí no hay
+    @Composable fun selectorCarpeta(f: (List<Entrada>) -> Unit): () -> Unit = {}
+    @Composable fun Pista(t: String, m: Modifier = Modifier, c: @Composable () -> Unit) = Box(m) { c() }
+    @Composable fun BarraScroll(s: ScrollState, m: Modifier) {}
+    @Composable fun BarraScroll(s: LazyListState, m: Modifier) {}
+    @Composable fun BarraScroll(s: LazyGridState, m: Modifier) {}
 
     private fun mime(n: String) = if (n.endsWith("png")) "image/png" else "image/jpeg"
     fun guarda(b: ByteArray, n: String): String = runCatching {

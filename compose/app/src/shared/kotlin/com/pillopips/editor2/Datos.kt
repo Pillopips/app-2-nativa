@@ -33,6 +33,12 @@ object Datos {
     /** «Sujeto nítido» con el que empieza cada look: los «· sujeto nítido» y los Impreso, al máximo. */
     fun nitido(id: String?) = if (id != null && (id.endsWith("-sujeto") || id.startsWith("fx:impreso"))) 1f else 0f
     fun paletas(id: String) = paletas[id.removeSuffix("-sujeto")]
+    private val conCaracter = setOf("Agfa", "Fuji", "Ilford", "Kodak")
+    /** Todos los preajustes con sus títulos, en el orden de la lista de la ventana ancha. */
+    val grupos: List<Grupo> by lazy { buildList {
+        add(Grupo("Dream e Impreso", dream)); add(Grupo("Carácter y Calidez", filtros.filter { it.grupo in conCaracter })); filtros.filter { it.grupo !in conCaracter }.groupBy { it.grupo }.forEach { (t, l) -> add(Grupo(t, l)) }
+        add(Grupo("Película", pelicula)); add(Grupo("Tendencia", tendencia)); add(Grupo("Looks", looks)) }.map { g -> Grupo(g.t, g.l.filter { !it.viejo }) }.filter { it.l.isNotEmpty() } }
+    fun familia(p: Preajuste) = if (p.grupo in conCaracter) "${p.grupo} · Carácter y Calidez" else grupos.firstOrNull { g -> g.l.any { it.id == p.id } }?.t ?: "Look anterior"
     val todos: Map<String, Preajuste> = (filtros + pelicula + tendencia + looks + dream).associateBy { it.id }
 
     private fun items(a: JSONArray) = a.mapa { if (it is JSONArray) Item(it.getString(0), it.optString(1, it.getString(0))) else Item(it.toString(), porId[it.toString()]?.nombre ?: it.toString()) }

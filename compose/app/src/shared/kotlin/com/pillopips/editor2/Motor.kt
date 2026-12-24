@@ -10,10 +10,23 @@ object Motor {
     external fun abre(b: ByteArray, lado: Int): Long
     external fun cierra(s: Long)
     external fun medidas(s: Long): FloatArray
-    external fun vista(s: Long, edicion: String, todo: Boolean, b: ByteBuffer): Long
+    /** `rapida`: a la mitad de tamaño, para mientras se mueve un control. */
+    external fun vista(s: Long, edicion: String, todo: Boolean, rapida: Boolean, b: ByteBuffer): Long
+    /** Va buscando a la persona por adelantado, a trocitos. Devuelve si queda algo por hacer. */
+    external fun adelanta(s: Long): Boolean
     external fun miniatura(s: Long, filtro: String?, b: ByteBuffer): Long
     external fun exporta(s: Long, edicion: String, png: Boolean, calidad: Int): ByteArray
     external fun recorte(w: Int, h: Int, edicion: String): FloatArray
     external fun subajustes(filtro: String): Int
     external fun comprueba(): String
+    /** ¿Hay algo a medias en la gráfica? Solo para las pruebas. */
+    external fun trabajando(): Boolean
+    /** Miniatura (JPG) de una foto sin abrirla en la gráfica. */
+    external fun mini(b: ByteArray, lado: Int): ByteArray
+    /** Cuándo se hizo la foto, como 20261224183000; 0 si no lo dice. */
+    external fun fecha(b: ByteArray): Long
+    /** En qué se va el tiempo de una vista previa, en texto. */
+    external fun desglose(s: Long, edicion: String): String
+    /** Solo Windows: la ventana de «elegir carpeta». Devuelve su ruta, o nada si se cancela. */
+    external fun eligeCarpeta(ventana: Long, titulo: String): String?
 }
