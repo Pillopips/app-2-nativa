@@ -12,6 +12,10 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - C-41 es solo la idea que le llamó la atención, no el modelo a copiar. La referencia es la película real. No subir aquí sus capturas.
 - No usar el navegador en la nube si se puede evitar: pide permiso en cada paso.
 
+## Para la 0.3 (lo que ha pedido el usuario)
+- [ ] **Que la app diga qué versión es** (25-12-2026: «nada en la app te indica qué versión usamos»). A la vista en la pantalla de carretes, sin buscarla: «Carrete 0.3 (3)», leído de `CFBundleShortVersionString` y `CFBundleVersion`, nunca escrito a mano. Y guardar en cada foto con qué versión se reveló y enseñarlo en su ficha (campo optativo en `Foto`, para no romper los carretes anteriores): así se sabe si una copia es de la 0.1 o de la nueva.
+- [ ] Subir los dos números en `project.yml` en cada versión que se publique.
+
 ## La app (`carrete/app/`)
 Idea del usuario: elegir carrete y número de fotos, ver al disparar una prueba que no es la calidad final, y que al acabar se revele entero tardando lo que haga falta.
 
