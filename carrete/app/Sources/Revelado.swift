@@ -166,7 +166,8 @@ enum Distancias {
         let cara = toque ? g.caras.first { $0.insetBy(dx: -$0.width * 0.4, dy: -$0.height * 0.4).contains(CGPoint(x: f.focoX, y: f.focoY)) } : g.caras.max { $0.height < $1.height }
         var metros = f.metros
         if let c = cara { metros = 0.19 * focal / (Double(c.height) * Double(e.h) / Double(max(e.w, e.h)) * 36) }
-        let q = con(g.persona) { carrete_cercania(e.rgb, Int32(e.w), Int32(e.h), mapa, Int32(mw), Int32(mh), $0, Int32(g.pw), Int32(g.ph), toque ? Float(f.focoX) : -1, toque ? Float(f.focoY) : -1, Float(metros), &sal) }
+        let punto: CGPoint? = cara.map { CGPoint(x: $0.midX, y: $0.midY) } ?? (toque ? CGPoint(x: f.focoX, y: f.focoY) : nil)      // sin nadie y sin tocar nada, elige el motor
+        let q = con(g.persona) { carrete_cercania(e.rgb, Int32(e.w), Int32(e.h), mapa, Int32(mw), Int32(mh), $0, Int32(g.pw), Int32(g.ph), Float(punto?.x ?? -1), Float(punto?.y ?? -1), Float(metros), &sal) }
         return (sal, q)
     }
     /// de 16 bits a 32 a mano, para no depender de Float16
