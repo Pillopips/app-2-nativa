@@ -9,7 +9,9 @@ object Motor {
     external fun tabla(n: String): String
     external fun abre(b: ByteArray, lado: Int): Long
     external fun cierra(s: Long)
+    /** Ancho, alto, 1 si va en P3, 1 si se ha reducido y qué es: 0, foto normal; 1, RAW; 2, el JPG de la cámara (un RAW que no se sabe leer). */
     external fun medidas(s: Long): FloatArray
+    external fun esRaw(b: ByteArray): Boolean
     /** `rapida`: 1, a la mitad de tamaño; 2, a la tercera parte: para mientras se mueve un control. */
     external fun vista(s: Long, edicion: String, todo: Boolean, rapida: Int, b: ByteBuffer): Long
     /** Dónde están las fotos de las capas. */

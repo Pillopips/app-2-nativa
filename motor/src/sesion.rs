@@ -1,10 +1,10 @@
 //! Una foto abierta: copia reducida para la vista previa, desenfoque para los efectos, y la exportación a tamaño completo por trozos.
-use crate::{azar, datos::datos, dream, edicion::{con_marco, en_lienzo, lienzo, Capa, Clase, Edicion, Tope}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{sello, Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, pincel::{self, Pincel}, polvo, red::{self, Carrera, Red}};
+use crate::{azar, datos::datos, dream, edicion::{con_marco, en_lienzo, lienzo, Capa, Clase, Edicion, Tope}, crudo::{self, Crudo}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{sello, Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, pincel::{self, Pincel}, polvo, red::{self, Carrera, Red}};
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 pub struct Sesion {
     g: &'static Gpu, pub w: u32, pub h: u32, pub p3: bool, datos_foto: std::sync::Arc<Vec<u8>>, proxy: Tex, medias: Vec<(u32, Tex)>, blur: Tex, mini: Option<Tex>, stats: [f32; 4], piel: f32,
-    luts: Vec<(String, Tex, Arc<Vec<u8>>)>, luna: Option<Option<Luna>>, senalada: Option<([f32; 2], Option<Luna>)>, ajustes_luna: Vec<(String, luna::Ajuste)>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_media: Looks, looks_mini: Looks, looks_capa: Looks, hornos: Vec<Hornos>, capas: Vec<(String, u64, Tex)>, debajo: Vec<(u64, Tex)>, fotos: Vec<(String, Tex)>, pincel: Option<Pincel>, ruidos: Ruidos, salidas: Vec<Tex>, carrera: Option<(Red, Vec<f32>, Carrera)>, polvos: Vec<(i64, Tex)>, pub reducida: bool,
+    luts: Vec<(String, Tex, Arc<Vec<u8>>)>, luna: Option<Option<Luna>>, senalada: Option<([f32; 2], Option<Luna>)>, ajustes_luna: Vec<(String, luna::Ajuste)>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_media: Looks, looks_mini: Looks, looks_capa: Looks, hornos: Vec<Hornos>, capas: Vec<(String, u64, Tex)>, debajo: Vec<(u64, Tex)>, fotos: Vec<(String, Tex)>, pincel: Option<Pincel>, ruidos: Ruidos, salidas: Vec<Tex>, carrera: Option<(Red, Vec<f32>, Carrera)>, polvos: Vec<(i64, Tex)>, pub reducida: bool, pub clase: u8,
 }
 /// Lo que una capa de filtro prepara por su cuenta, para no pisar lo de la foto.
 struct Hornos { grano: grano::Horno, dz: grano::Horno, dream: dream::Horno }
@@ -48,15 +48,20 @@ fn estadisticas(px: &[u8]) -> ([f32; 4], f32) {
 
 impl Sesion {
     /// `lado` = lado largo de la vista previa (según la pantalla).
-    pub fn abre(bytes: Vec<u8>, lado: u32) -> R<Sesion> { let f = foto::abre(&bytes)?; Self::de_foto(f, std::sync::Arc::new(bytes), lado) }
+    pub fn abre(bytes: Vec<u8>, lado: u32) -> R<Sesion> {
+        let bytes = Arc::new(bytes); if !crudo::es_raw(&bytes) { let f = foto::abre(&bytes)?; let m = (f.w, f.h); return Self::de_foto(f, m, 0, bytes, lado); }
+        // para verlo basta con revelarlo en pequeño, que es mucho más rápido; entero, al exportar
+        match Crudo::abre(bytes.clone()) { Ok(c) => { let (m, f) = (c.medidas(), c.pequena(lado)); drop(c); Self::de_foto(f, m, 1, bytes, lado) } Err(e) => { let f = foto::de_camara(&bytes).ok_or(e)?; let m = (f.w, f.h); Self::de_foto(f, m, 2, bytes, lado) } }
+    }
 
-    fn de_foto(f: Foto, bytes: std::sync::Arc<Vec<u8>>, lado: u32) -> R<Sesion> {
-        let g = gpu()?; let (f, reducida) = foto::cabe(f, g.max_tex); let long = f.w.max(f.h) as f32;
-        let tam = |m: f32| { let k = (m / long).min(1.); (((f.w as f32 * k).round() as u32).max(1), ((f.h as f32 * k).round() as u32).max(1)) };
-        let full = g.sube8(&f.px, f.w, f.h); let mut e = g.enc(); let (pw, ph) = tam(lado as f32); let proxy = g.tex(pw, ph); g.escala(&mut e, &full, &proxy, true, f.p3);
+    /// `m` = tamaño de la foto entera (`f` puede venir en pequeño). `clase` = 0, normal; 1, RAW; 2, un RAW que no se sabe leer (es el JPG de la cámara).
+    fn de_foto(f: Foto, m: (u32, u32), clase: u8, bytes: Arc<Vec<u8>>, lado: u32) -> R<Sesion> {
+        let g = gpu()?; let (f, mut reducida) = foto::cabe(f, g.max_tex); let mut m = m; while m.0.max(m.1) > g.max_tex { m = (m.0 / 2, m.1 / 2); reducida = true; } let long = m.0.max(m.1) as f32;
+        let tam = |k: f32| { let k = (k / long).min(1.); (((m.0 as f32 * k).round() as u32).max(1), ((m.1 as f32 * k).round() as u32).max(1)) };
+        let full = g.sube_foto(&f); let mut e = g.enc(); let (pw, ph) = tam(lado as f32); let proxy = g.tex(pw, ph); g.escala(&mut e, &full, &proxy, true, f.p3);
         g.envia(e); drop(full); let mut e = g.enc(); let (bw, bh) = tam(1024.); let base = g.tex(bw, bh); g.escala(&mut e, &proxy, &base, true, false); let blur = g.tex_mips(bw, bh); g.copia(&mut e, &base, &blur); g.mips(&mut e, &blur);
         let (sw, sh) = tam(96.); let s = g.tex(sw, sh); g.escala(&mut e, &proxy, &s, true, false); let (stats, piel) = g.lee8(e, &s, sw, sh, false, estadisticas)?;
-        Ok(Sesion { g, w: f.w, h: f.h, p3: f.p3, datos_foto: bytes, proxy, medias: vec![], blur, mini: None, stats, piel, luts: vec![], luna: None, senalada: None, ajustes_luna: vec![], persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_media: Default::default(), looks_mini: Default::default(), looks_capa: Default::default(), hornos: vec![], capas: vec![], debajo: vec![], fotos: vec![], pincel: None, ruidos: Default::default(), salidas: vec![], carrera: None, polvos: vec![], reducida })
+        Ok(Sesion { g, w: m.0, h: m.1, clase, p3: f.p3, datos_foto: bytes, proxy, medias: vec![], blur, mini: None, stats, piel, luts: vec![], luna: None, senalada: None, ajustes_luna: vec![], persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_media: Default::default(), looks_mini: Default::default(), looks_capa: Default::default(), hornos: vec![], capas: vec![], debajo: vec![], fotos: vec![], pincel: None, ruidos: Default::default(), salidas: vec![], carrera: None, polvos: vec![], reducida })
     }
 
     /// La tabla del filtro: en la gráfica y en números (los usa la cuenta de la luna).
@@ -132,7 +137,7 @@ impl Sesion {
     /// La foto de una capa. Si el archivo ya no está, nada: la capa no se pinta.
     fn la_foto(&mut self, n: &str) -> Option<Tex> {
         if let Some(i) = self.fotos.iter().position(|f| f.0 == n) { let f = self.fotos.remove(i); self.fotos.push(f.clone()); return Some(f.1); }
-        if !n.starts_with("capa-") || n.contains(['/', '\\']) || n.contains("..") { return None; } let d = FOTOS.lock().unwrap_or_else(|p| p.into_inner()).clone()?; let f = foto::cabe(foto::abre(&std::fs::read(d.join(n)).ok()?).ok()?, self.g.max_tex).0;
+        if !n.starts_with("capa-") || n.contains(['/', '\\']) || n.contains("..") { return None; } let d = FOTOS.lock().unwrap_or_else(|p| p.into_inner()).clone()?; let f = foto::cabe(foto::abre(&std::fs::read(d.join(n)).ok()?).ok()?.en8(), self.g.max_tex).0;
         let t = self.g.sube_niveles(f.px, f.w, f.h, 13); if self.fotos.len() > 5 { self.fotos.remove(0); } self.fotos.push((n.into(), t.clone())); Some(t)
     }
     /// Los números de las capas para el sombreador (LayerRun.make). `filtros` = lo que se ve en cada capa de filtro y qué parte del encuadre es.
@@ -295,7 +300,7 @@ impl Sesion {
         let mut er = e.clone(); if tipo.is_some() { er.pon("grain", 0.); } let lut = self.lut(e)?; let mut x = self.extra(&er, 1., de, marco)?; x.luna = self.numeros_luna(&er, lut.as_ref().map(|l| &l.1[..]))?; x.lut = lut.map(|l| l.0); x.vivos = self.p3 && tipo.is_none(); x.grano = self.pon_grano(&er, 1., de)?; self.con_tomas(e, &mut x)?; Ok((er, l, x, hecho))
     }
     fn por_trozos(&mut self, e0: &Edicion) -> R<(Vec<u8>, u32, u32)> {
-        let f = foto::cabe(foto::abre(&self.datos_foto)?, self.g.max_tex).0; let src = self.g.sube8(&f.px, f.w, f.h); drop(f); let g = self.g;
+        let f = if self.clase == 1 { Crudo::abre(self.datos_foto.clone())?.entera() } else { foto::abre(&self.datos_foto)? }; let f = foto::cabe(f, self.g.max_tex).0; let src = self.g.sube_foto(&f); drop(f); let g = self.g;
         let encima: Vec<Capa> = e0.capas.iter().filter(|c| c.pinta()).take(4).cloned().collect(); let mut filtros = vec![];
         for (i, c) in encima.iter().enumerate() { if c.clase == Clase::Filtro { let (e, tope) = Self::de_capa(c, e0).efectiva(); let (e, l, x, h) = self.prepara(&e, tope, De::Capa(i), false)?; let hecho = match h { Some(h) => Some(h.aparte(g)), None => None }; filtros.push(CapaLista { i, e, tope, l, x, hecho }); } } self.looks_capa.suelta();
         let (e, tope) = e0.efectiva(); let (er, l, x, hecho) = self.prepara(&e, tope, De::Foto, true)?; let (w, h) = (l.cw, l.ch);

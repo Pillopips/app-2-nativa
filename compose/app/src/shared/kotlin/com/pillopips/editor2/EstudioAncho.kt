@@ -112,7 +112,7 @@ class Mesa(val ambito: CoroutineScope) {
 }
 
 @Composable fun Acerca() { Texto("Editor 2 para ${if (Sistema.escritorio) "PC" else "Android"}", 17f, peso = FontWeight.Bold); val g by produceState("…") { value = withContext(Dispatchers.IO) { runCatching { Motor.nombre() }.getOrElse { it.message ?: "?" } } }
-    Texto("Versión ${Sistema.version}", 13f, C.apagado, m = Modifier.padding(top = 8.dp)); Texto("Tarjeta gráfica: $g", 13f, C.apagado, m = Modifier.padding(top = 4.dp), lineas = 2); Texto("Las fotos originales no se modifican nunca.", 13f, C.apagado, m = Modifier.padding(top = 4.dp)) }
+    Texto("Versión ${Sistema.version}", 13f, C.apagado, m = Modifier.padding(top = 8.dp)); Texto("Tarjeta gráfica: $g", 13f, C.apagado, m = Modifier.padding(top = 4.dp), lineas = 2); Texto("Las fotos originales no se modifican nunca.", 13f, C.apagado, m = Modifier.padding(top = 4.dp)); Texto("Los RAW los lee rawler, una biblioteca libre (LGPL 2.1): github.com/dnglab/dnglab", 12f, C.apagado, m = Modifier.padding(top = 4.dp), lineas = 2) }
 
 @Composable private fun Tirador(x: Float, min: Float, max: Float, m: Modifier, f: (Float) -> Unit) = Canvas(m.height(26.dp).pointerInput(min, max) { awaitEachGesture { val d = awaitFirstDown(); val r = 7.dp.toPx(); fun pon(p: Float) { f((min + (p - r) / (size.width - 2 * r) * (max - min)).coerceIn(min, max)) }; pon(d.position.x); while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; if (!c.pressed) break; pon(c.position.x); c.consume() } } }) {
     val r = 7.dp.toPx(); val y = size.height / 2; val p = r + (x - min) / (max - min) * (size.width - 2 * r); drawLine(D.pista, Offset(r, y), Offset(size.width - r, y), 2.dp.toPx(), StrokeCap.Round); drawLine(D.blanco, Offset(r, y), Offset(p, y), 2.dp.toPx(), StrokeCap.Round); drawCircle(D.panel, r + 3.dp.toPx(), Offset(p, y)); drawCircle(Color.White, r, Offset(p, y)) }
@@ -197,6 +197,7 @@ class Mesa(val ambito: CoroutineScope) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).aro(on, 0.dp, 3.dp).clip(RoundedCornerShape(4.dp)).background(C.alto)) {
             Estudio.minis[f.id]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }; if (h) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.07f)))
             val ed = f.edicion.value; if (!f.limpia) Box(Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 7.dp, vertical = 2.dp)) { Texto(ed.filtro?.let { Datos.todos[it]?.nombre } ?: "Editada", 11f, Color.White) }
+            if (f.raw) MarcaRaw(Modifier.align(Alignment.TopStart).padding(6.dp))
             if (on) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Color.White), Alignment.Center) { Dibujo(Dibujos.visto, 14.dp, D.negro, 2.6f) }
         }
         Texto(f.nombre, 12f, if (on) Color.White else D.apagado, m = Modifier.fillMaxWidth())

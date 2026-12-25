@@ -47,10 +47,10 @@ object Sistema {
     fun cargaMotor() = System.loadLibrary("editor2")
     fun carpeta(): File = app.filesDir
 
-    /** Lo que el motor no sabe abrir (HEIC…) lo abre Android y pasa ya en píxeles. */
+    /** Lo que no abre el motor (HEIC…) lo abre Android y pasa ya en píxeles. */
     fun prepara(b: ByteArray): ByteArray {
         val jpg = b.size > 3 && b[0] == 0xff.toByte() && b[1] == 0xd8.toByte(); val png = b.size > 4 && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte(); val webp = b.size > 12 && b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte()
-        if (jpg || png || webp) return b
+        if (jpg || png || webp || Motor.esRaw(b)) return b
         val p3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
         val bm = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(b))) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; d.setTargetColorSpace(p3) }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
         val o = ByteBuffer.allocate(16 + bm.width * bm.height * 4).order(ByteOrder.LITTLE_ENDIAN); o.put("E2PX".toByteArray()).putInt(bm.width).putInt(bm.height).putInt(if (bm.colorSpace == p3) 1 else 0); bm.copyPixelsToBuffer(o); bm.recycle(); return o.array()
@@ -64,6 +64,13 @@ object Sistema {
         val a = rememberCoroutineScope(); val l = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { us -> if (us.isNotEmpty()) a.launch { f(withContext(Dispatchers.IO) { us.mapNotNull { lee(it) } }) } }
         return { l.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
+    /** Los archivos del móvil: la galería no siempre enseña los RAW. Lo que no sea una foto se queda fuera. */
+    @Composable fun selectorArchivos(f: (List<Entrada>) -> Unit): () -> Unit {
+        val a = rememberCoroutineScope(); val l = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { us -> if (us.isNotEmpty()) a.launch { f(withContext(Dispatchers.IO) { us.mapNotNull { lee(it) }.map { e -> Entrada(e.nombre) { e.lee().also { if (!esFoto(it)) { dice("«${e.nombre}» no es una foto que Editor 2 pueda abrir"); error("no es una foto") } } } } }) } }
+        return { l.launch(arrayOf("image/*", "application/octet-stream")) }
+    }
+    private fun dice(t: String) = android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(app, t, android.widget.Toast.LENGTH_LONG).show() }
+    private fun esFoto(b: ByteArray) = Motor.esRaw(b) || BitmapFactory.Options().let { it.inJustDecodeBounds = true; BitmapFactory.decodeByteArray(b, 0, b.size, it); it.outWidth > 0 }
     @Composable fun selectorUna(f: (Entrada) -> Unit): () -> Unit {
         val a = rememberCoroutineScope(); val cf by rememberUpdatedState(f); val l = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) a.launch { withContext(Dispatchers.IO) { lee(u) }?.let { cf(it) } } }
         return { l.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }

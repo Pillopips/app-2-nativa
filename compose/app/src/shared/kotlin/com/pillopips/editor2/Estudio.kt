@@ -23,9 +23,13 @@ import java.util.UUID
 /** Una foto que llega: los bytes se leen al guardarla, no antes (una carpeta entera no cabe en memoria). `carpeta` = la carpeta del PC de la que viene. */
 class Entrada(val nombre: String, val carpeta: String? = null, val fecha: Long = 0, val lee: () -> ByteArray)
 /** `fecha` = cuándo se hizo la foto, como 20261224183000 (0 = sin mirar). */
+/** Las terminaciones de los RAW. */
+val RAWS = listOf("dng", "cr2", "cr3", "nef", "nrw", "arw", "sr2", "srf", "raf", "orf", "rw2", "rwl", "pef", "srw", "3fr", "fff", "iiq", "erf", "mrw", "dcr", "kdc", "mef", "mos")
+
 class FotoGuardada(val id: String, val nombre: String, edicion: Edicion, carpeta: String? = null, var fecha: Long = 0) { var edicion = mutableStateOf(edicion); var carpeta by mutableStateOf(carpeta)
     /** ¿Lleva algo pintado con el pincel? (va en su propio archivo) */
     var pintada by mutableStateOf(false)
+    val raw = nombre.substringAfterLast('.', "").lowercase() in RAWS
     /** Tal como se importó. */
     val limpia get() = edicion.value.limpia && !pintada }
 class Formula(val nombre: String, val edicion: Edicion)

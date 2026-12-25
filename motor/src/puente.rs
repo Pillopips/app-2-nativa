@@ -34,12 +34,15 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_abre(mut env: JNIEnv, _o
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_cierra(_env: JNIEnv, _o: JObject, s: jlong) { if s != 0 { drop(unsafe { Box::from_raw(s as *mut S) }); } }
 
-/// Ancho, alto, 1 si es P3 y 1 si se ha tenido que reducir.
+/// Ancho, alto, 1 si es P3, 1 si se ha tenido que reducir y qué es (0, foto normal; 1, RAW; 2, el JPG de la cámara de un RAW que no se sabe leer).
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_medidas(env: JNIEnv, _o: JObject, s: jlong) -> jfloatArray {
-    let Ok(s) = unsafe { ses(s) }.lock() else { return null_mut() }; let v = [s.w as f32, s.h as f32, s.p3 as i32 as f32, s.reducida as i32 as f32];
-    env.new_float_array(4).and_then(|a| env.set_float_array_region(&a, 0, &v).map(|_| a.into_raw())).unwrap_or(null_mut())
+    let Ok(s) = unsafe { ses(s) }.lock() else { return null_mut() }; let v = [s.w as f32, s.h as f32, s.p3 as i32 as f32, s.reducida as i32 as f32, s.clase as f32];
+    env.new_float_array(5).and_then(|a| env.set_float_array_region(&a, 0, &v).map(|_| a.into_raw())).unwrap_or(null_mut())
 }
+/// ¿Es un RAW? Basta con el principio del archivo.
+#[no_mangle]
+pub extern "system" fn Java_com_pillopips_editor2_Motor_esRaw(env: JNIEnv, _o: JObject, b: JByteArray) -> jboolean { env.convert_byte_array(&b).map_or(false, |v| crate::crudo::es_raw(&v)) as jboolean }
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_vista(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString, todo: jboolean, rapida: jint, b: JByteBuffer) -> jlong {
     let _t = Trabajo::nuevo(); let j = texto(&mut env, &ed).unwrap_or_default(); let e2 = unsafe { env.unsafe_clone() };

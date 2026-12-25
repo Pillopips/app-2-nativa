@@ -167,6 +167,11 @@ impl Gpu {
         self.escribe(&t, px, 4, w, h);
         t
     }
+    /// La foto entera, con los bits por color que traiga.
+    pub fn sube_foto(&self, f: &crate::foto::Foto) -> Tex {
+        use crate::foto::Hondo; let t = self.tex_n(f.w, f.h, 1, 1, match f.hondo { Hondo::Ocho => TextureFormat::Rgba8Unorm, Hondo::Diez => TextureFormat::Rgb10a2Unorm, Hondo::Medio => F16 });
+        self.escribe(&t, &f.px, f.hondo.bytes() as u32, f.w, f.h); t
+    }
     pub fn escribe(&self, t: &Tex, px: &[u8], bpp: u32, w: u32, h: u32) {
         // por franjas: así no hace falta otra copia entera de la foto en memoria
         let filas = (32 << 20) / (w * bpp).max(1); let filas = filas.clamp(1, h);

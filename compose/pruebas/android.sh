@@ -31,4 +31,12 @@ adb logcat -d > /tmp/antes.txt; adb logcat -c; adb shell am force-stop $P; adb s
 for i in $(seq 1 60); do sleep 5; adb logcat -d -s System.out | grep -qE "EDITOR2-(FIN|FALLO)" && break; done
 sleep 25; T AGA2; sleep 6; T Herramientas; sleep 2; read X Y <<< "$(B Exposición)"; for i in 1 2 3 4; do [ -n "$(B Luna)" ] && break; adb shell input swipe 900 $Y 300 $Y 500; sleep 1; done; T Luna; C luna-control 4
 read X Y <<< "$(B Luna)"; adb shell input swipe 400 $((Y-230)) 900 $((Y-230)) 1500; C luna-al-12 5; adb shell input tap 540 1500; C luna-ahi-no 3; adb shell input tap 777 590 & C luna-tocada 1; C luna-tocada-2 0; wait
+# un RAW: la app lo abre, se le suben las sombras y se guarda; después, el botón de Archivos
+if [ -s raw.nef ]; then
+adb push raw.nef /data/local/tmp/raw.nef; adb shell chmod 644 /data/local/tmp/raw.nef; adb shell "run-as $P cp /data/local/tmp/raw.nef files/raw.nef"
+adb logcat -d >> /tmp/antes.txt; adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --es prueba raw.nef
+for i in $(seq 1 60); do sleep 5; adb logcat -d -s System.out > /tmp/l.txt; grep -qE "EDITOR2-(FIN|FALLO)" /tmp/l.txt && break; done; sed -n '/EDITOR2/,$p' /tmp/l.txt >> sal/medida.txt
+C raw-editor 25; adb shell dumpsys meminfo $P | grep -E "TOTAL|Native Heap|Graphics" >> sal/medida.txt; T Herramientas; sleep 1; T Exposición; sleep 2; read X Y <<< "$(B Exposición)"; adb shell input swipe 540 $((Y-140)) 700 $((Y-140)) 1500; C raw-exposicion 8
+adb logcat -d >> /tmp/antes.txt; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; C raw-estudio 12; T "Archivos y RAW"; C raw-archivos 5
+fi
 cat sal/medida.txt; (cat /tmp/antes.txt; adb logcat -d) | grep -vE 'androidemu' | grep -E "AndroidRuntime|FATAL|DEBUG  :|editor2|EDITOR2|GPU:" | tail -60

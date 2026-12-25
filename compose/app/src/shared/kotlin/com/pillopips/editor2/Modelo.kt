@@ -42,7 +42,7 @@ class Modelo(val foto: FotoGuardada) {
         var s = 0L
         try {
             s = Motor.abre(Sistema.prepara(Estudio.original(foto).readBytes()), Sistema.ladoVista); val m = Motor.medidas(s); ancho = m[0].toInt(); alto = m[1].toInt()
-            original = pinta { Motor.vista(s, Edicion().paraMotor(), true, 0, it) }; Estudio.mascara(foto)?.let { Motor.ponMascara(s, it) }; ocupado = false; aviso = "$ancho × $alto"; pide()
+            original = pinta { Motor.vista(s, Edicion().paraMotor(), true, 0, it) }; Estudio.mascara(foto)?.let { Motor.ponMascara(s, it) }; ocupado = false; aviso = when (m[4].toInt()) { 1 -> "RAW · $ancho × $alto"; 2 -> "Este RAW no se puede leer: es el JPG de la cámara"; else -> "$ancho × $alto" }; pide()
             var fina: Pedido? = null; var lento = 0L; var medio = 0L; var medida: String? = null; var queda = true      // fina = lo último se ha enseñado a la mitad y falta a su tamaño
             while (true) {
                 var p: Pedido? = null; var t: ((Long) -> Unit)? = null; var mi: String? = null; var afina = false; var busca = false

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +48,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun PantallaEstudio(importa: (List<Entrada>) -> Unit, abre: (FotoGuardada) -> Unit) {
-    var sel by remember { mutableStateOf(setOf<String>()) }; var info by remember { mutableStateOf(false) }; val elige = Sistema.selector(importa)
+    var sel by remember { mutableStateOf(setOf<String>()) }; var info by remember { mutableStateOf(false) }; val elige = Sistema.selector(importa); val archivos = Sistema.selectorArchivos(importa)
     Sistema.Atras(sel.isNotEmpty()) { sel = emptySet() }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {
@@ -63,12 +64,17 @@ import kotlinx.coroutines.withContext
                     Box(Modifier.aspectRatio(0.75f).background(C.alto).combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { marca() }) { if (sel.isEmpty()) abre(f) else marca() }) {
                         Estudio.minis[f.id]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         if (!f.limpia) Icono("i-adjust", 16.dp, Color.White, 2f, Modifier.align(Alignment.BottomStart).padding(8.dp))
+                        if (f.raw) MarcaRaw(Modifier.align(Alignment.TopStart).padding(7.dp))
                         if (on) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).border(3.dp, Color.White)) { Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(Color.White), Alignment.Center) { Icono("i-check", 16.dp, Color.Black, 2.4f) } }
                     }
                 }
             }
         }
+        if (!Sistema.escritorio) Box(Modifier.align(Alignment.BottomEnd).padding(end = 96.dp, bottom = 30.dp).height(48.dp).clip(CircleShape).background(C.alto3).toca(f = archivos).padding(horizontal = 18.dp), Alignment.Center) { Texto("Archivos y RAW", 14f, peso = FontWeight.SemiBold) }
         Box(Modifier.align(Alignment.BottomEnd).padding(24.dp).size(60.dp).clip(CircleShape).background(C.alto3).toca(f = elige), Alignment.Center) { Icono("i-plus", 28.dp) }
     }
     if (info) Hoja({ info = false }) { Acerca() }
 }
+
+/** La marca de los RAW en la galería. */
+@Composable fun MarcaRaw(m: Modifier) = Box(m.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 5.dp, vertical = 2.dp)) { Texto("RAW", 10f, Color.White, FontWeight.Bold) }
