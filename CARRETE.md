@@ -2,7 +2,7 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (24-12-2026):** las pruebas del motor 4 le convencieron y pidió construir ya una app de prueba. **Hecha la 0.1** (`carrete/app/`). Se espera a que la pruebe en su iPhone.
+**Ahora (25-12-2026):** probó la 0.1 en su iPhone 14 Pro: «divertida, pero falta mucho trabajo»: desenfoques rarísimos, colores mal o muy quemados, no quiere que la compacta falle (sí le gusta imitar las imperfecciones) y pidió zoom. **Hecha la 0.2** con todo eso. Se espera a que la pruebe.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/carrete-latest/Carrete.ipa (se instala con Sideloadly; es otra app: `com.pillopips.carrete`)
 - Pruebas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP (14 fotos en grande, prueba a ciegas con Gold 200 real, microscopio)
@@ -17,11 +17,21 @@ Idea del usuario: elegir carrete y número de fotos, ver al disparar una prueba 
 
 - **Pantallas** (SwiftUI, iOS 17): cámara (ventanilla con el carrete puesto y lo que queda, exposición, flash, prueba rápida 2 s tras disparar), poner carrete (13 películas; compacta, réflex o desechable; 6, 12, 24 o 36), carretes, tira de negativos mientras revela, copias, y foto en grande con «Mantén: digital».
 - **`Motor/`**: el motor 4 en C++ (`motor.cpp`, `base.hpp`), sin librerías. Contra el de Python, sin azar: diferencia de color media 0,2-0,5 en las 13 películas; el grano mide lo mismo. Los números de cada película, en `Resources/peliculas.bin` (los saca `pruebas/exporta.py`). Si se toca el motor en Python: volver a exportar y pasar `pruebas/compara.py`.
-- **Disparo** (`Visor.swift`): gran angular. RAW Bayer de una sola toma y a media exposición (para no quemar luces); con la réflex, ProRAW de 48 MP, porque el 50 mm solo usa la mitad del encuadre. Si el RAW falla, foto normal. La luz de la escena sale de los datos de la foto; la distancia enfocada, de las notas del iPhone.
+- **Disparo** (`Visor.swift`): gran angular o tele, según la focal. ProRAW si el iPhone lo tiene; si no, RAW Bayer de una sola toma y a media exposición (para no quemar luces). Si el RAW falla, foto normal. La luz de la escena sale de los datos de la foto; la distancia, de la cara o, si no hay, de las notas del iPhone.
 - **Revelado** (`Revelado.swift`): original → luz lineal (`CIRAWFilter` sin curva) → distancias (Depth Anything V2 Small de Apple, lo baja GitHub al compilar) → motor. Foto a foto; si se sale de la app, sigue por donde iba. En segundo plano no empieza fotos: iOS no deja usar la gráfica.
 - **GitHub** (`.github/workflows/carrete.yml`): cada cambio en `carrete/app/` compila, revela un carrete en un iPhone simulado (`pruebas/simulador.sh`), publica el IPA y deja capturas y registro en la rama `carrete-pruebas`. Con «[solo prueba]» en el mensaje no publica.
-- **Sin comprobar** (el simulador no tiene cámara): disparo RAW, flash, enfoque al tocar, foto tumbada, distancias reales, tiempo y calor en el iPhone. En el simulado, 50-85 s por foto.
+- **Sin comprobar** (el simulador no tiene cámara): ProRAW a 12 y 48 MP, cambio al tele, pellizco, flash. En el iPhone 14 Pro la 0.1 tardaba 20-28 s por foto; en el simulado, 60-90 s.
 - Un JPG ya retocado sale más duro que un RAW (pasaba igual en Python).
+
+## La 0.2: qué fallaba y qué se cambió (`carrete/motor5/`, con su LEEME)
+- **Desenfoque**: la réflex enfocaba al centro (la cortina, no la persona) y la compacta tenía error de enfoque a propósito. Ahora se busca a la persona (Vision: caras y recorte), su distancia sale del tamaño de la cara, dentro de una persona casi no hay diferencia de foco y el desenfoque tiene tope. Además, si se tocaba para enfocar, el iPhone se quedaba clavado a esa distancia en las fotos siguientes (`sueltaFoco`). La compacta ya no falla ni en foco ni en luz: le quedan grano, esquinas blandas, reflejos y motas.
+- **Quemado**: (1) el motor daba por recortado el trozo más claro de cualquier cielo y lo reventaba a parches blancos; ahora solo si los puntos se amontonan en el tope del sensor (`luces`). (2) La copia se aclaraba sin mirar la cara; ahora manda la cara, y las sombras se abren aparte (`noritsu`).
+- **Color**: los frenos entre capas estaban a un cuarto de lo real. Se ajustaron con negativos de verdad y se probó en fotos no vistas (error en densidad): Gold 0,041 → 0,036; Portra 0,041 → 0,024; UltraMax 0,037 → 0,033; CineStill 0,057 → 0,039. Lo que ve cada capa sale ahora del espectro de cada color, no de una matriz.
+- **Escáner** contra copias Noritsu reales del mismo negativo: Portra 400 casi igual en tono y color; Fujifilm 400 salía magenta y ahora usa la física de UltraMax (se fabrican en EE. UU.; que sean la misma película es lo que dice la gente, no Fuji).
+- **iPhone 14 Pro**: su RAW se llena al 86 %. El HEIC trae unas 1,2 veces más contraste y 1,5 más color que la luz real (medido en una sola escena); se deshace en `carrete_desmovil`.
+- **ProRAW** en los Pro (varias tomas, más margen): 12 MP, y 48 MP cuando se recorta mucho (desde unos 43 mm sin tele). Pesan: unos 25 y 75 MB por foto; se pueden borrar los originales desde el menú del carrete.
+- **Zoom**: compacta de 35 a 105 mm seguido (botones o pellizco), y al alargarlo pierde luz como las de verdad (f/3,5 → f/9,4). Réflex con objetivos de 35, 50, 85 y 135 mm. La desechable, fija. A partir de 77 mm entra el tele del iPhone.
+- `Foto.focal` y `Foto.toque` son optativos para que se sigan abriendo los carretes de la 0.1.
 
 ## Motor 4 (`carrete/motor4/`, usa también lo de `motor3/`)
 1. **`escenas.py`**: la luz de partida. RAW tal cual. A la foto de móvil se le deshace antes el HDR (mapa de ganancia) y la nitidez (`desmovil`).

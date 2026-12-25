@@ -65,10 +65,10 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
             if salida.isAppleProRAWSupported {
                 let grande = { (x: AVCaptureDevice.Format) in x.supportedMaxPhotoDimensions.contains { $0.width >= 8000 } }
                 if !grande(d.activeFormat), let g = d.formats.first(where: { grande($0) && CMVideoFormatDescriptionGetDimensions($0.formatDescription).width >= 4000 }), (try? d.lockForConfiguration()) != nil { d.activeFormat = g; d.unlockForConfiguration() }
-                salida.isAppleProRAWEnabled = true
+                if let e = intenta({ self.salida.isAppleProRAWEnabled = true }) { print("SIN PRORAW", e) }
             }
             let m = d.activeFormat.supportedMaxPhotoDimensions.sorted { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }
-            if let x = salida.isAppleProRAWEnabled ? m.last : (m.last { $0.width <= 4100 } ?? m.first) { salida.maxPhotoDimensions = x }
+            if let x = salida.isAppleProRAWEnabled ? m.last : (m.last { $0.width <= 4100 } ?? m.first) { if let e = intenta({ self.salida.maxPhotoDimensions = x }) { print("SIN TAMAÑO", e) } }
             salida.maxPhotoQualityPrioritization = .quality
         }
         sesion.commitConfiguration()
@@ -87,6 +87,19 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
             guard let d = self.disp, (try? d.lockForConfiguration()) != nil else { return }
             if d.isFocusPointOfInterestSupported, d.isFocusModeSupported(.autoFocus) { d.focusPointOfInterest = p; d.focusMode = .autoFocus }
             if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = p; d.exposureMode = .continuousAutoExposure }
+            d.unlockForConfiguration()
+        }
+    }
+
+    /// Tras la foto, o si cambia lo que hay delante, vuelve a enfocar y medir sola: si no, el iPhone se queda clavado a la última distancia.
+    func sueltaFoco() {
+        cola.async {
+            guard let d = self.disp, (try? d.lockForConfiguration()) != nil else { return }
+            let medio = CGPoint(x: 0.5, y: 0.5)
+            if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = medio }
+            if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+            if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = medio }
+            if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
             d.unlockForConfiguration()
         }
     }

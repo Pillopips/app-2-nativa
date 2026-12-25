@@ -40,6 +40,8 @@ struct PantallaCamara: View {
         .task { if let x = Prueba.env["PRUEBA_FOCAL"].flatMap(Double.init) { try? await Task.sleep(for: .seconds(4)); focal = x } }
         #endif
         .onChange(of: focal) { _, f in foco = nil; ojo.pon(focal: f) }
+        .onChange(of: foco) { _, p in if p == nil { ojo.sueltaFoco() } }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceSubjectAreaDidChangeNotification"))) { _ in foco = nil }
         .onChange(of: visible) { _, v in if v { arranca() } else { ojo.para() } }
         .onChange(of: fase) { _, f in if f == .active, visible { arranca() } else if f == .background { ojo.para() } }
         .onChange(of: r?.id) { _, _ in flash = r?.camara == "desechable"; comp = 0; focal = r?.cam.focal ?? 35; if visible { arranca() } }
