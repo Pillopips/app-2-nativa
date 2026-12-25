@@ -54,7 +54,7 @@ enum Prueba {
             carretes.wrappedValue = true; if let r = a.rollos.last { ruta.wrappedValue = [r.id] }
         }
         if modo == "camara" || modo == "carretes" { if a.puesto == nil { a.pon(.de("gold200"), .de("compacta"), 24); if let r = a.puesto { for u in fotos.prefix(3) { if let d = try? Data(contentsOf: u) { a.expon(Traida.foto(d), original: d, en: r.id) } } } } }
-        if modo == "objetivos" { if let r = a.puesto { a.borra(r.id) }; a.pon(.de("cinestill800t"), .de("reflex"), 12) }
+        if modo == "objetivos" { if let r = a.puesto { a.borra(r.id) }; a.pon(.de("cinestill800t"), .de(env["PRUEBA_CAM"] ?? "reflex"), 12) }
         if modo == "blancos" { // el mismo RAW con el blanco de la foto, el de antes y el del sol
             for u in fotos where u.pathExtension == "dng" { var f = Foto(); f.raw = true
                 if let e = Luz.abre(u, f, lado: 900), let d = Luz.digital(e, lado: 900) { _ = Luz.guarda(d, Almacen.raiz.appendingPathComponent("blanco-\(env["PRUEBA_BLANCO"] ?? "sol")-\(u.deletingPathExtension().lastPathComponent).jpg"), calidad: 0.9) }

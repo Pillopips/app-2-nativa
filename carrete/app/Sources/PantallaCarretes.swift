@@ -15,7 +15,8 @@ struct PantallaCarretes: View {
         NavigationStack(path: $ruta) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline) { Text("Carretes").font(.titulo(40)); Spacer(); Button(action: volver) { Label("Cámara", systemImage: "camera").font(.system(size: 16, weight: .semibold)).frame(minHeight: 44) } }.padding(.top, 8).padding(.bottom, 14)
+                    HStack(alignment: .firstTextBaseline) { Text("Carretes").font(.titulo(40)); Spacer(); Button(action: volver) { Label("Cámara", systemImage: "camera").font(.system(size: 16, weight: .semibold)).frame(minHeight: 44) } }.padding(.top, 8)
+                    Text("Carrete \(Version.corta) (\(Version.numero))").font(.system(size: 14)).foregroundStyle(Color.tenue).padding(.bottom, 14)
                     if let r = alm.puesto { puesto(r) } else { Button("Poner un carrete") { nuevo = true }.buttonStyle(BotonLleno()).padding(.bottom, 8) }
                     let otros = alm.rollos.filter(\.cerrado)
                     if !otros.isEmpty { Text("Gastados").font(.titulo(22)).padding(.top, 30).padding(.bottom, 2) }
@@ -250,7 +251,7 @@ struct PantallaFoto: View {
                 }.padding(.horizontal, 6)
                 TabView(selection: $foto) { ForEach(r.fotos.filter(\.revelada)) { q in Lupa(url: Almacen.archivo(rollo, q.id, digital && q.id == foto ? "digital.jpg" : "jpg")).tag(q.id) } }.tabViewStyle(.page(indexDisplayMode: .never))
                 VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) { Text(digital ? "La foto del móvil" : r.peli.nombre).font(.titulo(24)); Text(digital ? "Como la habría hecho el iPhone, sin película" : "\(r.cam.nombre), \(Int((f.focal ?? r.cam.focal).rounded())) mm. \(f.ficha)").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true) }
+                    VStack(alignment: .leading, spacing: 2) { Text(digital ? "La foto del móvil" : r.peli.nombre).font(.titulo(24)); Text(digital ? "Como la habría hecho el iPhone, sin película" : "\(r.cam.nombre), \(Int((f.focal ?? r.cam.focal).rounded())) mm\(f.suelto == true ? " con el zoom" : ""). \(f.ficha)\(f.version.map { ". Revelada con la " + $0 } ?? "")").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true) }
                     HStack(spacing: 10) {
                         Button(f.enFotos ? "Guardada" : "Guardar") { Task { aviso = await Guardar.en(r, [f]) } }.buttonStyle(BotonLleno(fondo: .white, letra: .tinta)).disabled(f.enFotos).opacity(f.enFotos ? 0.55 : 1)
                         Text("Mantén: digital").font(.system(size: 17, weight: .medium)).frame(maxWidth: .infinity, minHeight: 52).overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.4), lineWidth: 1)).contentShape(Rectangle())

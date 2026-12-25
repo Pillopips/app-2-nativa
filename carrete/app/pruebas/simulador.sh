@@ -3,7 +3,9 @@ mkdir -p fotos sal; T=https://raw.githubusercontent.com/immich-app/test-assets/m
 pip3 install --break-system-packages -q pillow 2>/dev/null || pip3 install -q pillow
 python3 tools/looks/fotos_reales.py libres; echo
 curl -sfL -o fotos/1.dng $T/Apple/iPhone_15_Pro/Apple_iPhone15_pro_jpegxl_linear_no_opcodes.dng; curl -sfL -o fotos/2.cr2 $T/Canon/EOS_70D.CR2
-for x in 3:jersey 4:skate 5:rio 6:coche; do sips -s format jpeg -s formatOptions 95 libres/${x#*:}.png --out fotos/${x%%:*}.jpg > /dev/null; done
+for x in 3:jersey 4:skate; do sips -s format jpeg -s formatOptions 95 libres/${x#*:}.png --out fotos/${x%%:*}.jpg > /dev/null; done
+H=https://raw.githubusercontent.com/Seag011/ImageSharp.Heif/HEAD/tests/Heif.TestData.Sources/Zenodo      # un río lejano y una mosca a medio metro: el enfoque
+curl -sfL -o fotos/5.heic $H/Forest-23219291/Samples/iPhone-15-18.6.2.heic; curl -sfL -o fotos/6.heic $H/Butterfly-14227327/Samples/iPhone-14-Pro-17.5.1.heic
 curl -sfL -o fotos/7.dng https://raw.githubusercontent.com/volam22/EE513-Project-2/HEAD/repro_data/IMG_5488.DNG
 sips -s format jpeg -s formatOptions 95 libres/palmeras.png --out visor.jpg > /dev/null; ls -la fotos
 B=com.pillopips.carrete; ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
@@ -12,7 +14,6 @@ foto() { xcrun simctl io $ID screenshot /tmp/$1.png > /dev/null 2>&1; sips -s fo
 abre() { xcrun simctl terminate $ID $B 2>/dev/null; SIMCTL_CHILD_PRUEBA_FOTOS=$PWD/fotos SIMCTL_CHILD_PRUEBA_VISOR=$PWD/visor.jpg SIMCTL_CHILD_PRUEBA_MODO=$1 SIMCTL_CHILD_PRUEBA_ROLLOS=$2 SIMCTL_CHILD_PRUEBA_FOCAL=$3 SIMCTL_CHILD_PRUEBA_BLANCO=$4 xcrun simctl launch --stdout=$PWD/sal/$1.log --stderr=$PWD/sal/$1.err $ID $B; }
 abre nada; sleep 8; foto 0-sin-carrete
 abre nuevo; sleep 6; foto 1-nuevo
-for b in foto viejo sol; do abre blancos "" "" $b; sleep 12; mv sal/blancos.log sal/blancos-$b.log; done; cp "$(xcrun simctl get_app_container $ID $B data)"/Documents/rollos/blanco-*.jpg sal/
 abre gasta "portra400:reflex"; for i in $(seq 1 90); do sleep 10; if [ $i = 13 ]; then foto 4-revelando; fi; tail -1 sal/gasta.log | grep -q "7/7" && break; done; foto 4-final
 abre copias; sleep 8; foto 5-copias
 abre foto; sleep 8; foto 6-foto
@@ -21,5 +22,6 @@ abre carretes; sleep 8; foto 3-carretes
 abre objetivos "" 85; sleep 12; foto 7-objetivos
 D=$(xcrun simctl get_app_container $ID $B data); n=0; for f in $(find "$D/Documents/rollos" -name "*.jpg" ! -name "*digital*" ! -name "*prueba*"); do n=$((n+1)); sips -s format jpeg -s formatOptions 85 --resampleHeightWidthMax 1800 "$f" --out sal/revelada-$n.jpg > /dev/null; [ $n = 1 ] && cp "$f" sal/entera.jpg; done
 P=$(find "$D/Documents/rollos" -name "*prueba.jpg" | head -1); [ -n "$P" ] && cp "$P" sal/prueba.jpg
+TEST_RUNNER_SALIDA=$PWD/sal TEST_RUNNER_PRUEBA_VISOR=$PWD/visor.jpg perl -e 'alarm 900; exec @ARGV' xcodebuild test -project carrete/app/Carrete.xcodeproj -scheme Carrete -configuration Debug -destination "platform=iOS Simulator,id=$ID" -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > zoom.log 2>&1; grep -E "ZOOM|error|Test Case|TEST" zoom.log | cut -c1-260 > sal/zoom.txt; tail -c 6000 zoom.log > sal/zoom.log
 ls ~/Library/Logs/DiagnosticReports/ | grep -i carrete | head; for c in $(ls ~/Library/Logs/DiagnosticReports/Carrete* 2>/dev/null | head -2); do head -c 12000 "$c" > sal/$(basename "$c").txt; done
 true

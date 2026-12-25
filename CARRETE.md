@@ -2,7 +2,7 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (25-12-2026):** probó la 0.1 en su iPhone 14 Pro: «divertida, pero falta mucho trabajo»: desenfoques rarísimos, colores mal o muy quemados, no quiere que la compacta falle (sí le gusta imitar las imperfecciones) y pidió zoom. **Hecha la 0.2** con todo eso. Se espera a que la pruebe.
+**Ahora (25-12-2026):** probó la 0.1 en su iPhone 14 Pro: «divertida, pero falta mucho trabajo»: desenfoques rarísimos, colores mal o muy quemados, no quiere que la compacta falle (sí le gusta imitar las imperfecciones) y pidió zoom. **Hecha la 0.2** con todo eso, y tras probarla, **la 0.3** (zoom variable, paisajes, versión a la vista). Se espera a que la pruebe.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/carrete-latest/Carrete.ipa (se instala con Sideloadly; es otra app: `com.pillopips.carrete`)
 - Pruebas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP (14 fotos en grande, prueba a ciegas con Gold 200 real, microscopio)
@@ -12,16 +12,21 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - C-41 es solo la idea que le llamó la atención, no el modelo a copiar. La referencia es la película real. No subir aquí sus capturas.
 - No usar el navegador en la nube si se puede evitar: pide permiso en cada paso.
 
-## Para la 0.3 (lo que ha pedido el usuario)
-- [ ] **Que la app diga qué versión es** (25-12-2026: «nada en la app te indica qué versión usamos»). A la vista en la pantalla de carretes, sin buscarla: «Carrete 0.3 (3)», leído de `CFBundleShortVersionString` y `CFBundleVersion`, nunca escrito a mano. Y guardar en cada foto con qué versión se reveló y enseñarlo en su ficha (campo optativo en `Foto`, para no romper los carretes anteriores): así se sabe si una copia es de la 0.1 o de la nueva.
-- [ ] Subir los dos números en `project.yml` en cada versión que se publique.
+## La 0.3 (25-12-2026): zoom variable, paisajes y versión a la vista
+- **Zoom a cualquier milímetro** (lo pidió: «zoom variable, ¿eso jode mucho la simulación?»; no: el motor calcula diafragma, tiempo, profundidad y nitidez para cualquier focal). Pellizcando en el visor o arrastrando el dedo por los botones. En la **réflex** los botones son objetivos fijos (f/1,8 a f/2,8) y al pellizcar se pone un zoom 35-135 f/3,5-4,5 (`Foto.suelto`, `CarreteAjustes.zoom`): menos fondo borroso, esquinas más blandas y algo más de velo.
+- Mientras se mueve el dedo no se salta al tele del iPhone, porque corta la imagen un momento: se salta al soltar, con un parpadeo (`Objetivo.pon`, `cambiando`).
+- **Paisajes** (preguntó: «¿y si hago un paisaje?»). Había un fallo: la distancia salía del dato 12 de las notas de Apple, y a un valle le pone 25 cm, así que podían salir borrosos. Con 54 fotos de iPhone (`motor5/hojaip.py`) se vio que vale la medida del enfoque (dato 56, en cm, si el 61 no es 0) y, si falta, la posición del objetivo (dato 47): `Distancias.delIPhone`. Se lee del original al revelar, así que «Revelar otra vez» también arregla las fotos viejas.
+- Orden para la distancia: cara → tamaño de la persona → lo que midió el iPhone → lejos. Si no se sabe nada, todo nítido.
+- Con el foco lejos, el programa cierra a f/8 si hay luz. Medido en cuatro paisajes: nitidez 100 % con la compacta, la réflex de 50 y la de 85 (antes, hasta un 69 % menos).
+- La ficha de cada foto dice a qué distancia enfocó y con qué versión se reveló. La versión sale arriba en «Carretes», leída de la app. **Subir los dos números de `project.yml` en cada versión.**
+- `PruebasUI/Zoom.swift`: dedos de verdad en el iPhone simulado (pellizcar, arrastrar y tocar).
 
 ## La app (`carrete/app/`)
 Idea del usuario: elegir carrete y número de fotos, ver al disparar una prueba que no es la calidad final, y que al acabar se revele entero tardando lo que haga falta.
 
 - **Pantallas** (SwiftUI, iOS 17): cámara (ventanilla con el carrete puesto y lo que queda, exposición, flash, prueba rápida 2 s tras disparar), poner carrete (13 películas; compacta, réflex o desechable; 6, 12, 24 o 36), carretes, tira de negativos mientras revela, copias, y foto en grande con «Mantén: digital».
 - **`Motor/`**: el motor 4 en C++ (`motor.cpp`, `base.hpp`), sin librerías. Contra el de Python, sin azar: diferencia de color media 0,2-0,5 en las 13 películas; el grano mide lo mismo. Los números de cada película, en `Resources/peliculas.bin` (los saca `pruebas/exporta.py`). Si se toca el motor en Python: volver a exportar y pasar `pruebas/compara.py`.
-- **Disparo** (`Visor.swift`): gran angular o tele, según la focal. ProRAW si el iPhone lo tiene; si no, RAW Bayer de una sola toma y a media exposición (para no quemar luces). Si el RAW falla, foto normal. La luz de la escena sale de los datos de la foto; la distancia, de la cara o, si no hay, de las notas del iPhone.
+- **Disparo** (`Visor.swift`): gran angular o tele, según la focal. ProRAW si el iPhone lo tiene; si no, RAW Bayer de una sola toma y a media exposición (para no quemar luces). Si el RAW falla, foto normal. La luz de la escena sale de los datos de la foto; la distancia, de la cara o, si no hay, de la medida de enfoque del iPhone.
 - **Revelado** (`Revelado.swift`): original → luz lineal (`CIRAWFilter` sin curva) → distancias (Depth Anything V2 Small de Apple, lo baja GitHub al compilar) → motor. Foto a foto; si se sale de la app, sigue por donde iba. En segundo plano no empieza fotos: iOS no deja usar la gráfica.
 - **GitHub** (`.github/workflows/carrete.yml`): cada cambio en `carrete/app/` compila, revela un carrete en un iPhone simulado (`pruebas/simulador.sh`), publica el IPA y deja capturas y registro en la rama `carrete-pruebas`. Con «[solo prueba]» en el mensaje no publica.
 - **Sin comprobar** (el simulador no tiene cámara): el recorte de personas (en el simulador sale vacío; si falla, se enfoca a la cara), ProRAW a 12 y 48 MP, cambio al tele, pellizco, flash. En el iPhone 14 Pro la 0.1 tardaba 20-28 s por foto; en el simulado, 60-90 s.

@@ -15,7 +15,10 @@ struct PantallaCamara: View {
     @State private var comp = 0.0
     @State private var foco: CGPoint?
     @State private var focal = 35.0
-    @State private var pinza: Double?
+    @State private var pinza: Double?            // focal al empezar a mover el zoom
+    @State private var suelto = false            // la réflex, con el zoom puesto en vez de un objetivo fijo
+    @GestureState private var pellizco = false
+    @GestureState private var arrastre = false
     @State private var tapado = false
     @State private var prueba: (UUID, UUID)?
     @State private var elegidas: [PhotosPickerItem] = []
@@ -39,12 +42,13 @@ struct PantallaCamara: View {
         #if targetEnvironment(simulator)
         .task { if let x = Prueba.env["PRUEBA_FOCAL"].flatMap(Double.init) { try? await Task.sleep(for: .seconds(4)); focal = x } }
         #endif
-        .onChange(of: focal) { _, f in foco = nil; ojo.pon(focal: f) }
+        .onChange(of: focal) { _, f in foco = nil; ojo.pon(focal: f, moviendo: pellizco || arrastre) }
+        .onChange(of: pellizco || arrastre) { _, m in if !m { pinza = nil; ojo.pon(focal: focal) } }
         .onChange(of: foco) { _, p in if p == nil { ojo.sueltaFoco() } }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceSubjectAreaDidChangeNotification"))) { _ in foco = nil }
         .onChange(of: visible) { _, v in if v { arranca() } else { ojo.para() } }
         .onChange(of: fase) { _, f in if f == .active, visible { arranca() } else if f == .background { ojo.para() } }
-        .onChange(of: r?.id) { _, _ in flash = r?.camara == "desechable"; comp = 0; focal = r?.cam.focal ?? 35; if visible { arranca() } }
+        .onChange(of: r?.id) { _, _ in flash = r?.camara == "desechable"; comp = 0; suelto = false; focal = r?.cam.focal ?? 35; if visible { arranca() } }
         .onChange(of: lab.ultima?.foto) { _, _ in
             guard let u = lab.ultima, let q = r ?? alm.rollo(u.rollo), u.rollo == q.id, visible else { return }
             withAnimation(.easeOut(duration: 0.2)) { prueba = (u.rollo, u.foto) }
@@ -69,7 +73,7 @@ struct PantallaCamara: View {
                     .foregroundStyle(flash ? Color.hex(0xF2B45A) : .white).accessibilityLabel(flash ? "Quitar el flash" : "Poner el flash")
             } else { Color.clear.frame(width: 48, height: 48) }
             Spacer()
-            if let r { VStack(spacing: 1) { Text(r.peli.nombre).font(.titulo(18)); Text("\(r.cam.nombre), \(Int(focal.rounded())) mm").font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)) } }
+            if let r { VStack(spacing: 1) { Text(r.peli.nombre).font(.titulo(18)); Text("\(r.cam.nombre), \(suelto ? "zoom a " : "")\(Int(focal.rounded())) mm").font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)) } }
             Spacer()
             if r != nil {
                 PhotosPicker(selection: $elegidas, maxSelectionCount: max(1, r?.quedan ?? 1), selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) { Image(systemName: "photo.badge.plus").font(.system(size: 19)).frame(width: 48, height: 48) }
@@ -94,35 +98,39 @@ struct PantallaCamara: View {
                 objetivos(r).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
                 if let p = prueba { laPrueba(p) }
                 if tapado { Color.black }
+                Color.black.opacity(ojo.cambiando ? 1 : 0).animation(.easeOut(duration: 0.12), value: ojo.cambiando).allowsHitTesting(false)
             } else { vacio }
         }.frame(width: t.width, height: t.height) }
         .foregroundStyle(.white)
         .frame(width: t.width, height: t.height).clipShape(RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
         .onTapGesture { p in toca(p, t) }
-        .simultaneousGesture(MagnifyGesture().onChanged { v in
-            guard let c = r?.cam, let menor = c.focales.min(), let mayor = c.focales.max(), mayor > menor else { return }
-            if pinza == nil { pinza = focal }
-            let x = min(max((pinza ?? focal) * v.magnification, menor), mayor)
-            if c.zoom { if c.focales.contains(where: { (focal - $0) * (x - $0) < 0 }) { UISelectionFeedbackGenerator().selectionChanged() }; focal = x }      // un toquecito al pasar por cada marca
-            else if let o = c.focales.min(by: { abs(log($0 / x)) < abs(log($1 / x)) }), o != focal { objetivo(o) }
-        }.onEnded { _ in pinza = nil })
+        .simultaneousGesture(MagnifyGesture().updating($pellizco) { _, s, _ in s = true }.onChanged { varia($0.magnification) })
+    }
+    /// Zoom a cualquier milímetro, pellizcando o arrastrando por los botones. En la réflex es como ponerle un zoom 35-135: menos luminoso que los fijos.
+    private func varia(_ veces: Double) {
+        guard let c = r?.cam, let menor = c.focales.min(), let mayor = c.focales.max(), mayor > menor else { return }
+        let desde = pinza ?? focal, x = min(max(desde * veces, menor), mayor)
+        if pinza == nil { pinza = desde; if !c.zoom, !suelto { suelto = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred() } }
+        if c.focales.contains(where: { (focal - $0) * (x - $0) < 0 }) { UISelectionFeedbackGenerator().selectionChanged() }      // un toquecito al pasar por cada marca
+        focal = x
     }
     /// El zoom de la compacta, o los objetivos de la réflex.
     @ViewBuilder private func objetivos(_ r: Rollo) -> some View {
         if r.cam.focales.count > 1 {
             let f = r.cam.focales.sorted(), puesto = f.last { $0 <= focal + 0.5 } ?? f[0]
             HStack(spacing: 2) { ForEach(f, id: \.self) { x in
-                Button { if r.cam.zoom { withAnimation(.easeInOut(duration: 0.35)) { focal = x } } else if x != focal { objetivo(x) } } label: {
+                Button { if r.cam.zoom { withAnimation(.easeInOut(duration: 0.35)) { focal = x } } else if x != focal || suelto { objetivo(x) } } label: {
                     Text("\(Int((x == puesto ? focal : x).rounded()))").font(.system(size: x == puesto ? 15 : 13, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(x == puesto ? Color.hex(0xF2B45A) : .white).frame(width: 46, height: 46)
                         .background { Circle().fill(.black.opacity(0.55)).padding(x == puesto ? 2 : 6) }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(r.cam.zoom ? "Zoom a \(Int(x)) milímetros" : "Objetivo de \(Int(x)) milímetros").accessibilityAddTraits(x == puesto ? .isSelected : [])
             } }
+            .highPriorityGesture(DragGesture(minimumDistance: 8).updating($arrastre) { _, s, _ in s = true }.onChanged { v in varia(exp(v.translation.width / 230 * log((f.last ?? 1) / f[0]))) })
         }
     }
     /// Cambiar de objetivo: el visor se queda a oscuras un momento.
     private func objetivo(_ x: Double) {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred(); tapado = true; focal = x
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred(); tapado = true; suelto = false; focal = x
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation(.easeOut(duration: 0.15)) { tapado = false } }
     }
     private func marcas(_ t: CGSize) -> some View { // las líneas de encuadre de un visor de verdad
@@ -196,7 +204,7 @@ struct PantallaCamara: View {
     private func dispara() {
         guard let r, r.quedan > 0, visible, !ojo.disparando else { if let r, r.quedan == 0 { acabado = r.id }; return }
         prueba = nil
-        var f = Foto(); f.comp = r.cam.enfoca ? comp : 0; f.focal = focal; f.recorte = min(1, ojo.base / focal)
+        var f = Foto(); f.comp = r.cam.enfoca ? comp : 0; f.focal = focal; f.suelto = suelto; f.recorte = min(1, ojo.base / focal)
         // el punto tocado, en la foto ya derecha
         if let p = foco { f.toque = true; let u = focoRel(p); (f.focoX, f.focoY) = post.angulo == 0 ? (u.y, 1 - u.x) : post.angulo == 180 ? (1 - u.y, u.x) : (u.x, u.y) }
         UIImpactFeedbackGenerator(style: .rigid).impactOccurred()

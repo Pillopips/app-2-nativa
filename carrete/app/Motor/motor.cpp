@@ -31,12 +31,15 @@ static Camara serie(const std::string &n) {
   if (n == "desechable") return {30, 10, 10, 1 / 100.f, 1 / 100.f, .7f, 42, 56, 30, -.030f, .026f, .065f, .006f, 0, .020f, 0, 0, true, .42f, false};
   if (n == "compacta") return {35, 3.5f, 16, 1 / 8.f, 1 / 500.f, 1.f, 17, 18, 11, -.014f, .011f, .022f, .0022f, 0, .015f, 0, 2, false, -1, false};
   return {50, 1.8f, 16, 1 / 15.f, 1 / 1000.f, 1.2f, 11, 8, 4, -.006f, .006f, .012f, .0010f, 0, .013f, 0, 6, false, -1, true}; }
-static Camara camara(const std::string &n, float focal) { // con el zoom o al cambiar de objetivo: menos luz, menos distorsión, y el pulso se nota más
-  Camara c = serie(n); if (c.fijo || focal <= 0) return c; float k = focal / c.f; c.f = focal; if (c.reflex) c.Nmin = focal < 60 ? 1.8f : focal < 100 ? 2.f : 2.8f; else c.Nmin = 3.5f * std::pow(k, .9f), c.Nmax = 22; c.barril *= k > 1 ? -.35f : 1.f; c.vin *= k > 1 ? .8f : 1.f; c.esq *= std::pow(k, .15f); return c; }
-static void programa(const Camara &c, float EV, float iso, Azar &z, bool sin, float &N, float &t, float &er) {
+static Camara camara(const std::string &n, float focal, bool zoom) { // con el zoom o al cambiar de objetivo: menos luz, menos distorsión, y el pulso se nota más
+  Camara c = serie(n); if (c.fijo || focal <= 0) return c; float k = focal / c.f; c.f = focal;
+  if (c.reflex && zoom) { // un zoom 35-135 f/3,5-4,5 de los 80: menos luz (y menos fondo borroso), esquinas más blandas, más velo, y pasa de barril a cojín
+    float t = cl(std::log(focal / 35) / std::log(135 / 35.f), 0, 1); c.Nmin = 3.5f + t; c.Nmax = 22; c.esq = 14 + 3 * t; c.astig = 13; c.ca = 7 + 2 * t; c.barril = -.018f + .028f * t; c.vin = 1.1f; c.velo = .010f; c.glow = .017f; c.fant = .0019f; return c; }
+  if (c.reflex) c.Nmin = focal < 60 ? 1.8f : focal < 100 ? 2.f : 2.8f; else c.Nmin = 3.5f * std::pow(k, .9f), c.Nmax = 22; c.barril *= k > 1 ? -.35f : 1.f; c.vin *= k > 1 ? .8f : 1.f; c.esq *= std::pow(k, .15f); return c; }
+static void programa(const Camara &c, float EV, float iso, Azar &z, bool sin, bool lejos, float &N, float &t, float &er) {
   if (c.fijo) { N = 10; t = 1 / 100.f; er = EV - (std::log2(N * N / t) - std::log2(iso / 100)); return; }
   float E = EV + std::log2(iso / 100), e0 = sin ? 0 : (float)z.n(0, c.fotom); double mejor = 1e30; N = 4; t = 1;
-  for (float n : {c.Nmin, 1.8f, 2.f, 2.8f, 4.f, 5.6f, 8.f, 11.f, 16.f, 22.f}) { if (n < c.Nmin - 1e-3 || n > c.Nmax + 1e-3) continue; double T = n * n / std::pow(2., E), ob = 1 / (c.f * 2.2), p = std::pow(std::max(0., std::log2(T / ob)), 2) + 1.3 * std::fabs(std::log2(n / (c.reflex ? 4 : 5.6))) + 20 * std::max(0., std::log2(c.tmin / std::max(T, 1e-6))); if (p < mejor) mejor = p, N = n, t = (float)T; }
+  for (float n : {c.Nmin, 1.8f, 2.f, 2.8f, 4.f, 5.6f, 8.f, 11.f, 16.f, 22.f}) { if (n < c.Nmin - 1e-3 || n > c.Nmax + 1e-3) continue; double T = n * n / std::pow(2., E), ob = 1 / (c.f * 2.2), p = std::pow(std::max(0., std::log2(T / ob)), 2) + 1.3 * std::fabs(std::log2(n / (lejos ? 8 : c.reflex ? 4 : 5.6))) + 20 * std::max(0., std::log2(c.tmin / std::max(T, 1e-6))); if (p < mejor) mejor = p, N = n, t = (float)T; }
   float t2 = cl(t, c.tmin, c.tmax); er = e0 + cl(std::log2(t2 / t), -.6f, .6f); t = t2; }
 static void luces(I3 &l) { // lo que el sensor recortó era más fuerte cuanto más adentro
   int w = l[0].w, h = l[0].h; float mx = std::max({maximo(l[0]), maximo(l[1]), maximo(l[2])}); if (mx > 1.6f || mx < .3f) return;
@@ -79,7 +82,7 @@ static void temblor(I3 &l, double lon, Azar &z) { // el pulso: un caminito
   int r = (int)std::ceil(mx) + 2, K = 2 * r + 1; Nuc k{K, V((size_t)K * K, 0)}; for (int j = 0; j < m; j++) { double u = (double)j / (m - 1) * (n - 1); int i = std::min((int)u, n - 2); double t = u - i, x = p[i][0] * (1 - t) + p[i + 1][0] * t, y = p[i][1] * (1 - t) + p[i + 1][1] * t; int ix = (int)std::floor(x), iy = (int)std::floor(y); float A = (float)(x - ix), B = (float)(y - iy); float *o = &k.k[(size_t)(r + iy) * K + r + ix]; o[0] += (1 - A) * (1 - B); o[1] += A * (1 - B); o[K] += (1 - A) * B; o[K + 1] += A * B; }
   P kp(K, K); for (int i = 0; i < K * K; i++) kp.d.get()[i] = k.k[i] / m; kp = G(kp, .5); memcpy(k.k.data(), kp.d.get(), sizeof(float) * K * K); for (auto &x : l) x = filtra(x, k); }
 static float dispara(I3 &l, const Camara &c, float EV, float iso, const P *q, const CarreteAjustes &A, Azar &z, CarreteFicha &F) {
-  int h = l[0].h, w = l[0].w; float um = 36000.f / std::max(h, w), N, t, er; bool sin = A.sin_azar; programa(c, EV, iso, z, sin, N, t, er); F.N = N; F.t = t; F.error_ev = er; F.foco_m = 0;
+  int h = l[0].h, w = l[0].w; float um = 36000.f / std::max(h, w), N, t, er; bool sin = A.sin_azar; programa(c, EV, iso, z, sin, A.foco_q > 0 && A.foco_q < .1f, N, t, er); F.N = N; F.t = t; F.error_ev = er; F.foco_m = 0;
   if (q) { float Q; if (c.fijo) Q = c.qf; else if (A.foco_q > 0) Q = A.foco_q; else { int y = (int)(A.foco_y * h), x = (int)(A.foco_x * w), r = std::max(8, w / 40); V v; for (int j = std::max(0, y - r); j < std::min(h, y + r); j++) for (int i = std::max(0, x - r); i < std::min(w, x + r); i++) v.push_back((*q)[j][i]); std::sort(v.begin(), v.end()); Q = v.empty() ? .3f : pct(v, 50); Q *= 1 + (sin ? 0 : (float)z.n(0, c.foco)); } desenfoca(l, *q, Q, c, N, um); F.foco_m = 1 / std::max(Q, 1e-3f); }
   if (!sin) temblor(l, std::min(15., c.f * 1e3 * std::fabs(z.n(c.pulso, c.pulso * .35)) * t) / um, z);
   float cx = (w - 1) / 2.f, cy = (h - 1) / 2.f; double R = std::hypot(cx, cy); auto r2 = [&](int y, int x) { float a = x - cx, b = y - cy; return (a * a + b * b) / (float)(R * R); };
@@ -195,7 +198,7 @@ static I3 escanea(const Peli &F, I3 &D, float um, const CarreteAjustes &A, Azar 
 // ---------- todo seguido
 int carrete_revela(const float *rgb, int w, int h, const float *cerca, const float *cara, int cw, int ch, const char *cam, const char *pel, const CarreteAjustes *pa, uint8_t **sal, int *sw, int *sh, CarreteFicha *fi, CarreteAviso aviso, void *quien) {
   CarreteAjustes A = *pa; Peli F; if (!peli(pel, F) || w < 16 || h < 16) return 0; CarreteFicha fic = {}; auto va = [&](float x, int f) { return !aviso || aviso(quien, x, f); }; if (!va(0, 0)) return 0;
-  Camara c = camara(cam, A.focal); Azar z(A.semilla), z2(A.semilla * 7919ull + 5); float um = 36000.f / std::max(w, h); I3 l = lee(rgb, w, h); if (F.luz < 5000 && !A.noche) matriz(l, tb(F.id + "/luz").data(), true);
+  Camara c = camara(cam, A.focal, A.zoom); Azar z(A.semilla), z2(A.semilla * 7919ull + 5); float um = 36000.f / std::max(w, h); I3 l = lee(rgb, w, h); if (F.luz < 5000 && !A.noche) matriz(l, tb(F.id + "/luz").data(), true);
   float e = std::exp2(mediov(l)); luces(l); for (auto &p : l) por(p, [e](float v) { return v * e; }); P q; if (cerca) { q = P(w, h); memcpy(q.d.get(), cerca, q.n() * 4); }
   float er = cl(dispara(l, c, A.ev, F.iso, cerca ? &q : nullptr, A, z, fic), -3, 3.6f); q.suelta(); if (!va(1, 0)) return 0;
   expone(F, l, er + A.comp, um, .45f); frena(F, l, um); if (!A.sin_azar) { P b = G(ruido(36, 24, A.semilla + 77), 3); float m = 1e-6f; for (int i = 0; i < 36 * 24; i++) m = std::max(m, std::fabs(b.d.get()[i])); b = cubica(b, w, h); for (auto &p : l) p = con(p, b, [m](float a, float b) { return a + .006f * b / m; }); } // el revelador no agita todo igual

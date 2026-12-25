@@ -18,6 +18,7 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
     private var ancha: AVCaptureDevice?, tele: AVCaptureDevice?, baseTele = 0.0
     @Published var denegado = false
     @Published var sinCamara = false
+    @Published var cambiando = false             // pasando de una lente del iPhone a otra
     @Published var fallo: String?
     @Published var disparando = false
     @Published var base = 24.0                    // focal equivalente del iPhone, por el ancho
@@ -36,12 +37,15 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
     private func toca48(_ r: Double) -> Bool { r < 0.56 }     // si se aprovecha poco del encuadre, hacen falta los 48 MP
 
     /// El zoom o el objetivo puesto: si hace falta, se pasa al tele del iPhone.
-    func pon(focal f: Double) {
+    /// Con el dedo aún moviéndose no se salta al tele, que corta la imagen un momento: se salta al soltar.
+    func pon(focal f: Double, moviendo: Bool = false) {
         cola.async {
-            self.focal = f
-            guard self.sesion.isRunning, self.disp !== self.elige(f) else { return }
-            if self.alAcabar != nil { self.cola.asyncAfter(deadline: .now() + 0.3) { if self.focal == f { self.pon(focal: f) } }; return }      // con una foto a medias no se cambia de cámara
+            self.focal = f; let d = self.elige(f)
+            guard self.sesion.isRunning, self.disp !== d, !(moviendo && d === self.tele) else { return }
+            if self.alAcabar != nil { self.cola.asyncAfter(deadline: .now() + 0.3) { if self.focal == f { self.pon(focal: f, moviendo: moviendo) } }; return }      // con una foto a medias no se cambia de cámara
+            DispatchQueue.main.async { self.cambiando = true }
             self.monta(f)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.cambiando = false }
         }
     }
     private func elige(_ f: Double) -> AVCaptureDevice? { if let t = tele, baseTele > 0, f >= baseTele * 0.985 { return t }; return ancha }
@@ -149,10 +153,8 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate 
         if let N = n(ex[kCGImagePropertyExifFNumber as String]), let t = n(ex[kCGImagePropertyExifExposureTime as String]), let i = n(ex[kCGImagePropertyExifISOSpeedRatings as String]), t > 0, i > 0, N > 0 {
             f.ev = log2(N * N / t) - log2(i / 100) - (mitad ? 1 : 0)
         }
-        // a qué distancia enfocó: lo apunta el iPhone en la foto; si no, se calcula por la posición del objetivo
-        let ma = p.metadata[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any]
-        if let r = ma?["12"] as? [NSNumber], case let m = r.map({ $0.doubleValue }).filter({ $0 > 0.03 && $0 < 1000 }), !m.isEmpty { f.metros = exp(m.map { log($0) }.reduce(0, +) / Double(m.count)) }      // da un margen, de cerca a lejos: el punto medio
-        else if let l = disp?.lensPosition { let q = max(0.02, (0.80 - Double(l)) * 7); f.metros = 1 / q }
+        // por si la foto no trae la distancia: la posición del objetivo (con el tele no se sabe traducir)
+        if let d = disp, d !== tele { let q = (0.80 - Double(d.lensPosition)) * 8.5; f.distancia = q < 0.7 ? Distancias.lejos : 1 / q }
         let hecho = alAcabar; alAcabar = nil
         DispatchQueue.main.async { if let datos { hecho?(datos, f) } else { self.fallo = error?.localizedDescription ?? "La cámara no ha devuelto la foto." } }
     }

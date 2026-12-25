@@ -134,9 +134,21 @@ enum Distancias {
         return (try? MLModel(contentsOf: u, configuration: c)).flatMap { try? VNCoreMLModel(for: $0) }
     }()
     static var hay: Bool { modelo != nil }
+    static let lejos = 60.0
+
+    /// A cuántos metros enfocó el iPhone, según apunta él en la foto. Comprobado con 54 fotos de iPhone: la medida del enfoque («56», en cm) acierta si trae
+    /// confianza («61»); la posición del objetivo («47») separa bien lo cercano de lo lejano; y el margen de distancias («12»), que se usaba antes, no vale: a un valle le pone 25 cm.
+    static func delIPhone(_ d: Data) -> Double? {
+        guard let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [String: Any], let m = p[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any] else { return nil }
+        func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue ?? (v as? [NSNumber])?.first?.doubleValue ?? (v as? String).flatMap(Double.init) }
+        if let a = n(m["56"]), a > 5, (n(m["61"]) ?? 1) > 0 { return a >= 400 ? lejos : a / 100 }
+        let ex = p[kCGImagePropertyExifDictionary as String] as? [String: Any], mm = n(ex?[kCGImagePropertyExifFocalLenIn35mmFilm as String]) ?? 26
+        if let q = n(m["47"]), q > 0, mm < 60 { let k = (q - 50) / 30; return k < 0.7 ? lejos : 1 / k }
+        return nil
+    }
 
     /// 1/metros por punto y a cuánto hay que enfocar, o nada si no se puede calcular (entonces no hay fondo borroso).
-    static func mapa(_ e: Luz.Escena, _ im: CGImage, _ g: Gente, _ f: Foto, focal: Double) -> ([Float], Float)? {
+    static func mapa(_ e: Luz.Escena, _ im: CGImage, _ g: Gente, _ f: Foto, focal: Double, medida: Double?) -> ([Float], Float)? {
         guard let m = modelo else { return nil }
         let pide = VNCoreMLRequest(model: m); pide.imageCropAndScaleOption = .scaleFill
         guard (try? VNImageRequestHandler(cgImage: im).perform([pide])) != nil else { return nil }
@@ -164,8 +176,10 @@ enum Distancias {
         // la cara manda: si se tocó una, esa; si no se tocó nada, la mayor. Su tamaño dice a qué distancia está
         let toque = f.toque == true
         let cara = toque ? g.caras.first { $0.insetBy(dx: -$0.width * 0.4, dy: -$0.height * 0.4).contains(CGPoint(x: f.focoX, y: f.focoY)) } : g.caras.max { $0.height < $1.height }
-        var metros = f.metros
-        if let c = cara { metros = 0.19 * focal / (Double(c.height) * Double(e.h) / Double(max(e.w, e.h)) * 36) }
+        // sin cara, el tamaño de la persona; sin nadie, lo que midió el iPhone; y si no se sabe nada, lejos: mejor todo nítido que un paisaje borroso
+        let mide = 36 * Double(e.h) / Double(max(e.w, e.h))
+        var metros = medida ?? f.distancia ?? lejos
+        if let c = cara { metros = 0.19 * focal / (Double(c.height) * mide) } else if !toque, let p = g.cuerpo { metros = (p.cortada ? 0.9 : 1.7) * focal / (p.alto * mide) }
         let punto: CGPoint? = cara.map { CGPoint(x: $0.midX, y: $0.midY) } ?? (toque ? CGPoint(x: f.focoX, y: f.focoY) : nil)      // sin nadie y sin tocar nada, elige el motor
         let q = con(g.persona) { carrete_cercania(e.rgb, Int32(e.w), Int32(e.h), mapa, Int32(mw), Int32(mh), $0, Int32(g.pw), Int32(g.ph), Float(punto?.x ?? -1), Float(punto?.y ?? -1), Float(metros), &sal) }
         return (sal, q)
@@ -184,6 +198,7 @@ func con<R>(_ a: [Float]?, _ f: (UnsafePointer<Float>?) -> R) -> R { if let a, !
 struct Gente {
     var caras: [CGRect] = []            // 0-1, con el origen arriba a la izquierda
     var persona: [Float]?, pw = 0, ph = 0
+    var cuerpo: (alto: Double, cortada: Bool)?      // qué parte del alto de la foto ocupa, y si se sale por abajo
 
     static func busca(_ im: CGImage, recorte: Bool) -> Gente {
         var g = Gente()
@@ -201,7 +216,11 @@ struct Gente {
             if let q = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) {
                 var m = [Float](); m.reserveCapacity(w * a)
                 for y in 0..<a { for x in 0..<w { m.append(Float(q[y * fila + x]) / 255) } }
-                if m.contains(where: { $0 > 0.5 }) { g.persona = m; g.pw = w; g.ph = a }
+                if m.contains(where: { $0 > 0.5 }) { 
+                    g.persona = m; g.pw = w; g.ph = a
+                    let filas = (0..<a).filter { y in (0..<w).contains { m[y * w + $0] > 0.5 } }, suma = m.reduce(0, +) / Float(m.count)
+                    if suma >= 0.012, let y0 = filas.first, let y1 = filas.last { g.cuerpo = (Double(y1 - y0 + 1) / Double(a), Double(y1) > Double(a) * 0.97) }
+                }
             }
         }
         return g
@@ -260,7 +279,7 @@ final class Laboratorio: ObservableObject {
         final class Caja { let f: (Double, Int) -> Bool; init(_ f: @escaping (Double, Int) -> Bool) { self.f = f } }
         // con flash, la luz que cuenta es la suya: se da por buena la exposición
         let iso = Double(carrete_iso(r.pelicula)), ev = !f.flash ? f.ev : r.camara == "desechable" ? log2(100 * 100.0) - log2(iso / 100) : 10
-        var a = CarreteAjustes(ev: Float(ev), comp: Float(f.comp), claro: 0, foco_x: Float(f.focoX), foco_y: Float(f.focoY), semilla: Int32(f.semilla), noche: !f.raw && f.ev < 8 ? 1 : 0, liso: liso ? 1 : 0, lado: Int32(lado), polvo: liso ? 0 : 1, focal: Float(f.focal ?? 0), foco_q: cerca?.1 ?? 0, sin_azar: 0)
+        var a = CarreteAjustes(ev: Float(ev), comp: Float(f.comp), claro: 0, foco_x: Float(f.focoX), foco_y: Float(f.focoY), semilla: Int32(f.semilla), noche: !f.raw && f.ev < 8 ? 1 : 0, liso: liso ? 1 : 0, lado: Int32(lado), polvo: liso ? 0 : 1, focal: Float(f.focal ?? 0), foco_q: cerca?.1 ?? 0, sin_azar: 0, zoom: f.suelto == true ? 1 : 0)
         var s: UnsafeMutablePointer<UInt8>?, w: Int32 = 0, h: Int32 = 0, ficha = CarreteFicha()
         let caja = Unmanaged.passRetained(Caja(aviso)); defer { caja.release() }
         let cb: CarreteAviso = { q, x, n in Unmanaged<Caja>.fromOpaque(q!).takeUnretainedValue().f(Double(x), Int(n)) ? 1 : 0 }
@@ -288,7 +307,7 @@ final class Laboratorio: ObservableObject {
             let parado = self.para || (self.fondo && ficha == nil)                 // se mira aquí: al volver a la app «para» ya se ha quitado
             Task { @MainActor in
                 self.corriendo = false
-                if let ficha { Almacen.shared.cambia(r.id, f.id) { $0.revelada = true; $0.ficha = ficha } }
+                if let ficha { Almacen.shared.cambia(r.id, f.id) { $0.revelada = true; $0.ficha = ficha; $0.version = Version.corta } }
                 else if parado { Almacen.shared.cambia(r.id, f.id) { $0.intentos = 0 } }
                 self.marcha = nil; self.sigue()
             }
@@ -311,7 +330,7 @@ final class Laboratorio: ObservableObject {
         guard let d = Luz.normal(u, f, lado: 1800) ?? Luz.digital(e, lado: 1800) else { return nil }
         _ = Luz.guarda(d, Almacen.archivo(r.id, f.id, "digital.jpg"), calidad: 0.85)
         avisa(r, f, 0.05, "Enfocando")
-        let focal = f.focal ?? r.cam.focal, gente = Gente.busca(d, recorte: true), cerca = Distancias.mapa(e, d, gente, f, focal: focal)
+        let focal = f.focal ?? r.cam.focal, gente = Gente.busca(d, recorte: true), medida = (try? Data(contentsOf: u, options: .mappedIfSafe)).flatMap { Distancias.delIPhone($0) }, cerca = Distancias.mapa(e, d, gente, f, focal: focal, medida: medida)
         if fondo { return nil }                  // a medias de medir: mejor empezarla de nuevo al volver
         let fases = ["En la cámara", "Revelando cristales", "Haciendo la copia"]
         var antes = -1.0
@@ -326,8 +345,9 @@ final class Laboratorio: ObservableObject {
                                      kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFSoftware: "Carrete · " + r.peli.nombre, kCGImagePropertyTIFFModel: r.cam.nombre] as [CFString: Any]]
         guard Luz.guarda(im, Almacen.archivo(r.id, f.id, "jpg"), calidad: 0.95, meta) else { return nil }
         let seg = Int(Date().timeIntervalSince(t).rounded())
-        print("REVELADA", r.pelicula, r.camara, seg, "s; cristales", k.cristales, "distancias", cerca != nil, "caras", gente.caras.count, "persona", gente.persona != nil, "focal", focal, "foco", k.foco_m, "ev", f.ev, "error", k.error_ev)
-        return "f/\(nN), 1/\(Int((1 / k.t).rounded())) s. \(String(format: "%.0f", k.cristales / 1e9)) mil millones de cristales en \(seg) s"
+        print("REVELADA", r.pelicula, r.camara, seg, "s; cristales", k.cristales, "distancias", cerca != nil, "caras", gente.caras.count, "persona", gente.persona != nil, "focal", focal, "midió el iPhone", medida ?? -1, "foco", k.foco_m, "f", k.N, "ev", f.ev, "error", k.error_ev)
+        let foco = cerca == nil || !r.cam.enfoca ? "" : k.foco_m > 10 ? ", enfocada a lo lejos" : ", enfocada a " + String(format: k.foco_m < 1 ? "%.0f cm" : "%.1f m", k.foco_m < 1 ? k.foco_m * 100 : k.foco_m).replacingOccurrences(of: ".", with: ",")
+        return "f/\(nN), 1/\(Int((1 / k.t).rounded())) s\(foco). \(String(format: "%.0f", k.cristales / 1e9)) mil millones de cristales en \(seg) s"
     }
     private func avisa(_ r: Rollo, _ f: Foto, _ p: Double, _ s: String) { Task { @MainActor in if self.corriendo { self.marcha = Marcha(rollo: r.id, foto: f.id, hecho: p, fase: s) } } }
 }

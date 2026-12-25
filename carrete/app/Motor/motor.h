@@ -17,6 +17,7 @@ typedef struct {
   float focal;         // mm del objetivo puesto (0: el de serie de la cámara)
   float foco_q;        // enfoque en 1/metros, si se sabe (0: lo que haya en el punto de enfoque)
   int sin_azar;        // solo para comprobaciones
+  int zoom;            // 1: la réflex lleva un zoom 35-135 en vez de un objetivo fijo
 } CarreteAjustes;
 typedef struct { float N, t, error_ev, foco_m; double cristales, revelados; } CarreteFicha;
 typedef int (*CarreteAviso)(void *quien, float hecho, int fase);   // fase 0 cámara, 1 película, 2 copia. Devuelve 0 para parar

@@ -7,17 +7,25 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.3"
+    CURRENT_PROJECT_VERSION: "3"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_LANGUAGE: es
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     GCC_OPTIMIZATION_LEVEL: "3"
     OTHER_CPLUSPLUSFLAGS: "$(inherited) -ffast-math"
 targets:
+  CarreteUI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PruebasUI]
+    dependencies: [{ target: Carrete }]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: com.pillopips.carrete.ui, GENERATE_INFOPLIST_FILE: YES, TEST_TARGET_NAME: Carrete }
   Carrete:
     type: application
     platform: iOS
+    scheme: { testTargets: [CarreteUI] }
     sources:
       - path: Sources
       - path: Motor
