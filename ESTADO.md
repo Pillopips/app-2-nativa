@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.44** (24-12-2026; ver `nativa/project.yml`). Quien tenga la 0.43 no reinstala: solo cambia `develop.metal` y llega solo. En Android y PC: **0.7** (24-12-2026).
+Última versión publicada en iPhone: **0.44** (24-12-2026; ver `nativa/project.yml`). Quien tenga la 0.43 no reinstala: solo cambia `develop.metal` y llega solo. En Android y PC: **0.8** (25-12-2026).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,9 +19,23 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** que el usuario pruebe la 0.7 en el Redmi y en el PC (Capas, Doble exposición, Pincel) y vuelva a medir la velocidad en el Redmi (Más → Medir la velocidad). Después, HDR y RAW en Android y PC. Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe los RAW en el Redmi y en el PC, y que mida la velocidad en el Redmi con la 0.7 o la 0.8 (Más → Medir la velocidad; dijo que la pasaba, pero no llegó). Después, texto en los marcos, historial y guardar varias fotos a la vez en el móvil. El HDR de Android y PC está aparcado (decidido el 25-12-2026). Los detalles, en `PENDIENTES.md`.
 
 **Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
+
+## 0.8 de Android y PC (RAW)
+El iPhone no cambia. Las fotos que no son RAW salen idénticas píxel a píxel a la 0.7 (18 ediciones y 2 exportaciones, en un JPG y un HEIC).
+
+- **`motor/src/crudo.rs`**: el archivo lo descifra `rawler` (Rust, libre, LGPL 2.1, sin nada que instalar) y el revelado es propio. Orden: negro y blanco del sensor → balance de la cámara → luces quemadas → color de cada punto (RCD en los sensores normales; uno propio para los X-Trans de Fuji) → ruido (según el que tenga la foto: el de color casi entero, el de claridad a medias) → color real en P3 → exposición y curva → nitidez.
+- **Parecido al iPhone:** la curva y la saturación (`CURVA`, `SATURA`) están ajustadas contra lo que revela Apple en 23 cámaras (láminas del workflow «Prueba de RAW»): una sola curva vale para todas. Con la misma exposición, los colores medios quedan a unos 3 puntos de 255 (la Nexus 5X no: Apple no corrige el viñeteo de los móviles y nosotros sí).
+- **Exposición:** la que deja la foto tan clara como el JPG que la cámara guarda dentro (`exposicion`). Sin JPG, +0,8 pasos. En dos de 18 cámaras (DJI y Ricoh GR III) no coincide con la de Apple.
+- **DNG:** corrección de luz por zonas (`GainMap`), deformación del objetivo (`WarpRectilinear`), equilibrio analógico y mapa de luz (`ProfileGainTableMap`: ProRAW y Samsung). El del ProRAW se aplica a medias (raíz) con su propia curva: es lo que cuadra con Apple, pero solo hay UN ProRAW de muestra.
+- **Más de 8 bits:** el RAW entra en la gráfica en 16 bits por color, o en 10 si pasa de 30 MP en Android (70 en PC) para ahorrar memoria (`Hondo` en `foto.rs`). De ahí el margen en sombras y luces.
+- **Al abrir** se revela en pequeño (`pequena`); entero, solo al exportar. ProRAW de 48 MP con 2 núcleos: abrir 3 s, exportar 9 s, 0,8 GB de pico. **Falta medirlo en el Redmi.**
+- **Si no se sabe leer**, se usa el JPG grande de la cámara y se avisa (`clase` = 2). Probado con archivos cortados y con una cámara inventada.
+- El JPG que sale lleva los datos de la foto (cámara, fecha, objetivo, exposición y sitio).
+- **Interfaz:** marca «RAW» en las miniaturas; en el PC se eligen y se arrastran como cualquier foto; en Android, el botón «Archivos y RAW», porque la galería no siempre los enseña.
+- **Pruebas:** `motor/pruebas/raw.py` (los 29 RAW; la Fuji X100V de muestra es negra de verdad, también en Apple). En GitHub, un NEF en Android, Windows y las pantallas.
 
 ## 0.7 de Android y PC (Capas, Doble exposición, Pincel y fluidez)
 El iPhone no cambia. Comprobado: 375 ediciones en tres fotos, idénticas píxel a píxel a la 0.6 (salvo las fugas con semilla, ver abajo).

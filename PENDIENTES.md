@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 24-12-2026, con la 0.44 de iPhone y la 0.7 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 25-12-2026, con la 0.44 de iPhone y la 0.8 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -45,6 +45,7 @@ Sin hacer nada más:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Por comprobar en el Redmi y en el PC
+- 0.8: abrir RAW suyos (del Redmi y ProRAW del iPhone, también de 48 MP): si se parecen a los del iPhone, cuánto tardan en abrir y en guardar, y si el móvil aguanta los de 48 MP. En Android, el botón «Archivos y RAW».
 - 0.7: Capas (otro filtro, otra foto, fuga y polvo), Doble exposición y Pincel en fotos suyas; que pintar y mover capas vaya fluido; y volver a medir la velocidad en el Redmi para compararla con la tabla de la 0.6 de `ESTADO.md`.
 - 0.6: ajustes con filtro (exposición, luces, saturación y tono de piel), también en el iPhone. En el PC: el instalador, los HEIC, arrastrar fotos e importar una carpeta.
 - «Los filtros de VSCO no van muy finos en el PC» (dicho por el usuario el 24-12-2026): medidos, dan lo mismo que en el iPhone, también en fotos P3. Puede que fuera el orden de los ajustes. Si sigue pasando, pedirle el filtro y la foto.
@@ -52,11 +53,11 @@ Sin hacer nada más:
 - 0.4: el HUD nuevo de Windows con carpetas.
 
 ## Funciones grandes
-- **Android y PC:** publicada la 0.7. Los detalles están en `ESTADO.md`. Falta, por orden:
+- **Android y PC:** publicada la 0.8. Los detalles están en `ESTADO.md`. Falta, por orden:
   1. ~~Medir en el Redmi.~~ Medido con la 0.6 el 24-12-2026; la tabla, en «Velocidad» de `ESTADO.md`. Editar con filtros ya va fluido. Dream e Impreso, afinados en la 0.7 (falta medirlos en el Redmi). Lo que más cuesta todavía es mover la Exposición, pintar o mover una toma con uno de esos looks puesto, porque cambia la foto de debajo.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. ~~Capas, Doble exposición y Pincel.~~ Hecho en la 0.7. Sin la cámara: las tomas se eligen de la galería o de una carpeta.
-  4. HDR (JPG «Ultra HDR», y el que traen los HEIC del iPhone) y RAW.
+  4. ~~RAW.~~ Hecho en la 0.8. El HDR, aparcado (ver abajo).
   5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
   6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Historial sale apagado hasta que se haga. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
 - **iPhone 0.43:** hecha el 24-12-2026 (control «Luna», tocar la luna para señalarla y fotos a pantalla completa al importar). Los detalles, en `ESTADO.md`.
@@ -82,5 +83,6 @@ Arreglados en la 0.40: pincel en cielos (franjas de luz), pared pegada entre los
 - Revisar FA1, KA3X, Carácter + Calidez e Intensidad 3/6.
 
 ## Aparcado
+- **HDR en Android y PC** (decidido con el usuario el 25-12-2026): no tiene más pantalla HDR que la del iPhone, así que no se podría comprobar, y no hay exportaciones de VSCO con las que comparar. En el iPhone sigue igual. Si algún día se hace: los sombreadores ya están traducidos (`develop`, `capas` y `fxFinal` escriben la versión HDR); faltaría guardar en JPG «Ultra HDR», leer si la foto lo trae y el botón.
 - Quitar datos internos que no se usan (2,8 MB menos): el usuario no lo quiere si hay riesgo de que vaya peor, y la app ya ocupa poco. Se deja como está.
 - Pincel para corregir el sujeto: al usuario le parecía complicar las cosas.

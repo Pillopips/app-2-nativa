@@ -182,8 +182,13 @@ impl Sensor {
         let paso = if self.xtrans { n.div_ceil(3) * 3 } else { n.div_ceil(2) * 2 }; let (w, h) = ((self.w / paso).max(1), (self.h / paso).max(1)); let salto = if paso > 16 { paso / 6 } else { 0 };
         let v = (0..h).into_par_iter().flat_map_iter(|j| (0..w).map(move |i| {
             let (mut s, mut p) = ([0f32; 3], [0f32; 3]); let (bx, by) = (self.x0 + i * paso, self.y0 + j * paso); let cel = if self.xtrans { 3 } else { 2 }; let av = if salto > 0 { cel * (salto / cel).max(1) } else { cel };
-            let mut y = 0; while y + cel <= paso && by + y + cel <= self.r.height { let mut x = 0; while x + cel <= paso && bx + x + cel <= self.r.width { for a in 0..cel { for b in 0..cel { let (px, py) = (bx + x + b, by + y + a); if let Some(f) = &self.cfa { let c = f.color_at(py, px); s[c] += self.punto(px, py, c); p[c] += 1.; } else { for c in 0..3 { s[c] += self.punto(px, py, c); p[c] += 1.; } } } } x += av; } y += av; }
+            let mut y = 0; while y + cel <= paso && by + y + cel <= self.r.height { let mut x = 0; while x + cel <= paso && bx + x + cel <= self.r.width { for a in 0..cel { for b in 0..cel { let (px, py) = (bx + x + b, by + y + a); if let Some(f) = &self.cfa { let c = f.color_at(py, px); s[c] += if paso == 2 && c != 1 { self.centrado(px, py, a, b, c) } else { self.punto(px, py, c) }; p[c] += 1.; } else { for c in 0..3 { s[c] += self.punto(px, py, c); p[c] += 1.; } } } } x += av; } y += av; }
             self.luces(std::array::from_fn(|c| (s[c] / p[c].max(1.)).max(0.))) }).collect::<Vec<_>>()).collect(); (v, w, h)
+    }
+    /// El rojo o el azul de un cuadrado de 2 × 2, llevado a su centro con los de al lado (si no, los bordes finos salen con un filo de color).
+    #[inline(always)] fn centrado(&self, x: usize, y: usize, a: usize, b: usize, c: usize) -> f32 {
+        let v = |x: usize, y: usize| self.punto(x.min(self.r.width - 1), y.min(self.r.height - 1), c); let x2 = if b == 0 { if x + 2 < self.r.width { x + 2 } else { x } } else if x >= 2 { x - 2 } else { x }; let y2 = if a == 0 { if y + 2 < self.r.height { y + 2 } else { y } } else if y >= 2 { y - 2 } else { y };
+        0.5625 * v(x, y) + 0.1875 * (v(x2, y) + v(x, y2)) + 0.0625 * v(x2, y2)
     }
     /// La foto en pequeño, en P3 lineal.
     fn chica(&self, n: usize, ruido: [f32; 2]) -> (Vec<V3>, usize, usize) {
