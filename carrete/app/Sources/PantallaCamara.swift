@@ -28,12 +28,17 @@ struct PantallaCamara: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            arriba
-            GeometryReader { g in
-                let w = min(g.size.width - 24, g.size.height / 1.5)
-                visor(CGSize(width: w, height: w * 1.5)).position(x: g.size.width / 2, y: g.size.height / 2)
+            VStack(spacing: 0) {
+                arriba
+                GeometryReader { g in
+                    let w = min(g.size.width - 24, g.size.height / 1.5)
+                    visor(CGSize(width: w, height: w * 1.5)).position(x: g.size.width / 2, y: g.size.height / 2)
+                }
+                exposicion.padding(.top, 10)
             }
-            exposicion.padding(.top, 10)
+            // se pellizca en cualquier sitio menos sobre el disparador, para no hacer una foto sin querer
+            .contentShape(Rectangle()).accessibilityElement(children: .contain).accessibilityIdentifier("zona")
+            .simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0).updating($pellizco) { _, s, _ in s = true }.onChanged { varia($0.magnification) })
             abajo
         }
         .background(Color.cuerpo.ignoresSafeArea())
@@ -104,7 +109,6 @@ struct PantallaCamara: View {
         .foregroundStyle(.white)
         .frame(width: t.width, height: t.height).clipShape(RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
         .onTapGesture { p in toca(p, t) }
-        .simultaneousGesture(MagnifyGesture().updating($pellizco) { _, s, _ in s = true }.onChanged { varia($0.magnification) })
     }
     /// Zoom a cualquier milímetro, pellizcando o arrastrando por los botones. En la réflex es como ponerle un zoom 35-135: menos luminoso que los fijos.
     private func varia(_ veces: Double) {
@@ -113,6 +117,9 @@ struct PantallaCamara: View {
         if pinza == nil { pinza = desde; if !c.zoom, !suelto { suelto = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred() } }
         if c.focales.contains(where: { (focal - $0) * (x - $0) < 0 }) { UISelectionFeedbackGenerator().selectionChanged() }      // un toquecito al pasar por cada marca
         focal = x
+        #if targetEnvironment(simulator)
+        Prueba.apunta("dedos x\(String(format: "%.2f", veces)) desde \(Int(desde)) = \(Int(x)) mm")
+        #endif
     }
     /// El zoom de la compacta, o los objetivos de la réflex.
     @ViewBuilder private func objetivos(_ r: Rollo) -> some View {

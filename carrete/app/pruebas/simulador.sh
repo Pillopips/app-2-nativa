@@ -7,6 +7,8 @@ for x in 3:jersey 4:skate; do sips -s format jpeg -s formatOptions 95 libres/${x
 H=https://raw.githubusercontent.com/Seag011/ImageSharp.Heif/HEAD/tests/Heif.TestData.Sources/Zenodo      # un río lejano y una mosca a medio metro: el enfoque
 curl -sfL -o fotos/5.heic $H/Forest-23219291/Samples/iPhone-15-18.6.2.heic; curl -sfL -o fotos/6.heic $H/Butterfly-14227327/Samples/iPhone-14-Pro-17.5.1.heic
 curl -sfL -o fotos/7.dng https://raw.githubusercontent.com/volam22/EE513-Project-2/HEAD/repro_data/IMG_5488.DNG
+git log -1 --format=%s | grep -q '\[zoom\]' && rm -f fotos/2.* fotos/3.* fotos/4.* fotos/7.*      # si solo cambia la cámara, basta con revelar tres
+N=$(ls fotos | wc -l | tr -d ' ')
 sips -s format jpeg -s formatOptions 95 libres/palmeras.png --out visor.jpg > /dev/null; ls -la fotos
 B=com.pillopips.carrete; ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
 xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b > /dev/null; xcrun simctl spawn $ID defaults write "Apple Global Domain" AppleLanguages -array es; xcrun simctl spawn $ID defaults write "Apple Global Domain" AppleLocale es_ES; xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/Carrete.app; xcrun simctl privacy $ID grant camera $B || true
@@ -14,7 +16,7 @@ foto() { xcrun simctl io $ID screenshot /tmp/$1.png > /dev/null 2>&1; sips -s fo
 abre() { xcrun simctl terminate $ID $B 2>/dev/null; SIMCTL_CHILD_PRUEBA_FOTOS=$PWD/fotos SIMCTL_CHILD_PRUEBA_VISOR=$PWD/visor.jpg SIMCTL_CHILD_PRUEBA_MODO=$1 SIMCTL_CHILD_PRUEBA_ROLLOS=$2 SIMCTL_CHILD_PRUEBA_FOCAL=$3 SIMCTL_CHILD_PRUEBA_BLANCO=$4 xcrun simctl launch --stdout=$PWD/sal/$1.log --stderr=$PWD/sal/$1.err $ID $B; }
 abre nada; sleep 8; foto 0-sin-carrete
 abre nuevo; sleep 6; foto 1-nuevo
-abre gasta "portra400:reflex"; for i in $(seq 1 90); do sleep 10; if [ $i = 13 ]; then foto 4-revelando; fi; tail -1 sal/gasta.log | grep -q "7/7" && break; done; foto 4-final
+abre gasta "portra400:reflex"; for i in $(seq 1 90); do sleep 10; if [ $i = 13 ]; then foto 4-revelando; fi; tail -1 sal/gasta.log | grep -q "$N/$N" && break; done; foto 4-final
 abre copias; sleep 8; foto 5-copias
 abre foto; sleep 8; foto 6-foto
 abre camara "" 70; sleep 45; foto 2-camara

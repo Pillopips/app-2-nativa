@@ -41,6 +41,11 @@ struct Raiz: View {
 enum Prueba {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
     static var fotos: [URL] { env["PRUEBA_FOTOS"].flatMap { try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: $0), includingPropertiesForKeys: nil).sorted { $0.lastPathComponent < $1.lastPathComponent } } ?? [] }
+    static func apunta(_ s: String) {
+        guard let d = env["PRUEBA_SALIDA"], !d.isEmpty else { return }
+        let u = URL(fileURLWithPath: d + "/dedos.txt"), x = Data((s + "\n").utf8)
+        if let f = try? FileHandle(forWritingTo: u) { f.seekToEndOfFile(); f.write(x); try? f.close() } else { try? x.write(to: u) }
+    }
     static var visor: URL? { env["PRUEBA_VISOR"].map { URL(fileURLWithPath: $0) } }
     @MainActor static func monta(carretes: Binding<Bool>, nuevo: Binding<Bool>, ruta: Binding<[UUID]>) async {
         let a = Almacen.shared, modo = env["PRUEBA_MODO"] ?? ""
