@@ -25,6 +25,11 @@ Aprobadas por el usuario el 23-12-2026 (hechas en la 0.39; falta verlas en el iP
 - **RAW:** probados 29 de iPhone, Canon, Nikon, Sony, Fuji, Olympus, Panasonic, Ricoh, Leica, Pentax, DJI, Samsung y Google. Arreglado: Nikon, Sony y Ricoh se abrían como miniatura o no se abrían.
 - **Limpieza general.**
 
+Pedidas por el usuario el 25-12-2026 (sin hacer):
+- **Luna, tamaño de la zona:** a veces la corrección coge demasiado alrededor de la luna y deja marca. Quiere, además de arreglarlo, un control para ajustar él el **tamaño** (junto al de «Luna»). Visto en el iPhone, en un atardecer con nubes, HDR puesto y mucho resplandor; Android y PC usan la misma cuenta.
+  - Medido en su captura: un cerco gris y más oscuro alrededor del disco, sobre todo entre 1,3 y 1,8 radios (lo más oscuro, a 1,5); por fuera el resplandor vuelve a subir, hasta 2,1 radios. Parece que la zona corregida se acaba antes que el resplandor (`mnHalo` en `Develop.metal`, `withGlow` en `Luna.swift`); falta confirmarlo.
+  - Si se toca, a la vez en `Luna.swift`, `luna.rs` y `luna.py`. Comprobar que sin mover el control nuevo no aparece ningún cerco, también con grano, y que las fotos sin luna no cambian.
+
 Sin hacer nada más:
 - Curvas HDR: ya se compararon sin filtro, P5 y F2. No hace falta que el usuario mande nada.
 
