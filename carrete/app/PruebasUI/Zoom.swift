@@ -27,7 +27,7 @@ final class Zoom: XCTestCase {
     }
     func testReflex() {
         let a = abre("reflex"); XCTAssertEqual(letrero(a), "Réflex, 50 mm")
-        a.otherElements["zona"].pinch(withScale: 1.2, velocity: 0.6); sleep(1); let z = letrero(a); print("ZOOM réflex, pellizco:", z); captura("9-zoom-reflex"); XCTAssert(z.hasPrefix("Réflex, zoom a "))
-        a.buttons["Objetivo de 85 milímetros"].tap(); sleep(1); print("ZOOM réflex, botón 85:", letrero(a)); XCTAssertEqual(letrero(a), "Réflex, 85 mm")
+        a.otherElements["zona"].pinch(withScale: 1.2, velocity: 0.6); sleep(1); let z = letrero(a); print("ZOOM réflex, pellizco:", z); captura("9-zoom-reflex"); XCTAssert(mm(z) > 50 && mm(z) <= 135)
+        a.buttons["Zoom a 85 milímetros"].tap(); sleep(1); print("ZOOM réflex, botón 85:", letrero(a)); XCTAssertEqual(letrero(a), "Réflex, 85 mm")
     }
 }

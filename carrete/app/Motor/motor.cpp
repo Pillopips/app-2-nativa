@@ -31,11 +31,12 @@ static Camara serie(const std::string &n) {
   if (n == "desechable") return {30, 10, 10, 1 / 100.f, 1 / 100.f, .7f, 42, 56, 30, -.030f, .026f, .065f, .006f, 0, .020f, 0, 0, true, .42f, false};
   if (n == "compacta") return {35, 3.5f, 16, 1 / 8.f, 1 / 500.f, 1.f, 17, 18, 11, -.014f, .011f, .022f, .0022f, 0, .015f, 0, 2, false, -1, false};
   return {50, 1.8f, 16, 1 / 15.f, 1 / 1000.f, 1.2f, 11, 8, 4, -.006f, .006f, .012f, .0010f, 0, .013f, 0, 6, false, -1, true}; }
-static Camara camara(const std::string &n, float focal, bool zoom) { // con el zoom o al cambiar de objetivo: menos luz, menos distorsión, y el pulso se nota más
-  Camara c = serie(n); if (c.fijo || focal <= 0) return c; float k = focal / c.f; c.f = focal;
-  if (c.reflex && zoom) { // un zoom 35-135 f/3,5-4,5 de los 80: menos luz (y menos fondo borroso), esquinas más blandas, más velo, y pasa de barril a cojín
-    float t = cl(std::log(focal / 35) / std::log(135 / 35.f), 0, 1); c.Nmin = 3.5f + t; c.Nmax = 22; c.esq = 14 + 3 * t; c.astig = 13; c.ca = 7 + 2 * t; c.barril = -.018f + .028f * t; c.vin = 1.1f; c.velo = .010f; c.glow = .017f; c.fant = .0019f; return c; }
-  if (c.reflex) c.Nmin = focal < 60 ? 1.8f : focal < 100 ? 2.f : 2.8f; else c.Nmin = 3.5f * std::pow(k, .9f), c.Nmax = 22; c.barril *= k > 1 ? -.35f : 1.f; c.vin *= k > 1 ? .8f : 1.f; c.esq *= std::pow(k, .15f); return c; }
+static Camara camara(const std::string &n, float focal) { // el objetivo cambia poco a poco con la focal: menos luz al alargarlo, menos distorsión, y el pulso se nota más
+  Camara c = serie(n); if (c.fijo || focal <= 0) return c; float k = focal / c.f, s = cl((k - 1) / .4f, 0, 1); c.f = focal;
+  if (c.reflex) { // f/1,8 hasta 50 mm, f/2 a 85 y f/2,8 a 135, y entre medias lo que toque: da igual llegar con los números que con los dedos
+    const float x[] = {50, 85, 135}, y[] = {1.8f, 2.f, 2.8f}; int b = focal > 85; float t = cl(std::log(focal / x[b]) / std::log(x[b + 1] / x[b]), 0, 1); c.Nmin = y[b] * std::pow(y[b + 1] / y[b], t);
+  } else c.Nmin = 3.5f * std::pow(k, .9f), c.Nmax = 22;
+  c.barril *= 1 - 1.35f * s; c.vin *= 1 - .2f * s; c.esq *= std::pow(k, .15f); return c; }
 static void programa(const Camara &c, float EV, float iso, Azar &z, bool sin, bool lejos, float &N, float &t, float &er) {
   if (c.fijo) { N = 10; t = 1 / 100.f; er = EV - (std::log2(N * N / t) - std::log2(iso / 100)); return; }
   float E = EV + std::log2(iso / 100), e0 = sin ? 0 : (float)z.n(0, c.fotom); double mejor = 1e30; N = 4; t = 1;
@@ -198,7 +199,7 @@ static I3 escanea(const Peli &F, I3 &D, float um, const CarreteAjustes &A, Azar 
 // ---------- todo seguido
 int carrete_revela(const float *rgb, int w, int h, const float *cerca, const float *cara, int cw, int ch, const char *cam, const char *pel, const CarreteAjustes *pa, uint8_t **sal, int *sw, int *sh, CarreteFicha *fi, CarreteAviso aviso, void *quien) {
   CarreteAjustes A = *pa; Peli F; if (!peli(pel, F) || w < 16 || h < 16) return 0; CarreteFicha fic = {}; auto va = [&](float x, int f) { return !aviso || aviso(quien, x, f); }; if (!va(0, 0)) return 0;
-  Camara c = camara(cam, A.focal, A.zoom); Azar z(A.semilla), z2(A.semilla * 7919ull + 5); float um = 36000.f / std::max(w, h); I3 l = lee(rgb, w, h); if (F.luz < 5000 && !A.noche) matriz(l, tb(F.id + "/luz").data(), true);
+  Camara c = camara(cam, A.focal); Azar z(A.semilla), z2(A.semilla * 7919ull + 5); float um = 36000.f / std::max(w, h); I3 l = lee(rgb, w, h); if (F.luz < 5000 && !A.noche) matriz(l, tb(F.id + "/luz").data(), true);
   float e = std::exp2(mediov(l)); luces(l); for (auto &p : l) por(p, [e](float v) { return v * e; }); P q; if (cerca) { q = P(w, h); memcpy(q.d.get(), cerca, q.n() * 4); }
   float er = cl(dispara(l, c, A.ev, F.iso, cerca ? &q : nullptr, A, z, fic), -3, 3.6f); q.suelta(); if (!va(1, 0)) return 0;
   expone(F, l, er + A.comp, um, .45f); frena(F, l, um); if (!A.sin_azar) { P b = G(ruido(36, 24, A.semilla + 77), 3); float m = 1e-6f; for (int i = 0; i < 36 * 24; i++) m = std::max(m, std::fabs(b.d.get()[i])); b = cubica(b, w, h); for (auto &p : l) p = con(p, b, [m](float a, float b) { return a + .006f * b / m; }); } // el revelador no agita todo igual

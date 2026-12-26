@@ -279,7 +279,7 @@ final class Laboratorio: ObservableObject {
         final class Caja { let f: (Double, Int) -> Bool; init(_ f: @escaping (Double, Int) -> Bool) { self.f = f } }
         // con flash, la luz que cuenta es la suya: se da por buena la exposición
         let iso = Double(carrete_iso(r.pelicula)), ev = !f.flash ? f.ev : r.camara == "desechable" ? log2(100 * 100.0) - log2(iso / 100) : 10
-        var a = CarreteAjustes(ev: Float(ev), comp: Float(f.comp), claro: 0, foco_x: Float(f.focoX), foco_y: Float(f.focoY), semilla: Int32(f.semilla), noche: !f.raw && f.ev < 8 ? 1 : 0, liso: liso ? 1 : 0, lado: Int32(lado), polvo: liso ? 0 : 1, focal: Float(f.focal ?? 0), foco_q: cerca?.1 ?? 0, sin_azar: 0, zoom: f.suelto == true ? 1 : 0)
+        var a = CarreteAjustes(ev: Float(ev), comp: Float(f.comp), claro: 0, foco_x: Float(f.focoX), foco_y: Float(f.focoY), semilla: Int32(f.semilla), noche: !f.raw && f.ev < 8 ? 1 : 0, liso: liso ? 1 : 0, lado: Int32(lado), polvo: liso ? 0 : 1, focal: Float(f.focal ?? 0), foco_q: cerca?.1 ?? 0, sin_azar: 0)
         var s: UnsafeMutablePointer<UInt8>?, w: Int32 = 0, h: Int32 = 0, ficha = CarreteFicha()
         let caja = Unmanaged.passRetained(Caja(aviso)); defer { caja.release() }
         let cb: CarreteAviso = { q, x, n in Unmanaged<Caja>.fromOpaque(q!).takeUnretainedValue().f(Double(x), Int(n)) ? 1 : 0 }

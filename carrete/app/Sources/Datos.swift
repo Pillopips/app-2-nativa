@@ -34,12 +34,12 @@ enum Version {
 
 struct Camara: Identifiable, Hashable {
     let id: String, nombre: String, focales: [Double], dice: String
-    let enfoca: Bool, flash: Bool, zoom: Bool      // zoom: lleva un zoom puesto; si no, tiene objetivos fijos y el zoom es uno más
+    let enfoca: Bool, flash: Bool
     var focal: Double { focales[0] }
     static let todas: [Camara] = [
-        .init(id: "compacta", nombre: "Compacta", focales: [35, 50, 70, 105], dice: "De los 90. Pellizca para el zoom, de 35 a 105 mm. Enfoca sola: a la persona si la hay, o al paisaje.", enfoca: true, flash: true, zoom: true),
-        .init(id: "reflex", nombre: "Réflex", focales: [50, 35, 85, 135], dice: "La más nítida, de 35 a 135 mm. De cerca desenfoca el fondo; un paisaje sale entero a foco.", enfoca: true, flash: false, zoom: false),
-        .init(id: "desechable", nombre: "Desechable", focales: [30], dice: "De plástico, 30 mm fijos. Con poca luz, flash.", enfoca: false, flash: true, zoom: false),
+        .init(id: "compacta", nombre: "Compacta", focales: [35, 50, 70, 105], dice: "De los 90. Pellizca para el zoom, de 35 a 105 mm. Enfoca sola: a la persona si la hay, o al paisaje.", enfoca: true, flash: true),
+        .init(id: "reflex", nombre: "Réflex", focales: [50, 35, 85, 135], dice: "La más nítida. Pellizca para el zoom, de 35 a 135 mm. De cerca desenfoca el fondo; en un paisaje, no.", enfoca: true, flash: false),
+        .init(id: "desechable", nombre: "Desechable", focales: [30], dice: "De plástico, 30 mm fijos. Con poca luz, flash.", enfoca: false, flash: true),
     ]
     static func de(_ id: String) -> Camara { todas.first { $0.id == id } ?? todas[0] }
 }
@@ -60,7 +60,6 @@ struct Foto: Codable, Identifiable, Hashable {
     var distancia: Double?          // a cuántos metros enfocó la cámara, por la posición del objetivo
     var recorte = 1.0               // cuánto del lado largo se aprovecha
     var focal: Double?              // mm del objetivo puesto (optativo: los carretes de la 0.1 no lo tienen)
-    var suelto: Bool?               // la réflex, con el zoom 35-135 en vez de un objetivo fijo
     var version: String?            // con qué versión de la app se reveló
     var toque: Bool?                // el punto de enfoque lo eligió el dedo; si no, enfoca la cámara
     var alta = false                // vertical

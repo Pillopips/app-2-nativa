@@ -2,7 +2,7 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (25-12-2026):** probó la 0.1 en su iPhone 14 Pro: «divertida, pero falta mucho trabajo»: desenfoques rarísimos, colores mal o muy quemados, no quiere que la compacta falle (sí le gusta imitar las imperfecciones) y pidió zoom. **Hecha la 0.2** con todo eso, y tras probarla, **la 0.3** (zoom variable, paisajes, versión a la vista). Se espera a que la pruebe.
+**Ahora (26-12-2026):** probó la 0.1 en su iPhone 14 Pro: «divertida, pero falta mucho trabajo»: desenfoques rarísimos, colores mal o muy quemados, no quiere que la compacta falle (sí le gusta imitar las imperfecciones) y pidió zoom. **Hecha la 0.2** con todo eso, y tras probarla, la 0.3 (zoom variable, paisajes, versión a la vista) y **la 0.4** (el mismo resultado pellizcando que con los números). Se espera a que la pruebe.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/carrete-latest/Carrete.ipa (se instala con Sideloadly; es otra app: `com.pillopips.carrete`)
 - Pruebas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP (14 fotos en grande, prueba a ciegas con Gold 200 real, microscopio)
@@ -12,8 +12,13 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - C-41 es solo la idea que le llamó la atención, no el modelo a copiar. La referencia es la película real. No subir aquí sus capturas.
 - No usar el navegador en la nube si se puede evitar: pide permiso en cada paso.
 
+## La 0.4 (26-12-2026): en la réflex, pellizcar da lo mismo que tocar el número
+- En la 0.3, pellizcar en la réflex ponía un zoom 35-135 f/3,5-4,5, con menos luz y menos fondo borroso que los números. Era fiel a una cámara real, pero al usuario le pareció contraproducente, y con razón: a 84 y a 85 mm salían fotos distintas sin saber por qué. **No volver a ponerlo.**
+- Ahora el objetivo cambia poco a poco con la focal: f/1,8 hasta 50 mm, f/2 a 85 y f/2,8 a 135 (`camara` en `motor.cpp`). Comprobado que no hay saltos entre focales vecinas (`motor5/zoom3.py`). Los números hacen el zoom suave, igual que en la compacta.
+- Con buena luz la réflex cierra a f/4 o f/5,6 aunque haya alguien cerca; solo abre del todo con poca luz. Se le ha ofrecido abrir más en los retratos de día; pendiente de lo que diga.
+
 ## La 0.3 (25-12-2026): zoom variable, paisajes y versión a la vista
-- **Zoom a cualquier milímetro** (lo pidió: «zoom variable, ¿eso jode mucho la simulación?»; no: el motor calcula diafragma, tiempo, profundidad y nitidez para cualquier focal). Pellizcando en cualquier sitio menos sobre el disparador, o arrastrando el dedo por los botones. En la **réflex** los botones son objetivos fijos (f/1,8 a f/2,8) y al pellizcar se pone un zoom 35-135 f/3,5-4,5 (`Foto.suelto`, `CarreteAjustes.zoom`): menos fondo borroso, esquinas más blandas y algo más de velo.
+- **Zoom a cualquier milímetro** (lo pidió: «zoom variable, ¿eso jode mucho la simulación?»; no: el motor calcula diafragma, tiempo, profundidad y nitidez para cualquier focal). Pellizcando en cualquier sitio menos sobre el disparador, o arrastrando el dedo por los botones.
 - Mientras se mueve el dedo no se salta al tele del iPhone, porque corta la imagen un momento: se salta al soltar, con un parpadeo (`Objetivo.pon`, `cambiando`).
 - **Paisajes** (preguntó: «¿y si hago un paisaje?»). Había un fallo: la distancia salía del dato 12 de las notas de Apple, y a un valle le pone 25 cm, así que podían salir borrosos. Con 54 fotos de iPhone (`motor5/hojaip.py`) se vio que vale la medida del enfoque (dato 56, en cm, si el 61 no es 0) y, si falta, la posición del objetivo (dato 47): `Distancias.delIPhone`. Se lee del original al revelar, así que «Revelar otra vez» también arregla las fotos viejas.
 - Orden para la distancia: cara → tamaño de la persona → lo que midió el iPhone → lejos. Si no se sabe nada, todo nítido.
