@@ -1,0 +1,15 @@
+    builtin-copyPlist --validate --convert xml1 --macro-expansion WRAPPEDPRODUCTNAME CarreteUI-Runner --macro-expansion WRAPPEDPRODUCTBUNDLEIDENTIFIER com.pillopips.carrete.ui.xctrunner --macro-expansion TESTPRODUCTNAME CarreteUI --macro-expansion TESTPRODUCTB
+Test Case '-[CarreteUI.Zoom testCompacta]' started.
+ZOOM compacta, pellizco x1.2: 35 -> Compacta, 83 mm
+ZOOM compacta, pellizco x1.2: 83 -> Compacta, 105 mm
+ZOOM compacta, pellizco x0.7: 105 -> Compacta, 74 mm
+ZOOM compacta, pellizco x0.7: 74 -> Compacta, 53 mm
+ZOOM compacta, pellizco x3.0: 53 -> Compacta, 105 mm
+ZOOM compacta, pellizco x0.5: 105 -> Compacta, 53 mm
+ZOOM compacta, arrastrando por los botones: Compacta, 55 mm
+Test Case '-[CarreteUI.Zoom testCompacta]' passed (57.480 seconds).
+Test Case '-[CarreteUI.Zoom testReflex]' started.
+ZOOM réflex, pellizco: Réflex, 118 mm
+ZOOM réflex, botón 85: Réflex, 85 mm
+Test Case '-[CarreteUI.Zoom testReflex]' passed (18.534 seconds).
+** TEST SUCCEEDED **
