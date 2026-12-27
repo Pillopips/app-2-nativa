@@ -12,9 +12,15 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - C-41 es solo la idea que le llamó la atención, no el modelo a copiar. La referencia es la película real. No subir aquí sus capturas.
 - No usar el navegador en la nube si se puede evitar: pide permiso en cada paso.
 
+## Estudio de cámaras míticas y carretes (27-12-2026), sin añadir nada a la app
+- Lo pidió: «solo estúdialos a fondo y deja la simulación lista por si hay que añadirla». Está en la rama **`carrete-camaras`**, carpeta `carrete/estudio6/` (`LEEME.md` explica todo y cómo meterlo). **Preguntarle qué quiere antes de añadir.**
+- Cámaras listas: Fuji QuickSnap, Olympus mju II, Olympus Pen EE, Yashica T2, y además Olympus XA2, Nikon L35AF, Konica C35 y Ricoh GR1. El objetivo se calcula rayo a rayo con recetas de patentes.
+- 27 carretes más revelados y comparados con los 13 de la app.
+
 ## Para la 0.5
 - [ ] Escribir también en el JPG la versión de la app, a qué distancia enfocó y la que midió el iPhone (`meta` en `Revelado.swift`). Hoy lleva película, cámara, mm, diafragma, tiempo, ISO y fecha; lo demás solo se ve en la ficha de la foto. El usuario va a mandar pruebas y preguntó si se puede leer de la imagen (27-12-2026).
 - Para leer una prueba suya: `exiftool` sobre el archivo, si el chat no le ha quitado los datos; si no, la captura de la pantalla de la foto, que lleva el texto debajo.
+- **Pendiente, no empezado (lo pidió el 27-12-2026, para después del estudio de cámaras y carretes):** ver si se puede pasar por la simulación una foto ya hecha (de la fototeca), no solo las que se hacen con la app.
 
 ## La 0.4 (26-12-2026): en la réflex, pellizcar da lo mismo que tocar el número
 - En la 0.3, pellizcar en la réflex ponía un zoom 35-135 f/3,5-4,5, con menos luz y menos fondo borroso que los números. Era fiel a una cámara real, pero al usuario le pareció contraproducente, y con razón: a 84 y a 85 mm salían fotos distintas sin saber por qué. **No volver a ponerlo.**
