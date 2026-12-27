@@ -12,6 +12,10 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - C-41 es solo la idea que le llamó la atención, no el modelo a copiar. La referencia es la película real. No subir aquí sus capturas.
 - No usar el navegador en la nube si se puede evitar: pide permiso en cada paso.
 
+## Para la 0.5
+- [ ] Escribir también en el JPG la versión de la app, a qué distancia enfocó y la que midió el iPhone (`meta` en `Revelado.swift`). Hoy lleva película, cámara, mm, diafragma, tiempo, ISO y fecha; lo demás solo se ve en la ficha de la foto. El usuario va a mandar pruebas y preguntó si se puede leer de la imagen (27-12-2026).
+- Para leer una prueba suya: `exiftool` sobre el archivo, si el chat no le ha quitado los datos; si no, la captura de la pantalla de la foto, que lleva el texto debajo.
+
 ## La 0.4 (26-12-2026): en la réflex, pellizcar da lo mismo que tocar el número
 - En la 0.3, pellizcar en la réflex ponía un zoom 35-135 f/3,5-4,5, con menos luz y menos fondo borroso que los números. Era fiel a una cámara real, pero al usuario le pareció contraproducente, y con razón: a 84 y a 85 mm salían fotos distintas sin saber por qué. **No volver a ponerlo.**
 - Ahora el objetivo cambia poco a poco con la focal: f/1,8 hasta 50 mm, f/2 a 85 y f/2,8 a 135 (`camara` en `motor.cpp`). Comprobado que no hay saltos entre focales vecinas (`motor5/zoom3.py`). Los números hacen el zoom suave, igual que en la compacta.
