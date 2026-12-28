@@ -188,8 +188,8 @@ static void noritsu(const Peli &F, I3 &D, float claro, const P *cara, float lab 
     V fi = orden(area(M, w >= h ? 900 : 600, w >= h ? 600 : 900)); float ran = pct(fi, 98) - pct(fi, 2);   // con la textura de verdad: en hojas o piedra, la media por zonas engaña y la copia salía dura
     const V &fm = tb(F.id + "/firma"); float kk = cl(1.34f / std::max(ran * k, .3f), .90f, 1.2f), c0 = p[2] * k + e; if (fm.size() > 5) kk *= fm[4]; k *= kk; e = c0 - p[2] * k;
     float al = pct(fi, 96) * k + e; e -= .55f * cl(al - .52f, 0, .5f); }
-  { // un cielo liso muy grande engaña a cualquier fotómetro: ni gris el cielo ni negra la tierra
-    float pl = cl((p[2] - p[1] - .38f) / .35f, 0, 1) * cl((.42f - (p[4] - p[2])) / .22f, 0, 1), falta = .27f - (p[3] * k + e); if (falta > 0) e += pl * falta; float hondo = cl((-.62f - (p[1] * k + e)) / .5f, 0, 1), su = .30f * hondo, kk = k, ee = e;
+  float plano = 0; { // un cielo liso muy grande engaña a cualquier fotómetro: ni gris el cielo ni negra la tierra
+    float pl = F.mono ? cl((p[2] - p[1] - .38f) / .35f, 0, 1) * cl((.42f - (p[4] - p[2])) / .22f, 0, 1) : cl((p[2] - p[1] - .38f) / .35f, 0, 1) * cl((.60f - (p[4] - p[2])) / .20f, 0, 1), falta = (F.mono ? .27f : .33f) - (p[3] * k + e); float h0 = cl((-.62f - (p[1] * k + e)) / .5f, 0, 1); if (falta > 0) e += pl * falta; float hondo = cl((-.62f - (p[1] * k + e)) / .5f, 0, 1); if (!F.mono) hondo += (h0 - hondo) * pl, plano = pl; float su = (.30f + (F.mono ? 0.f : .13f) * pl) * hondo, kk = k, ee = e;
 #ifdef PRUEBAS
     if (getenv("VERP")) fprintf(stderr, "p %.2f %.2f %.2f %.2f %.2f k %.2f -> %.2f %.2f %.2f %.2f %.2f plano %.2f hondo %.2f\n", p[0], p[1], p[2], p[3], p[4], k, p[0]*k+e, p[1]*k+e, p[2]*k+e, p[3]*k+e, p[4]*k+e, pl, hondo);
 #endif
@@ -204,7 +204,7 @@ static void noritsu(const Peli &F, I3 &D, float claro, const P *cara, float lab 
     // la película sin luz es el negro de la copia: si falta luz, subir la copia no puede convertirla en un gris
     float Sb = (o[0] + o[1] + o[2]) / 3 * k + E - .02f, velo = Sb + 1.0f; if (velo > 0) { float baja = std::min(velo * .12f, .12f), t1 = -baja; velo -= baja; Sb -= baja; filas(h, [&](int j) { for (int x = 0; x < w; x++) { float q = (S[0][j][x] + S[1][j][x] + S[2][j][x]) / 3 - baja, z = cl((t1 - q) / std::max(t1 - Sb, .15f), 0, 1.15f), r = baja + velo * std::pow(z, 1.7f); for (auto &s : S) s[j][x] -= r; } }); }
     { // un negro de verdad en cada copia: aclarar zonas oscuras las dejaba grises, como con polvo encima
-      V q = orden(area(suma(S, TL), 256, 256)); float ne = pct(q, 1.2), sob = cl((ne + .93f) * .85f, 0, .26f), t1 = std::min(-.28f, pct(q, 45)); if (sob > .01f && t1 - ne > .12f) filas(h, [&](int j) { for (int x = 0; x < w; x++) { float m = S[0][j][x] * TL[0] + S[1][j][x] * TL[1] + S[2][j][x] * TL[2], z = cl((t1 - m) / (t1 - ne), 0, 1.1f), r = sob * std::pow(z, 1.5f); for (auto &s : S) s[j][x] -= r; } }); }
+      V q = orden(area(suma(S, TL), 256, 256)); float ne = pct(q, 1.2), sob = cl((ne + .93f) * .85f, 0, .26f) * (1 - .45f * plano), t1 = std::min(-.28f, pct(q, 45)); if (sob > .01f && t1 - ne > .12f) filas(h, [&](int j) { for (int x = 0; x < w; x++) { float m = S[0][j][x] * TL[0] + S[1][j][x] * TL[1] + S[2][j][x] * TL[2], z = cl((t1 - m) / (t1 - ne), 0, 1.1f), r = sob * std::pow(z, 1.5f); for (auto &s : S) s[j][x] -= r; } }); }
     // y las zonas grandes de mucha luz (ventanas, cielo, nubes) se sujetan: el negativo guarda ahí detalle de sobra
     filas(h, [&](int j) { for (int x = 0; x < w; x++) { float q = zona[j][x] * k + E - .26f, z = q <= -.2f ? 0.f : .10f * std::log1p(std::exp(q / .10f)), r = .55f * z, u = (S[0][j][x] * TL[0] + S[1][j][x] * TL[1] + S[2][j][x] * TL[2]) - r - .34f; r += u <= -.16f ? 0.f : .26f * .08f * std::log1p(std::exp(u / .08f)); if (r > 1e-4f) for (auto &s : S) s[j][x] -= r; } });
   }
