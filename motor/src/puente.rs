@@ -87,11 +87,11 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_mascara(mut env: JNIEnv,
 pub extern "system" fn Java_com_pillopips_editor2_Motor_ponMascara(env: JNIEnv, _o: JObject, s: jlong, b: JByteArray) -> jboolean {
     let Ok(v) = env.convert_byte_array(&b) else { return 0 }; catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).pon_mascara(&v))).unwrap_or(false) as jboolean
 }
-/// La luna de esta edición: centro (fracción de la foto) y radio (fracción del lado largo). Vacío si no hay.
+/// La luna de esta edición: centro (fracción de la foto), radio (fracción del lado largo) y hasta dónde llega la zona corregida (en radios). Vacío si no hay.
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_luna(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString) -> jfloatArray {
     let _t = Trabajo::nuevo(); let j = texto(&mut env, &ed).unwrap_or_default();
-    let r = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).luna_de(&Edicion::de_json(&j)).map(|l| l.map_or(vec![], |l| vec![l.x, l.y, l.r])))); let v = lanza(&mut env, r, vec![]); lista(&env, &v)
+    let r = catch_unwind(AssertUnwindSafe(|| { let e = Edicion::de_json(&j); unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).luna_de(&e).map(|l| l.map_or(vec![], |l| vec![l.x, l.y, l.r, l.zona(e.luna_tam)])) })); let v = lanza(&mut env, r, vec![]); lista(&env, &v)
 }
 /// La luna que hay donde se toca: centro, radio y, si no es la que ya veía la app, el sitio que hay que apuntar en la edición. Vacío si ahí no hay ninguna.
 #[no_mangle]

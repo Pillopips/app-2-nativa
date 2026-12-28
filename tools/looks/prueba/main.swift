@@ -136,17 +136,24 @@ func moonLight(_ c: CIImage, _ m: Moon) -> (Float, Float, Float)? {
     return v.count < 9 ? nil : (v[v.count / 10], v[v.count / 2], v[v.count * 9 / 10])
 }
 /// La luna ampliada, para la lámina.
-func moonCrop(_ c: CIImage, _ m: Moon) -> CGImage? {
-    let W = c.extent.width, H = c.extent.height, side = max(CGFloat(m.r) * max(W, H) * 5, 24)
+func moonCrop(_ c: CIImage, _ m: Moon, wide: CGFloat = 5) -> CGImage? {
+    let W = c.extent.width, H = c.extent.height, side = max(CGFloat(m.r) * max(W, H) * wide, 24)
     let q = c.cropped(to: CGRect(x: CGFloat(m.x) * W - side / 2, y: (1 - CGFloat(m.y)) * H - side / 2, width: side, height: side))
     let k = 330 / side
     return eng.context.createCGImage(q.transformed(by: CGAffineTransform(translationX: -(CGFloat(m.x) * W - side / 2), y: -((1 - CGFloat(m.y)) * H - side / 2))).transformed(by: CGAffineTransform(scaleX: k, y: k)),
                                      from: CGRect(x: 0, y: 0, width: 330, height: 330), format: .RGBA8, colorSpace: srgb)
 }
-var moonRows: [[CGImage]] = []
+var moonRows: [[CGImage]] = [], glowRows: [[CGImage]] = []
 let bright = FilterLibrary.shared.filters.first { $0.id == "Fuji FT6" }?.id ?? first
+// sin tocar la luna · a 8 · Resplandor 3, 6, 9 y 12 · Tamaño -6 y 6
+let glowEdits: [Edit] = [edit(first!) { $0.moon = 0 }, edit(first!)] + [Float(3), 6, 9, 12].map { g in edit(first!) { $0.moonGlow = g } } + [Float(-6), 6].map { z in edit(first!) { $0.moonSize = z } }
 for (n, s) in sessions {
     let t0 = Date()
+    if n == "luna-atardecer", s.findMoon() == nil, let t = s.tapMoon(0.42, 0.28) {      // (escena quemada: hay que señalarla)
+        print(String(format: "LUNA %@ señalada r=%.4f (de verdad 0.030) resplandor %.1f", n, t.moon.r, t.moon.halo))
+        check("\(n): el resplandor no agranda la luna", t.moon.r < 0.037)
+        glowRows.append(glowEdits.compactMap { e in var x = e; x.moonAt = t.at; return (try? s.preview(x)).flatMap { moonCrop($0, t.moon, wide: 14) } })
+    }
     guard let m = s.findMoon() else { print("LUNA", n, "no"); continue }
     print(String(format: "LUNA %@ sí en %.3f,%.3f r=%.4f brillo %.2f relieve %.2f cielo %.2f · %.0f ms", n, m.x, m.y, m.r, m.p50, m.p90 - m.p10, m.ring, Date().timeIntervalSince(t0) * 1000))
     guard let a = try? s.preview(Edit()), let o = moonLight(a, m) else { continue }
@@ -179,11 +186,13 @@ for (n, s) in sessions {
     var es: [Edit] = [Edit()]
     for f in [first!, bright!] { for v in [Float(0), 4, 8, 12] { es.append(edit(f) { $0.moon = v }) } }
     es.append(up8)
+    glowRows.append(glowEdits.compactMap { e in (try? s.preview(e)).flatMap { moonCrop($0, m, wide: 14) } })
     moonRows.append(es.compactMap { e in (try? s.preview(e)).flatMap { moonCrop($0, m) } })
 }
 if !moonRows.isEmpty { sheet(moonRows, "E-luna") }
+if !glowRows.isEmpty { sheet(glowRows, "F-luna-luz") }
 do {
-    var e = edit(first!); e.moon = 3.5; e.moonAt = [0.25, 0.5]
+    var e = edit(first!); e.moon = 3.5; e.moonAt = [0.25, 0.5]; e.moonSize = -2.5; e.moonGlow = 7
     check("el control y el toque se guardan y se leen igual", try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(e)) == e)
     check("empieza en 8 con un filtro y a 0 sin filtro, en Dream y en Impreso", edit(first!).moonValue == 8 && Edit().moonValue == 0 && edit("fx:dream").moonValue == 0 && edit("fx:impreso").moonValue == 0)
 }

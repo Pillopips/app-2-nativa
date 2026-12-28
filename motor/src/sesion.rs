@@ -28,7 +28,7 @@ enum Modo { Vista, Rapida, Mini }
 #[derive(Clone, Copy)]
 struct Lugar { w: u32, h: u32, cw: u32, ch: u32, reflong: f32, m: [f32; 4], ox: f32, oy: f32 }
 #[derive(Clone)]
-struct Extra { lut: Option<Tex>, grano: Option<Grano>, dz: Option<Tex>, dzg: Option<Grano>, polvo: Option<Tex>, marco: bool, borde: bool, vivos: bool, luna: [f32; 12], tomas: Option<Pila>, mascara: Option<Tex>, persona: Option<Tex> }
+struct Extra { lut: Option<Tex>, grano: Option<Grano>, dz: Option<Tex>, dzg: Option<Grano>, polvo: Option<Tex>, marco: bool, borde: bool, vivos: bool, luna: [f32; luna::NUMEROS], tomas: Option<Pila>, mascara: Option<Tex>, persona: Option<Tex> }
 
 fn paso(a: f64, b: f64, x: f64) -> f64 { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
 
@@ -76,11 +76,11 @@ impl Sesion {
         let t = self.g.tex(w, h); let mut e = self.g.enc(); self.g.escala(&mut e, &self.proxy, &t, true, false); self.g.lee8(e, &t, w, h, false, |p| f(p, w as usize, h as usize))
     }
     /// La luna que encuentra la app (si hay): se busca una vez por foto, cuando hace falta.
-    pub fn la_luna(&mut self) -> R<Option<Luna>> { if self.luna.is_none() { self.luna = Some(self.mira_foto(luna::LADO, luna::busca)?); } Ok(self.luna.flatten()) }
+    pub fn la_luna(&mut self) -> R<Option<Luna>> { if self.luna.is_none() { self.luna = Some(self.mira_foto(luna::LADO, luna::busca)?); } Ok(self.luna.clone().flatten()) }
     /// La luna de esta edición: la que ha señalado el usuario o, si no ha señalado ninguna, la que encuentra la app.
     pub fn luna_de(&mut self, e: &Edicion) -> R<Option<Luna>> {
-        let Some(en) = e.luna_en else { return self.la_luna() }; if let Some((a, l)) = &self.senalada { if *a == en { return Ok(*l); } }
-        let l = self.mira_foto(luna::LADO_TOCA, |p, w, h| luna::toca(p, w, h, en[0], en[1]))?; self.senalada = Some((en, l)); self.ajustes_luna.clear(); Ok(l)
+        let Some(en) = e.luna_en else { return self.la_luna() }; if let Some((a, l)) = &self.senalada { if *a == en { return Ok(l.clone()); } }
+        let l = self.mira_foto(luna::LADO_TOCA, |p, w, h| luna::toca(p, w, h, en[0], en[1]))?; self.senalada = Some((en, l.clone())); self.ajustes_luna.clear(); Ok(l)
     }
     /// La que hay donde se toca. Si es la misma que ya veía la app, no hace falta apuntar el sitio.
     pub fn toca_luna(&mut self, x: f32, y: f32) -> R<Option<(Luna, Option<[f32; 2]>)>> {
@@ -88,12 +88,12 @@ impl Sesion {
         if let Some(l) = self.la_luna()? { if ((l.x - en[0]) * self.w as f32).hypot((l.y - en[1]) * self.h as f32) < 1.25 * l.r * largo { return Ok(Some((l, None))); } }
         Ok(self.luna_de(&Edicion { luna_en: Some(en), ..Default::default() })?.map(|l| (l, Some(en))))
     }
-    /// Los números de la luna para el sombreador (ceros si no hay luna o si el control está a 0). `tabla` = la del filtro de VSCO, si lleva.
-    fn numeros_luna(&mut self, e: &Edicion, tabla: Option<&[u8]>) -> R<[f32; 12]> {
-        let valor = e.valor_luna(); if valor <= 0. || e.capas.iter().any(|c| c.toma() && c.ve) { return Ok([0.; 12]); } let Some(l) = self.luna_de(e)? else { return Ok([0.; 12]) };
+    /// Los números de la luna para el sombreador (ceros si no hay luna o si sus controles están a 0). `tabla` = la del filtro de VSCO, si lleva.
+    fn numeros_luna(&mut self, e: &Edicion, tabla: Option<&[u8]>) -> R<[f32; luna::NUMEROS]> {
+        let valor = e.valor_luna(); if (valor <= 0. && e.luna_luz <= 0.) || e.capas.iter().any(|c| c.toma() && c.ve) { return Ok([0.; luna::NUMEROS]); } let Some(l) = self.luna_de(e)? else { return Ok([0.; luna::NUMEROS]) };
         let mezcla = e.fuerza.clamp(0., 1.); let tabla = tabla.filter(|_| mezcla > 0.); let k = format!("{:?}|{:?}", e.luna_en, tabla.map(|_| (&e.filtro, (mezcla * 120.).round(), (e.car * 10.).round(), (e.cal * 10.).round())));
         let a = match self.ajustes_luna.iter().find(|x| x.0 == k) { Some(x) => x.1, None => { let a = l.ajusta(tabla, mezcla); if self.ajustes_luna.len() > 300 { self.ajustes_luna.clear(); } self.ajustes_luna.push((k, a)); a } };
-        Ok(l.numeros(a, valor, tabla, mezcla))
+        Ok(l.numeros(a, valor, tabla, mezcla, e.luna_tam, e.luna_luz))
     }
     /// Máscara del sujeto (una vez por foto): las personas y, si no hay, un objeto o un animal que destaque sin dudas. En una calle o un paisaje, nada.
     pub fn sujeto(&mut self) -> R<Option<Tex>> { while self.persona.is_none() { self.busca_sujeto(usize::MAX / 2)?; } Ok(self.persona.clone().flatten()) }
@@ -162,7 +162,7 @@ impl Sesion {
         let dz = hd.hornea(self.g, e, &blur, self.w, self.h)?;
         let dzg = if e.p("dzGrain") > 0. { let m = e.p("dzGrainMode"); let gm = if m < 0.5 { 2 } else { m.round() as i32 }; let k = match gm { 3 => 1.1, 1 => 0.9, _ => 1. }; Some(hg.hornea(self.g, e.p("dzGrainSize") * k * 3.06, 0.75, 0., 0., 0., l, esc)?) } else { None };
         let polvo = if e.p("dust") > 0. { Some(self.el_polvo(e.p("dustSeed") as i64)) } else { None };
-        Ok(Extra { lut: None, grano: None, dz, dzg, polvo, marco, borde: false, vivos: false, luna: [0.; 12], tomas: None, mascara: None, persona: None })
+        Ok(Extra { lut: None, grano: None, dz, dzg, polvo, marco, borde: false, vivos: false, luna: [0.; luna::NUMEROS], tomas: None, mascara: None, persona: None })
     }
     /// Lo que va antes del filtro además de los ajustes: las tomas de la doble exposición y el pincel.
     fn con_tomas(&mut self, e: &Edicion, x: &mut Extra) -> R<()> {
@@ -175,7 +175,7 @@ impl Sesion {
     fn revela(&self, enc: &mut wgpu::CommandEncoder, src: &Tex, e: &Edicion, tope: Tope, l: Lugar, x: &Extra, dst: &Tex, tz: Trozo) -> R<()> {
         let (sl, full) = (src.w.max(src.h) as f32, self.w.max(self.h) as f32); let b = |v: bool| v as i32 as f32; let curvas = e.tabla_curvas(); let s = self.stats;
         let (gl, gg) = x.grano.as_ref().map_or((0., 1.), |g| (g.lod, g.gain)); let (dl, dg) = x.dzg.as_ref().map_or((0., 1.), |g| (g.lod, g.gain));
-        let (nada, hay) = ([0f32; 68], |t: &Option<Tex>| b(t.is_some())); let mut ex = [0f32; 60]; ex[48..].copy_from_slice(&x.luna); ex[..48].copy_from_slice(&[if x.lut.is_some() { e.fuerza } else { 0. }, tope.0, tope.1, tope.2, s[0], s[1], s[2], s[3], b(e.hsl()), 0., 1., 1., b(curvas.is_some()), (sl / self.blur.w.max(self.blur.h) as f32).log2(), gl, gg, full / sl, l.reflong,
+        let (nada, hay) = ([0f32; 68], |t: &Option<Tex>| b(t.is_some())); let mut ex = [0f32; 48 + luna::NUMEROS]; ex[48..].copy_from_slice(&x.luna); ex[..48].copy_from_slice(&[if x.lut.is_some() { e.fuerza } else { 0. }, tope.0, tope.1, tope.2, s[0], s[1], s[2], s[3], b(e.hsl()), 0., 1., 1., b(curvas.is_some()), (sl / self.blur.w.max(self.blur.h) as f32).log2(), gl, gg, full / sl, l.reflong,
             l.w as f32, l.h as f32, l.m[0], l.m[1], l.m[2], l.m[3], l.ox, l.oy, self.piel, dl, dg, (polvo::LADO as f32 / l.w.max(l.h) as f32).log2().max(0.), if x.marco { l.cw as f32 } else { 0. }, if x.marco { l.ch as f32 } else { 0. },
             1., 1., 1., b(x.marco), b(x.marco && x.borde), 1., 0.6, 0.15, b(x.dz.is_some()), hay(&x.mascara), 0., hay(&x.persona), b(x.vivos), 0., 0., 0.]);
         let id: Vec<f32>; let cv = match &curvas { Some(c) => c, None => { id = (0..768).map(|i| (i % 256) as f32 / 255.).collect(); &id } }; let ly = x.tomas.as_ref().map_or(&nada, |t| &t.u); let hb = datos().hdr_base(e.filtro.as_deref());

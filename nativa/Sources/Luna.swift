@@ -11,6 +11,8 @@ struct Moon {
     var col: (Float, Float, Float)                   // su color, con brillo 1
     var sky: (Float, Float, Float)                   // el color del cielo
     var halo: Float = 0                              // hasta dónde llega su resplandor (en radios, de más)
+    var map: [SIMD4<Float>] = []                     // el cielo de alrededor por casillas (`NA` direcciones × `ND` distancias): su color medio y cuántos puntos tiene
+    var lit: (Float, Float, Float) = (0, 0, 1)       // de dónde sale su luz: el centro de lo iluminado (en radios) y el radio de un disco igual de grande (llena: 0, 0 y 1)
 
     /// Lado largo de la copia en la que se busca, y de la copia en la que se mide al tocarla.
     static let side = 768, tapSide = 2048
@@ -18,6 +20,8 @@ struct Moon {
     static let start: Float = 8
     /// Lo más oscuro de la luna nunca llega al cielo (el mismo número que LUNA_FLOOR en Develop.metal).
     private static let floor: Float = 0.08
+    /// El mapa del cielo de alrededor: 24 direcciones y 38 distancias, cada cuarto de radio desde 1,15.
+    private static let NA = 24, ND = 38, D0: Float = 1.15, DP: Float = 0.25
 
     private static func quantile(_ v: [Float], _ q: Float) -> Float {
         let p = q * Float(v.count - 1), i = Int(p)
@@ -139,8 +143,126 @@ struct Moon {
         return l > 1e-4 ? (c.0 / l, c.1 / l, c.2 / l) : (1, 1, 1)
     }
 
-    /// Una luna quemada lleva luz alrededor: hasta dónde llega y cómo es el cielo de detrás.
+    /// Lo último, para las dos maneras de encontrarla: su tamaño de verdad, hasta dónde llega su luz y cómo es el cielo de alrededor.
     private static func withGlow(_ m: Moon, _ px: UnsafeBufferPointer<UInt8>, _ y: [Float], _ w: Int, _ h: Int) -> Moon {
+        var o = halo(refine(m, px, y, w, h), px, y, w, h)
+        o.map = around(o, px, w, h)
+        o.lit = litPart(o, y, w, h)
+        return o
+    }
+
+    private static func mean(_ px: UnsafeBufferPointer<UInt8>, _ ids: [Int]) -> (Float, Float, Float) {
+        var s: (Float, Float, Float) = (0, 0, 0)
+        for p in ids { s.0 += Float(px[p * 4]) / 255; s.1 += Float(px[p * 4 + 1]) / 255; s.2 += Float(px[p * 4 + 2]) / 255 }
+        let k = Float(ids.count)
+        return (s.0 / k, s.1 / k, s.2 / k)
+    }
+
+    /// Con mucho resplandor, la mancha clara es más grande que la luna: si más adentro hay un borde mucho más marcado, la luna es esa.
+    private static func refine(_ m: Moon, _ px: UnsafeBufferPointer<UInt8>, _ y: [Float], _ w: Int, _ h: Int) -> Moon {
+        let long = Float(max(w, h)), r = m.r * long, x0 = m.x * Float(w) - 0.5, y0 = m.y * Float(h) - 0.5
+        let de = max(0.06 * r, 1), step = max(0.02 * r, 0.25)
+        if w < 3 || h < 3 { return m }
+        let dirs: [(Float, Float)] = (0..<36).map { k in (cos(Float(k) * Float.pi / 18), sin(Float(k) * Float.pi / 18)) }
+        func at(_ q: Float, _ cx: Float, _ cy: Float, _ d: (Float, Float)) -> Float {
+            let a = min(max(cx + q * d.0, 0), Float(w) - 1.001), b = min(max(cy + q * d.1, 0), Float(h) - 1.001)
+            let i = Int(a), j = Int(b), u = a - Float(i), v = b - Float(j), p = j * w + i
+            let top = y[p] * (1 - u) + y[p + 1] * u, bottom = y[p + w] * (1 - u) + y[p + w + 1] * u
+            return top * (1 - v) + bottom * v
+        }
+        func fall(_ q: Float, _ cx: Float, _ cy: Float, _ d: (Float, Float)) -> Float { at(q - de, cx, cy, d) - at(q + de, cx, cy, d) }
+        // el escalón más marcado entre dos distancias: cuánto baja el brillo (en la dirección del medio) y dónde
+        func sharpest(_ a: Float, _ b: Float, _ cx: Float, _ cy: Float) -> (Float, Float) {
+            var best: (Float, Float) = (-.greatestFiniteMagnitude, 0)
+            for i in 0...max(0, Int((b - a) / step)) {
+                let q = a + step * Float(i), c = quantile(dirs.map { fall(q, cx, cy, $0) }.sorted(), 0.5)
+                if c > best.0 { best = (c, q) }
+            }
+            return best
+        }
+        func near(_ cx: Float, _ cy: Float, _ reach: Float, _ body: (Int, Float) -> Void) {
+            for b in Int(max(cy - reach, 0))...max(Int(max(cy - reach, 0)), min(Int(max(cy + reach, 0)) + 1, h - 1)) {
+                for a in Int(max(cx - reach, 0))...max(Int(max(cx - reach, 0)), min(Int(max(cx + reach, 0)) + 1, w - 1)) {
+                    let dx = Float(a) - cx, dy = Float(b) - cy
+                    body(b * w + a, (dx * dx + dy * dy).squareRoot())
+                }
+            }
+        }
+        // la mancha puede estar descentrada (más resplandor o nubes por un lado): el centro sale de lo más claro, si es redondo
+        var disc: [Int] = []
+        near(x0, y0, r) { p, d in if d < r { disc.append(p) } }
+        if disc.isEmpty { return m }
+        let t = quantile(disc.map { y[$0] }.sorted(), 0.98) - 0.05
+        var n = 0.0, sx = 0.0, sy = 0.0, sq = 0.0
+        for p in disc where y[p] > t {
+            let a = Double(p % w) - Double(x0), b = Double(p / w) - Double(y0)
+            n += 1; sx += a; sy += b; sq += a * a + b * b
+        }
+        let mx = sx / max(n, 1), my = sy / max(n, 1), rc = (n / Double.pi).squareRoot(), spread = max(2 * (sq / max(n, 1) - mx * mx - my * my), 0).squareRoot()
+        let round = n > 0 && spread < 1.12 * rc && rc > 0.25 * Double(r)
+        let cx = round ? x0 + Float(mx) : x0, cy = round ? y0 + Float(my) : y0
+        let (e, q) = sharpest(0.3 * r, 0.88 * r, cx, cy)
+        if e < 0.05 || e < 1.5 * sharpest(0.9 * r, 1.12 * r, x0, y0).0 { return m }
+        var ex: [Float] = [], ey: [Float] = []
+        for d in dirs {
+            var best: (Float, Float) = (-.greatestFiniteMagnitude, 0)
+            for i in -8...8 {
+                let v = Float(i) / 8 * 0.22 * q, c = fall(q + v, cx, cy, d)
+                if c > best.0 { best = (c, q + v) }
+            }
+            if best.0 > 0.5 * e { ex.append(cx + best.1 * d.0); ey.append(cy + best.1 * d.1) }
+        }
+        guard ex.count >= 12, let c = circle(ex, ey) else { return m }
+        let r1 = c.r - 0.5, off = ((c.x - x0) * (c.x - x0) + (c.y - y0) * (c.y - y0)).squareRoot()
+        if abs(r1 - q) > 0.25 * q || off > 0.8 * r || r1 < 2 { return m }
+        var inner: [Int] = [], ringIds: [Int] = []
+        near(c.x, c.y, 1.9 * r1 + 3) { p, d in
+            if d < max(r1 - 1, 0.75 * r1) { inner.append(p) } else if d > 1.25 * r1 + 1 && d < 1.9 * r1 + 2 { ringIds.append(p) }
+        }
+        if inner.count < 5 || ringIds.count < 8 { return m }
+        let v = inner.map { y[$0] }.sorted(), ring = quantile(ringIds.map { y[$0] }.sorted(), 0.8)
+        func lum(_ q: Float) -> Float { max(quantile(v, q), ring + 0.02) }
+        let col = y.withUnsafeBufferPointer { tint(px, $0, inner, lum(0.5)) }
+        return Moon(x: (c.x + 0.5) / Float(w), y: (c.y + 0.5) / Float(h), r: r1 / long, ring: ring, p2: lum(0.02), p10: lum(0.1), p50: lum(0.5), p90: lum(0.9),
+                    col: col, sky: mean(px, ringIds))
+    }
+
+    /// El color medio del cielo en cada casilla de alrededor, y cuántos puntos tiene.
+    private static func around(_ m: Moon, _ px: UnsafeBufferPointer<UInt8>, _ w: Int, _ h: Int) -> [SIMD4<Float>] {
+        let r = m.r * Float(max(w, h)), x = m.x * Float(w) - 0.5, y = m.y * Float(h) - 0.5, reach = (D0 + Float(ND) * DP) * r
+        var s = [SIMD4<Double>](repeating: .zero, count: NA * ND)
+        let b0 = Int(max(y - reach, 0)), b1 = min(Int(max(y + reach, 0)) + 1, h - 1), a0 = Int(max(x - reach, 0)), a1 = min(Int(max(x + reach, 0)) + 1, w - 1)
+        guard b1 >= b0, a1 >= a0 else { return [] }
+        for b in b0...b1 { for a in a0...a1 {
+            let dx = Float(a) - x, dy = Float(b) - y, d = (dx * dx + dy * dy).squareRoot() / r
+            if d < D0 { continue }
+            let j = Int((d - D0) / DP)
+            if j >= ND { continue }
+            let g = Int(((atan2(dy, dx) / (2 * Float.pi) + 0.5) * Float(NA)).rounded(.down)) % NA, p = (b * w + a) * 4
+            s[j * NA + g] += SIMD4(Double(Float(px[p]) / 255), Double(Float(px[p + 1]) / 255), Double(Float(px[p + 2]) / 255), 1)
+        } }
+        return s.map { q in let n = max(q.w, 1); return SIMD4(Float(q.x / n), Float(q.y / n), Float(q.z / n), Float(q.w)) }
+    }
+
+    /// La parte iluminada: de ahí sale la luz de una luna creciente.
+    private static func litPart(_ m: Moon, _ lum: [Float], _ w: Int, _ h: Int) -> (Float, Float, Float) {
+        let r = m.r * Float(max(w, h)), x = m.x * Float(w) - 0.5, y = m.y * Float(h) - 0.5, t = 0.5 * (m.ring + m.p50)
+        let b0 = Int(max(y - r, 0)), b1 = min(Int(max(y + r, 0)) + 1, h - 1), a0 = Int(max(x - r, 0)), a1 = min(Int(max(x + r, 0)) + 1, w - 1)
+        guard b1 >= b0, a1 >= a0 else { return (0, 0, 1) }
+        var n = 0.0, k = 0.0, sx = 0.0, sy = 0.0
+        for b in b0...b1 { for a in a0...a1 {
+            let dx = (Float(a) - x) / r, dy = (Float(b) - y) / r
+            if (dx * dx + dy * dy).squareRoot() < 0.97 {
+                n += 1
+                if lum[b * w + a] > t { k += 1; sx += Double(dx); sy += Double(dy) }
+            }
+        } }
+        let q = k / max(n, 1)
+        return q > 0.8 || k < 5 ? (0, 0, 1) : (Float(sx / k), Float(sy / k), Float(q.squareRoot()))
+    }
+
+    /// Una luna quemada lleva luz alrededor: hasta dónde llega y cómo es el cielo de detrás.
+    private static func halo(_ m: Moon, _ px: UnsafeBufferPointer<UInt8>, _ y: [Float], _ w: Int, _ h: Int) -> Moon {
         let r = m.r * Float(max(w, h)), cx = m.x * Float(w) - 0.5, cy = m.y * Float(h) - 0.5, reach = 5.2 * r + 4
         let a0 = max(0, Int(cx - reach)), a1 = min(w - 1, Int(cx + reach) + 1), b0 = max(0, Int(cy - reach)), b1 = min(h - 1, Int(cy + reach) + 1)
         guard a1 >= a0, b1 >= b0 else { return m }
@@ -358,8 +480,167 @@ struct Moon {
         }
     }
 
-    /// Los doce números que recibe el sombreador con el control en `value` (0 a 12).
-    func numbers(_ f: Fit, value: Float, table: [UInt8]?, mix: Float) -> [Float] {
+    // MARK: el cielo de detrás y la luz de alrededor
+
+    /// De sRGB a luz lineal.
+    private static func lin(_ v: Double) -> Double { v <= 0.04045 ? max(v, 0) / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    private static func luma(_ c: [Double]) -> Double { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+
+    /// Resuelve un sistema de ecuaciones con varias columnas a la derecha (Gauss, con el pivote más grande).
+    private static func solve(_ m: [[Double]], _ v: [[Double]]) -> [[Double]] {
+        var a = m, b = v
+        let n = a.count, k = b[0].count
+        func safe(_ q: Double) -> Double { abs(q) < 1e-15 ? 1e-15 : q }
+        for i in 0..<n {
+            var p = i
+            for j in i..<n where abs(a[j][i]) >= abs(a[p][i]) { p = j }
+            a.swapAt(i, p); b.swapAt(i, p)
+            let q = safe(a[i][i])
+            for j in 0..<n where j != i {
+                let f = a[j][i] / q
+                for c in i..<n { a[j][c] -= f * a[i][c] }
+                for c in 0..<k { b[j][c] -= f * b[i][c] }
+            }
+        }
+        for i in 0..<n { let q = safe(a[i][i]); for c in 0..<k { b[i][c] /= q } }
+        return b
+    }
+
+    /// La casilla `g` a la distancia `d`: su sitio, en radios; y las cinco formas con las que se dibuja el cielo.
+    private static func shapes(_ g: Int, _ d: Double) -> [Double] {
+        let a = ((Double(g) + 0.5) / Double(NA) - 0.5) * 2 * Double.pi, x = d * cos(a), y = d * sin(a)
+        return [1, x, y, x * x - y * y, 2 * x * y]
+    }
+
+    /// Hasta dónde se corrige, en radios. El control «Tamaño» va de -6 (solo la luna) a 6 (casi el doble); a 0, lo que mide la app. Con
+    /// resplandor, por debajo de 0 lo que baja es cuánto se quita: si se acortara la zona saldría un cerco.
+    func zone(_ size: Float) -> Float {
+        let z = 1.35 + 1.6 * halo, f = size > 0 ? max(1.8 * z, 3) : halo > 0 ? z : 1.2
+        return min(z * pow(f / z, min(abs(size), 6) / 6), 8)
+    }
+
+    /// Lo que enseña el círculo al mover «Tamaño»: hasta dónde llega, en radios (a -6, el borde de la luna).
+    func ringSize(_ size: Float) -> Float { size < 0 ? 1.05 + (zone(0) - 1.05) * (1 + max(size, -6) / 6) : zone(size) }
+
+    /// El cielo que habría sin la luna: los números que mejor siguen al que hay en el borde de la zona, sin contar lo oscuro que asome (ramas, tejados).
+    private func background(_ zone: Float) -> [[Double]] {
+        let z = Double(max(zone, 1.2)), none = [Double](repeating: 0, count: 3)
+        var c: [[Double]] = [[Double(sky.0), Double(sky.1), Double(sky.2)], none, none, none, none]
+        guard map.count >= Self.NA * Self.ND else { return c }
+        var v: [(f: [Double], c: [Double], n: Double)] = []
+        for j in 0..<Self.ND {
+            let d = Double(Self.D0) + Double(Self.DP) * (Double(j) + 0.5)
+            if abs(d - z) > max(0.13 * z, 0.25) { continue }
+            for g in 0..<Self.NA {
+                let q = map[j * Self.NA + g]
+                if q.w > 0 { v.append((Self.shapes(g, d / z), [Double(q.x), Double(q.y), Double(q.z)], Double(q.w))) }
+            }
+        }
+        if v.count < 5 { return c }
+        let total = v.reduce(0) { $0 + $1.n }, y = v.map { Self.luma($0.c) }, sorted = y.sorted()
+        let m = sorted[min(Int(0.6 * Double(sorted.count)), sorted.count - 1)]
+        var e = y.map { $0 - m }
+        for _ in 0..<6 {
+            var a = [[Double]](repeating: [Double](repeating: 0, count: 5), count: 5), b = [[Double]](repeating: none, count: 5), s = 0.0
+            for (i, q) in v.enumerated() {
+                let t = e[i] / (e[i] < 0 ? 0.04 : 0.12), p = q.n / total / (1 + t * t)
+                s += p
+                for k in 0..<5 {
+                    for n in 0..<5 { a[k][n] += p * q.f[k] * q.f[n] }
+                    for n in 0..<3 { b[k][n] += p * q.f[k] * q.c[n] }
+                }
+            }
+            for (k, l) in [0, 0.01, 0.01, 0.04, 0.04].enumerated() { a[k][k] += l * s }
+            c = Self.solve(a, b)
+            let l = c.map { Self.luma($0) }
+            for (i, q) in v.enumerated() {
+                var now = 0.0
+                for k in 0..<5 { now += q.f[k] * l[k] }
+                e[i] = y[i] - now
+            }
+        }
+        for (k, q) in [1, z, z, z * z, z * z].enumerated() { for n in 0..<3 { c[k][n] /= q } }
+        return c
+    }
+
+    /// Su color en luz lineal, y su brillo.
+    private var tone: (c: [Double], l: Double) {
+        let c = [col.0, col.1, col.2].map { Self.lin(Double(min($0, 1))) }
+        return (c, max(Self.luma(c), 1e-9))
+    }
+
+    /// La luz que suelta la luna alrededor (lineal, lo que pasa del cielo de detrás): cuánta según se aleja, exp(g0 + g1·x + g2·x²) con x = d - 1,15,
+    /// y de qué color.
+    private func shed(_ zone: Float, _ c: [[Double]]) -> [Float] {
+        let nothing = [Float](repeating: 0, count: 6)
+        guard zone >= 1.6, map.count >= Self.NA * Self.ND else { return nothing }
+        var v: [(x: Double, y: Double, p: Double)] = [], hue = [0.0, 0.0, 0.0], all: [Double] = []
+        func quant(_ l: [Double], _ q: Double) -> Double {
+            let s = l.sorted(), p = q * Double(s.count - 1), i = Int(p)
+            return s[i] + (s[min(i + 1, s.count - 1)] - s[i]) * (p - Double(i))
+        }
+        for j in 0..<Self.ND {
+            let d = Double(Self.D0) + Double(Self.DP) * (Double(j) + 0.5)
+            if d > Double(zone) { break }
+            var e: [(y: Double, c: [Double])] = []
+            for g in 0..<Self.NA {
+                let q = map[j * Self.NA + g]
+                if q.w <= 0 { continue }
+                let b = Self.shapes(g, d), own = [Double(q.x), Double(q.y), Double(q.z)]
+                var k = [0.0, 0.0, 0.0]
+                for n in 0..<3 {
+                    var s = 0.0
+                    for i in 0..<5 { s += b[i] * c[i][n] }
+                    k[n] = Self.lin(own[n]) - Self.lin(min(max(s, 0), 1))
+                }
+                e.append((Self.luma(k), k))
+            }
+            if e.count < 5 { continue }
+            let q = quant(e.map { $0.y }, 0.45), m = quant(e.map { abs($0.y - q) }, 0.5) + 1e-6, some = e.filter { abs($0.y - q) <= m }
+            for n in 0..<3 { hue[n] += max(some.reduce(0) { $0 + $1.c[n] } / Double(some.count), 0) * max(q, 0) }
+            all.append(q)
+            if q > 2e-4 { v.append((d - Double(Self.D0), log(q), q)) }
+        }
+        let l = Self.luma(hue)
+        if halo <= 0 && all.count > 1 && all[0] > 2e-4 && all[1] < 0.45 * all[0] { v.removeFirst() }      // (si no tenía resplandor y cae de golpe, es el filo de una luna pequeña)
+        if v.count < (halo > 0 ? 2 : 3) || l < 1e-9 { return nothing }
+        let n = v.reduce(0) { $0 + $1.p }, mx = v.reduce(0) { $0 + $1.p * $1.x } / n, my = v.reduce(0) { $0 + $1.p * $1.y } / n
+        let sxx = v.reduce(0) { $0 + $1.p * ($1.x - mx) * ($1.x - mx) }, sxy = v.reduce(0) { $0 + $1.p * ($1.x - mx) * ($1.y - my) }
+        let slope = min(sxy / max(sxx, 1e-9), 0)
+        var g = [my - slope * mx, slope, 0]
+        if v.count > 3 {
+            var a = [[Double]](repeating: [0, 0, 0], count: 3), b = [[Double]](repeating: [0], count: 3)
+            for q in v {
+                let f = [1, q.x, q.x * q.x]
+                for i in 0..<3 {
+                    for k in 0..<3 { a[i][k] += q.p * f[i] * f[k] }
+                    b[i][0] += q.p * f[i] * q.y
+                }
+            }
+            a[2][2] += 1e-3 * n
+            let r = Self.solve(a, b)
+            if r[1][0] <= 0 && r[1][0] + 2 * r[2][0] * Double(zone - Self.D0) <= 0 { g = [r[0][0], r[1][0], r[2][0]] }      // (siempre menos luz cuanto más lejos)
+        }
+        let own = tone
+        func mixed(_ k: Int) -> Float { Float((min(max(hue[k] / l, 0.6), 1.5) + min(max(own.c[k] / own.l, 0.6), 1.5)) / 2) }
+        return [Float(g[0]), Float(g[1]), Float(g[2]), mixed(0), mixed(1), mixed(2)]
+    }
+
+    /// El control «Resplandor» (0 a 12): cuánta de su luz se quita, cuánta se añade y cómo de ancha. A 0 baja con la luna; hasta 6 vuelve la que
+    /// tenía en la foto; de ahí a 12, más. Si no tenía, se añade desde el principio.
+    private func shine(_ t: Float, _ sky: [Double], _ g: [Float], _ glow: Float) -> (out: Float, add: Float, wide: Float) {
+        let v = Double(min(max(glow, 0), 12)), g1 = g[4] > 0 ? exp(Double(g[0]) - 0.15 * max(Double(g[1]), -1.2)) : 0
+        let room = max(0.75 * Self.lin(Double(min(t, 1))) - Self.luma(sky.map { Self.lin(min(max($0, 0), 1)) }), 0)          // (junto al borde, nunca más clara que la luna)
+        let had = min(g1 / 0.15, 1), k = min(v / 6, 1, g1 > 0 ? room / g1 : 1), s = v / 12 * (1 - had) + max(v - 6, 0) / 6 * had
+        return (Float(1 - k), Float(pow(s, 1.3) * max(room - max(k, 0.12) * g1, 0.5 * room)), Float(1 + s))
+    }
+
+    /// Cuántos números recibe el sombreador.
+    static let count = 40
+
+    /// Los números que recibe el sombreador con el control en `value` (0 a 12), su «Tamaño» en `size` (-6 a 6) y su «Resplandor» en `glow` (0 a 12).
+    func numbers(_ f: Fit, value: Float, size: Float = 0, glow: Float = 0, table: [UInt8]?, mix: Float) -> [Float] {
+        if value <= 0 && glow <= 0 { return [Float](repeating: 0, count: Self.count) }
         let s = min(max(value, 0) / 12, 1), goal = f.from + (f.to - f.from) * s
         let u: Float = Self.reading(table) { tb in
             // el brillo de la luna baja a paso constante con el control, dé lo que dé la tabla
@@ -370,8 +651,16 @@ struct Moon {
             }
             return (u0 + u1) / 2
         }
-        let l = max(0.2126 * sky.0 + 0.7152 * sky.1 + 0.0722 * sky.2, 1e-3)
-        return [x, y, r, p50 + (f.t - p50) * u, 1 + (f.k - 1) * s, p50, p2, ring, halo, min(1.5 * s, 1), min(sky.0 / l, 3), min(sky.2 / l, 3)]
+        let z = zone(size), t = p50 + (f.t - p50) * u, c = background(z), g = shed(z, c), b = shine(t, c[0], g, glow), own = tone
+        var o: [Float] = [x, y, r, t, 1 + (f.k - 1) * s, p50, p2, halo, min(1.5 * s, 1), z]
+        for i in 0..<15 { o.append(Float(c[i / 3][i % 3])) }
+        o += g
+        o.append(b.out * (1 + min(max(size, -6), 0) / 6))
+        o.append(b.add)
+        o.append(b.wide * pow(1.8, min(max(size, -6), 6) / 6) * (0.4 + 0.6 * lit.2))
+        for i in 0..<3 { o.append(Float(min(max(own.c[i] / own.l, 0.6), 1.5))) }
+        o += [lit.0, lit.1, lit.2]
+        return o
     }
 
     private static func reading<T>(_ table: [UInt8]?, _ body: (UnsafeBufferPointer<UInt8>?) -> T) -> T {

@@ -457,7 +457,7 @@ struct EditorScreen: View {
         switch id {
         case "brush": return model.maskHasStrokes
         case "double": return !model.takes.isEmpty
-        case "moon": return model.edit.moon != nil || !model.edit.moonAt.isEmpty
+        case "moon": return model.edit.moonTouched
         case "crop": return !model.edit.geo.isIdentity
         case "curves": return !model.edit.curves.isIdentity
         case "borders": return FrameCanvas.isOn(model.edit)
@@ -1069,7 +1069,7 @@ struct FocusPanel: View {
         case .frameColor: return ids(["frHue", "frSat", "frLum"])
         case .borders: return FrameCanvas.isOn(model.edit)
         case .double: return !model.takes.isEmpty
-        case .moon: return model.edit.moon != nil || !model.edit.moonAt.isEmpty
+        case .moon: return model.edit.moonTouched
         case .layer: return true
         case .none: return ids(focus.items.map(\.id) + [focus.options?.id].compactMap { $0 })
         }
@@ -1406,8 +1406,8 @@ struct HistoryPanel: View {
                 model.edit[i] = d.def; model.commit()
             })
         }
-        if e.moon != nil || !e.moonAt.isEmpty {
-            out.append(Row(id: "moon", icon: "t-moon", title: "Luna", value: MoonFocus.text(e.moonValue)) { model.edit.moon = nil; model.edit.moonAt = []; model.commit() })
+        if e.moonTouched {
+            out.append(Row(id: "moon", icon: "t-moon", title: "Luna", value: MoonFocus.text(e.moonValue)) { model.edit.clearMoon(); model.commit() })
         }
         if !e.curves.isIdentity {
             out.append(Row(id: "curves", icon: "i-curves", title: "Curvas", value: "") { model.edit.curves = CurveSet(); model.commit() })

@@ -7,7 +7,8 @@ struct MoonMark: Equatable {
     let size: CGFloat
 }
 
-/// Herramienta «Luna»: un control de 0 a 12 que la apaga y le marca las manchas. La app la busca sola; si no la ve o coge otra cosa, se toca
+/// Herramienta «Luna»: un control de 0 a 12 que la apaga y le marca las manchas, el «Resplandor» (la luz que tiene alrededor: a 0 baja con ella,
+/// a 6 vuelve la de la foto y de ahí a 12 se le añade) y el «Tamaño» de la zona que se corrige. La app la busca sola; si no la ve o coge otra cosa, se toca
 /// en la foto (también vale para lunas pequeñas, crecientes, quemadas o de día).
 extension EditorModel {
     /// Colocación de la foto en la vista previa con esta herramienta (sin marco).
@@ -21,11 +22,11 @@ extension EditorModel {
     }
 
     /// Enseña un momento la luna que se está ajustando.
-    private func showMoon(_ m: Moon, _ s: DevelopSession) {
+    private func showMoon(_ m: Moon, _ s: DevelopSession, zone: Float = 1) {
         let p = moonPlace(s), sx = (m.x - 0.5) * Float(s.width), sy = (m.y - 0.5) * Float(s.height)
         // (la matriz es un giro con o sin espejo: su inversa es ella misma traspuesta)
         let dx = p.m.0 * sx + p.m.2 * sy - p.ox, dy = p.m.1 * sx + p.m.3 * sy - p.oy
-        let size = 2 * m.r * Float(max(s.width, s.height)) / Float(max(p.w, p.h))
+        let size = 2 * m.r * zone * Float(max(s.width, s.height)) / Float(max(p.w, p.h))
         moonMark = MoonMark(at: CGPoint(x: CGFloat(0.5 + dx / Float(p.w)), y: CGFloat(0.5 + dy / Float(p.h))), size: CGFloat(size))
     }
 
@@ -41,6 +42,17 @@ extension EditorModel {
             moonState = .found
             if start && edit.moon == nil && edit.moonValue < Moon.start { edit.moon = Moon.start }
             showMoon(m, s)
+        }
+    }
+
+    /// Al mover «Tamaño», enseña hasta dónde llega.
+    func showMoonZone() {
+        guard let s = session else { return }
+        let e = edit
+        Task {
+            let m: Moon? = await Task.detached(priority: .userInitiated) { s.whereMoon(e) }.value
+            guard s === session, moonOn, let m, edit.moonSize == e.moonSize else { return }
+            showMoon(m, s, zone: m.ringSize(e.moonSize))
         }
     }
 
@@ -66,10 +78,9 @@ extension EditorModel {
         }
     }
 
-    /// «Restablecer»: el control vuelve a donde empieza y la luna, a la que encuentra la app.
+    /// «Restablecer»: los controles vuelven a donde empiezan y la luna, a la que encuentra la app.
     func resetMoon() {
-        edit.moon = nil
-        edit.moonAt = []
+        edit.clearMoon()
         commit()
         lookForMoon(start: false)
     }
@@ -92,8 +103,14 @@ struct MoonFocus: View {
     }
 
     var body: some View {
-        WebSlider(value: Binding(get: { model.edit.moonValue }, set: { model.edit.moon = ($0 * 10).rounded() / 10 }), range: 0...12, origin: Moon.start,
-                  valueText: Self.text(model.edit.moonValue), onEnd: { model.commit() })
+        VStack(spacing: 0) {
+            WebSlider(value: Binding(get: { model.edit.moonValue }, set: { model.edit.moon = ($0 * 10).rounded() / 10 }), range: 0...12, origin: Moon.start,
+                      label: "Intensidad", valueText: Self.text(model.edit.moonValue), onEnd: { model.commit() })
+            WebSlider(value: Binding(get: { model.edit.moonGlow }, set: { model.edit.moonGlow = ($0 * 10).rounded() / 10 }), range: 0...12, origin: 0,
+                      label: "Resplandor", valueText: Self.text(model.edit.moonGlow), onEnd: { model.commit() })
+            WebSlider(value: Binding(get: { model.edit.moonSize }, set: { let v = ($0 * 10).rounded() / 10; if v != model.edit.moonSize { model.edit.moonSize = v; model.showMoonZone() } }),
+                      range: -6...6, origin: 0, label: "Tamaño", valueText: Self.signed(model.edit.moonSize), onEnd: { model.commit() })
+        }
             .disabled(!ready).opacity(ready ? 1 : 0.35)
         Text(note)
             .font(.system(size: 12.5)).foregroundStyle(Color.mut)
@@ -102,5 +119,6 @@ struct MoonFocus: View {
             .padding(.bottom, 2)
     }
 
+    static func signed(_ v: Float) -> String { (v > 0.05 ? "+" : v < -0.05 ? "−" : "") + text(abs(v)) }
     static func text(_ v: Float) -> String { v < 0.05 ? "0" : String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",") }
 }

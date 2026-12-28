@@ -30,6 +30,8 @@ pub struct Edicion {
     pub fx_sil: f32, pub fx_blur: f32, pub fx_sharp: f32, pub fx_pal: i32, pub fx_grain: f32, pub f_grain: f32, pub curvas: [Vec<[f32; 2]>; 4], pub geo: Geo,
     /// El control «Luna» (0 a 12; sin tocar, nada: ver `valor_luna`) y dónde ha tocado el usuario para señalarla (fracción de la foto).
     pub luna: Option<f32>, pub luna_en: Option<[f32; 2]>,
+    /// Su «Tamaño» (-6 a 6; 0, la zona que mide la app) y su «Resplandor» (0 a 12; 0, baja con la luna).
+    pub luna_tam: f32, pub luna_luz: f32,
     /// Capas y tomas, de abajo arriba; y la versión de lo pintado con el pincel (solo mientras la foto está abierta: la máscara va en su archivo).
     pub capas: Vec<Capa>, pub mascara: i32,
 }
@@ -39,7 +41,7 @@ pub type Tope = (f32, f32, f32);
 impl Default for Edicion {
     fn default() -> Self {
         let id = || vec![[0., 0.], [1., 1.]];
-        Edicion { v: datos().ajustes.iter().map(|a| a.def).collect(), filtro: None, fuerza: 1., car: 0., cal: 0., fx_sil: 0., fx_blur: 1., fx_sharp: 0., fx_pal: 0, fx_grain: 1., f_grain: 1., curvas: [id(), id(), id(), id()], geo: Geo::default(), luna: None, luna_en: None, capas: vec![], mascara: 0 }
+        Edicion { v: datos().ajustes.iter().map(|a| a.def).collect(), filtro: None, fuerza: 1., car: 0., cal: 0., fx_sil: 0., fx_blur: 1., fx_sharp: 0., fx_pal: 0, fx_grain: 1., f_grain: 1., curvas: [id(), id(), id(), id()], geo: Geo::default(), luna: None, luna_en: None, luna_tam: 0., luna_luz: 0., capas: vec![], mascara: 0 }
     }
 }
 
@@ -53,7 +55,7 @@ impl Edicion {
         e.fx_sil = f(&j["fxSil"], 0.).clamp(0., 1.); e.fx_blur = f(&j["fxBlur"], 1.).clamp(0., 2.); e.fx_sharp = f(&j["fxSharp"], 0.).clamp(0., 1.);
         e.fx_pal = (f(&j["fxPal"], 0.) as i32).clamp(0, 15); e.fx_grain = f(&j["fxGrain"], 1.).clamp(0., 2.); e.f_grain = f(&j["fGrain"], 1.);
         for (i, k) in ["m", "r", "g", "b"].iter().enumerate() { if let Ok(p) = serde_json::from_value::<Vec<[f32; 2]>>(j["curves"][k].clone()) { if p.len() >= 2 { e.curvas[i] = p; } } }
-        e.luna = j["moon"].as_f64().map(|v| (v as f32).clamp(0., 12.)); e.luna_en = serde_json::from_value(j["moonAt"].clone()).ok();
+        e.luna = j["moon"].as_f64().map(|v| (v as f32).clamp(0., 12.)); e.luna_en = serde_json::from_value(j["moonAt"].clone()).ok(); e.luna_tam = f(&j["moonSize"], 0.).clamp(-6., 6.); e.luna_luz = f(&j["moonGlow"], 0.).clamp(0., 12.);
         e.capas = j["layers"].as_array().map(|a| a.iter().filter_map(Capa::de).collect()).unwrap_or_default(); e.mascara = f(&j["maskVer"], 0.) as i32;
         let g = &j["geo"];
         if g.is_object() { e.geo = Geo { angle: f(&g["angle"], 0.), quarter: f(&g["quarter"], 0.) as i32, flip: g["flip"] == true, aspect: g["aspect"].as_str().unwrap_or("orig").into(), w: f(&g["w"], 0.), h: f(&g["h"], 0.), ox: f(&g["ox"], 0.), oy: f(&g["oy"], 0.) }; }

@@ -35,8 +35,13 @@ struct Extra {
     var frEdge: Float = 0, ftc0: Float = 1, ftc1: Float = 0.6, ftc2: Float = 0.15
     var r0: Float = 0
     var r1: Float = 0, r2: Float = 0, r3: Float = 0, r4: Float = 0, r5: Float = 0, r6: Float = 0, r7: Float = 0
-    var mnX: Float = 0, mnY: Float = 0, mnR: Float = 0, mnT: Float = 0, mnK: Float = 1, mnMid: Float = 1, mnLow: Float = 0, mnRing: Float = 0      // la luna (Moon.numbers)
-    var mnHalo: Float = 0, mnDim: Float = 0, mnSkyR: Float = 1, mnSkyB: Float = 1
+    var mnX: Float = 0, mnY: Float = 0, mnR: Float = 0, mnT: Float = 0, mnK: Float = 1, mnMid: Float = 1, mnLow: Float = 0, mnHalo: Float = 0      // la luna (Moon.numbers)
+    var mnDim: Float = 0, mnZone: Float = 0
+    var mnA0: Float = 0, mnA1: Float = 0, mnA2: Float = 0, mnB0: Float = 0, mnB1: Float = 0, mnB2: Float = 0, mnC0: Float = 0, mnC1: Float = 0, mnC2: Float = 0
+    var mnD0: Float = 0, mnD1: Float = 0, mnD2: Float = 0, mnE0: Float = 0, mnE1: Float = 0, mnE2: Float = 0
+    var mnG0: Float = 0, mnG1: Float = 0, mnG2: Float = 0, mnGR: Float = 0, mnGG: Float = 0, mnGB: Float = 0
+    var mnOut: Float = 0, mnAdd: Float = 0, mnWide: Float = 1, mnHR: Float = 0, mnHG: Float = 0, mnHB: Float = 0
+    var mnLitX: Float = 0, mnLitY: Float = 0, mnLitR: Float = 1
 }
 
 struct ImageStats {
@@ -238,9 +243,12 @@ final class ImageEngine {
         x.r0 = extras.dream != nil ? 1 : 0
         x.r1 = extras.maskOn; x.r2 = extras.skinReg
         x.r4 = extras.wide ? 1 : 0; x.r5 = extras.baseP3 ? 1 : 0; x.r6 = 1 - extras.hdrK
-        if let m = extras.moon, m.count == 12 {
-            x.mnX = m[0]; x.mnY = m[1]; x.mnR = m[2]; x.mnT = m[3]; x.mnK = m[4]; x.mnMid = m[5]; x.mnLow = m[6]; x.mnRing = m[7]
-            x.mnHalo = m[8]; x.mnDim = m[9]; x.mnSkyR = m[10]; x.mnSkyB = m[11]
+        if let m = extras.moon, m.count == Moon.count {
+            // los números de la luna van seguidos, en el mismo orden que los da Moon.numbers, al final de la estructura
+            withUnsafeMutableBytes(of: &x) { raw in
+                let at = MemoryLayout<Extra>.offset(of: \Extra.mnX)!
+                m.withUnsafeBytes { raw.baseAddress!.advanced(by: at).copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+            }
         }
         enc.setTexture(extras.mask ?? d2, index: 15)
         enc.setTexture(extras.person ?? d2, index: 16)
@@ -508,10 +516,10 @@ final class DevelopSession {
         return moon(for: edit)
     }
 
-    /// Los números de la luna para el sombreador (nil si no hay luna, si el control está a 0 o si es una doble exposición).
+    /// Los números de la luna para el sombreador (nil si no hay luna, si sus controles están a 0 o si es una doble exposición).
     private func moonFit(_ edit: Edit) -> [Float]? {
         let value = edit.moonValue
-        guard value > 0, !edit.layers.contains(where: { $0.isTake && $0.vis }), let m = moon(for: edit) else { return nil }
+        guard value > 0 || edit.moonGlow > 0, !edit.layers.contains(where: { $0.isTake && $0.vis }), let m = moon(for: edit) else { return nil }
         var table: [UInt8]?
         let mix = min(max(edit.strength, 0), 1)
         if mix > 0, let t = lut(for: edit), t.width == 25 {
@@ -527,7 +535,7 @@ final class DevelopSession {
             if moonFits.count > 300 { moonFits = [:] }
             moonFits[key] = f
         }
-        return m.numbers(f, value: value, table: table, mix: mix)
+        return m.numbers(f, value: value, size: edit.moonSize, glow: edit.moonGlow, table: table, mix: mix)
     }
 
     private var fullLong: Float { Float(max(width, height)) }

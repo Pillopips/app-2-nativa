@@ -53,6 +53,8 @@ struct Edit: Codable, Equatable {
     var fGrain: Float = 1          // grano propio del look: 0 = quitado (p. ej. al elegir un tipo de grano), 1 = el suyo, hasta 1,5
     var moon: Float? = nil         // control «Luna» (0…12); nil = sin tocar: empieza solo al poner un filtro (ver `moonValue`)
     var moonAt: [Float] = []       // dónde ha tocado el usuario para señalar la luna (fracción de la foto); vacío = la que encuentra la app
+    var moonSize: Float = 0        // su «Tamaño» (−6…+6; 0 = la zona que mide la app)
+    var moonGlow: Float = 0        // su «Resplandor» (0…12; 0 = baja con la luna)
     var layers: [Layer] = []       // capas (fotos, fugas, polvo), de abajo arriba
     var maskVer = 0                // versión de los trazos del pincel en esta sesión (no se guarda: la máscara va en su archivo)
 
@@ -69,6 +71,10 @@ struct Edit: Codable, Equatable {
         return Moon.start * min(1, max(0, strength) * 4)
     }
 
+    /// Hay algo tocado en la herramienta «Luna».
+    var moonTouched: Bool { moon != nil || !moonAt.isEmpty || moonSize != 0 || moonGlow != 0 }
+    mutating func clearMoon() { moon = nil; moonAt = []; moonSize = 0; moonGlow = 0 }
+
     var hslAny: Bool {
         for i in P.hslH0...P.hslL7 where abs(v[i]) > 0.001 { return true }
         return false
@@ -78,7 +84,7 @@ struct Edit: Codable, Equatable {
 // MARK: - Lectura tolerante: una versión nueva de la app nunca pierde ediciones guardadas por otra anterior
 
 extension Edit {
-    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, fxSil, fxBlur, fxSharp, fxPal, fxGrain, curves, geo, fGrain, layers, moon, moonAt }
+    private enum K: String, CodingKey { case values, v, filterId, strength, fChar, fWarm, fxSil, fxBlur, fxSharp, fxPal, fxGrain, curves, geo, fGrain, layers, moon, moonAt, moonSize, moonGlow }
 
     /// Los ajustes se guardan por nombre ({"exposure": 0.3, …}), así que añadir o reordenar ajustes no rompe nada.
     init(from decoder: Decoder) throws {
@@ -105,6 +111,8 @@ extension Edit {
         moon = ((try? c.decodeIfPresent(Float.self, forKey: .moon)) ?? nil).map { min(12, max(0, $0)) }
         let at = ((try? c.decodeIfPresent([Float].self, forKey: .moonAt)) ?? nil) ?? []
         moonAt = at.count == 2 ? at : []
+        moonSize = min(6, max(-6, (try? c.decodeIfPresent(Float.self, forKey: .moonSize)) ?? 0))
+        moonGlow = min(12, max(0, (try? c.decodeIfPresent(Float.self, forKey: .moonGlow)) ?? 0))
         layers = ((try? c.decodeIfPresent([Lenient<Layer>].self, forKey: .layers)) ?? nil)?.compactMap { $0.value } ?? []
     }
 
@@ -127,6 +135,8 @@ extension Edit {
         try c.encode(fGrain, forKey: .fGrain)
         try c.encodeIfPresent(moon, forKey: .moon)
         if !moonAt.isEmpty { try c.encode(moonAt, forKey: .moonAt) }
+        if moonSize != 0 { try c.encode(moonSize, forKey: .moonSize) }
+        if moonGlow != 0 { try c.encode(moonGlow, forKey: .moonGlow) }
         if !layers.isEmpty { try c.encode(layers, forKey: .layers) }
     }
 }

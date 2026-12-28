@@ -46,6 +46,7 @@ jobs:
           feria 8939982
           silueta 12851476
           EOF
+          cp tools/pantallas/luna-atardecer.jpg fotos/          # escena de prueba (tools/procesador/luna.py --escenas)
           ls -la fotos
       - name: Compilar el motor de la app para Mac (Catalyst)
         run: |

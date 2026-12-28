@@ -37,12 +37,19 @@ struct Extra {
     float r1; float r2; float r3; float r4; float r5; float r6; float r7;
     // LUNA de la foto (Luna.swift): dónde está (en fracción de la foto; mnR = 0 si no hay), cómo es (brillo medio, el más oscuro y el del
     // cielo que la rodea) y dónde hay que dejarla antes del filtro según el control «Luna»: brillo medio mnT y contraste mnK
-    float mnX; float mnY; float mnR; float mnT; float mnK; float mnMid; float mnLow; float mnRing;
-    float mnHalo; float mnDim; float mnSkyR; float mnSkyB;      // hasta dónde llega su resplandor (en radios, de más), cuánto brillo extra del HDR pierde y el tono del cielo
+    float mnX; float mnY; float mnR; float mnT; float mnK; float mnMid; float mnLow; float mnHalo;      // mnHalo: hasta dónde llega su resplandor (en radios, de más)
+    float mnDim; float mnZone;         // cuánto brillo extra del HDR pierde y dónde acaba la zona corregida (en radios; lo mueve el control «Tamaño»)
+    // el cielo que habría sin la luna (r, g, b), sacado del que hay justo en el borde de la zona: centro, de lado a lado, de arriba abajo y las dos diagonales
+    float mnA0; float mnA1; float mnA2; float mnB0; float mnB1; float mnB2; float mnC0; float mnC1; float mnC2; float mnD0; float mnD1; float mnD2; float mnE0; float mnE1; float mnE2;
+    float mnG0; float mnG1; float mnG2; float mnGR; float mnGG; float mnGB;      // cuánta luz suelta alrededor según se aleja (exp de una curva; luz lineal) y de qué color
+    float mnOut;                       // cuánta de esa luz se quita (0 con el «Tamaño» al mínimo: solo la luna; el control «Resplandor» también la deja)
+    float mnAdd; float mnWide; float mnHR; float mnHG; float mnHB;      // la luz que añade «Resplandor»: cuánta, cómo de ancha y de qué color
+    float mnLitX; float mnLitY; float mnLitR;                           // de dónde sale: el centro de lo iluminado y el radio de un disco igual de grande (llena: 0, 0 y 1)
 };
 
 constant float3 LUMA = float3(0.2126f, 0.7152f, 0.0722f);
 constant float LUNA_FLOOR = 0.08f;      // lo más oscuro de la luna nunca llega al cielo (el mismo número en Luna.swift, luna.rs y luna.py)
+constant float LUNA_SOFT = 0.03f;       // lo que apenas es más claro que el cielo de detrás casi no se toca
 
 constexpr sampler sLin(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 
@@ -594,25 +601,63 @@ kernel void develop(texture2d<float, access::sample> src [[texture(0)]],
     if (LY[0].x > 0.5f) { float3 cl0 = applyLayers(c, fuv, 0, outSize, X.dustLod, pmV, LY, ly0, ly1, ly2, ly3); org += cl0 - c; c = cl0; }
 
     // LUNA: muchos filtros la aclaran hasta borrarle los mares (para la tabla es solo «algo muy claro»). Antes del filtro se baja y se le
-    // marcan las manchas lo que diga el control «Luna» (Luna.swift hace la cuenta para ESTE filtro). Solo dentro del disco y solo lo que es
-    // más claro que el cielo; con la foto desenfocada, no.
+    // marcan las manchas lo que diga el control «Luna» (Luna.swift hace la cuenta para ESTE filtro). Solo dentro de la zona y solo lo que es
+    // más claro que el cielo de ESE lado (en un atardecer no es igual por arriba que por abajo); con la foto desenfocada, no.
     float lunaH = 0.0f;
     if (X.mnR > 0.0f) {
-        float d = length(sp - float2(X.mnX, X.mnY) * size) / (X.mnR * maxdim);
-        float y0 = dot(clamp(wide0, float3(0.0f), float3(1.0f)), LUMA);
-        if (d < 1.35f + 1.6f * X.mnHalo && y0 > X.mnRing) {
-            float gap = max(X.mnLow - X.mnRing, 1e-3f);
-            float low = max(X.mnT * pow(X.mnLow / X.mnMid, X.mnK), X.mnRing + LUNA_FLOOR * gap);      // donde queda lo más oscuro de la luna
-            // entre el cielo y la luna (el borde, el halo) la curva sigue recta hasta el cielo: así no sale un cerco oscuro
-            float y1 = y0 > X.mnLow ? max(X.mnT * pow(y0 / X.mnMid, X.mnK), low) : X.mnRing + (y0 - X.mnRing) * (low - X.mnRing) / gap;
-            float w = (1.0f - smoothstep(1.08f, 1.35f + 1.6f * X.mnHalo, d))      // (el resplandor baja con ella y se funde con el cielo)
+        float2 q = (sp - float2(X.mnX, X.mnY) * size) / (X.mnR * maxdim);
+        float d = length(q);
+        float3 b0 = clamp(wide0, float3(0.0f), float3(1.0f));
+        float3 back = float3(0.0f);                      // el cielo de detrás
+        float y0 = dot(b0, LUMA), isSky = 1.0f;          // (1 = aquí se ve cielo; 0, luna)
+        if (d < X.mnZone) {
+            // el cielo de detrás: en el borde de la zona es el de la foto, y por dentro va de un lado a otro sin saltos
+            float3 S = clamp(float3(X.mnA0, X.mnA1, X.mnA2) + float3(X.mnB0, X.mnB1, X.mnB2) * q.x + float3(X.mnC0, X.mnC1, X.mnC2) * q.y
+                           + float3(X.mnD0, X.mnD1, X.mnD2) * (q.x * q.x - q.y * q.y) + float3(X.mnE0, X.mnE1, X.mnE2) * (2.0f * q.x * q.y), float3(0.0f), float3(1.0f));
+            // y cuánta luz suelta la luna a esta distancia, y cuánta se queda: tanta como a la propia luna, y más con el «Tamaño» por debajo de 0
+            float ring0 = dot(S, LUMA), a0 = clamp((X.mnT * pow(X.mnLow / X.mnMid, X.mnK) - ring0) / max(X.mnLow - ring0, 1e-3f), 0.12f, 1.0f), stay = 1.0f - (1.0f - a0) * X.mnOut, e = d - 1.15f;
+            float3 glow = float3(X.mnGR, X.mnGG, X.mnGB) * exp(X.mnG0 + (e > 0.0f ? e * (X.mnG1 + e * X.mnG2) : max(e, -0.3f) * max(X.mnG1, -1.2f)));
+            float shine = ring0;                   // el brillo que tiene aquí el cielo con esa luz encima
+            if (X.mnGG > 0.0f && d > 0.75f) { shine = dot(l2s(s2l(S) + glow), LUMA); S = l2s(s2l(S) + glow * (stay * smoothstep(0.75f, 0.9f, d))); }
+            back = S;
+            float ring = dot(S, LUMA), gap = max(X.mnLow - ring, 1e-3f), t = max(y0 - ring, 0.0f) / gap;
+            float low = max(X.mnT * pow(X.mnLow / X.mnMid, X.mnK), ring + LUNA_FLOOR * gap);      // donde queda lo más oscuro de la luna
+            float a = ((low - ring) / gap - LUNA_SOFT) / (1.0f - LUNA_SOFT);
+            float3 m = b0;
+            if (y0 > ring + 1e-5f) {
+                // entre el cielo y la luna (el borde, el resplandor) baja sin dar nunca la vuelta: lo que era más claro sigue siendo más claro, y
+                // lo que apenas se separa del cielo (grano, nubes) no cambia. Así no sale un cerco
+                float y1 = y0 > X.mnLow ? max(X.mnT * pow(y0 / X.mnMid, X.mnK), low) : ring + gap * (a * t + (1.0f - a) * LUNA_SOFT * (1.0f - exp(-t / LUNA_SOFT)));
+                m = b0 * (y1 / y0);
+                // el borde es cielo con luz de luna encima: al bajar esa luz vuelve el color del cielo (si no, quedaba gris)
+                float edge = X.mnHalo > 0.0f ? 0.85f : 0.97f;          // (quemada, el borde empieza más adentro y no hay manchas)
+                m += (S + (b0 - S) * ((y1 - ring) / (y0 - ring)) - m) * ((1.0f - smoothstep(0.0f, 1.0f, (y0 - X.mnLow) / max(X.mnMid - X.mnLow, 0.35f * gap))) * smoothstep(edge - 0.11f, edge, d));
+            }
+            // fuera del disco se resta la luz que suelta la luna, que es igual en todas direcciones: así las nubes de detrás se quedan como son
+            // (en el borde, donde no se sabe si ya es cielo, según lo claro que sea)
+            float far = max(smoothstep(1.0f, 1.12f, d), smoothstep(0.82f, 0.9f, d) * (1.0f - smoothstep(shine + 0.05f, shine + 0.08f + 0.6f * max(X.mnLow - shine, 0.0f), y0)));
+            if (far > 0.0f && X.mnGG > 0.0f) {
+                float3 l0 = max(s2l(b0), float3(1e-5f)), g = glow * (1.0f - stay);
+                float3 u = g / l0; u *= u;
+                // (nunca más luz de la que hay, ni, junto a la luna, dejando el cielo más oscuro que el de detrás)
+                float3 v = max(l0 - g / sqrt(sqrt(1.0f + u * u)), min(l0, s2l(S) * (0.95f * (1.0f - smoothstep(1.15f, 1.6f, d)))));
+                m = mix(m, l2s(v), far);
+            }
+            float w = (1.0f - smoothstep(X.mnGG > 0.0f ? 0.8f * X.mnZone : min(1.08f, 0.8f * X.mnZone), X.mnZone, d))      // (se funde con el cielo)
                     * (1.0f - clamp(P[P_dzBlur] * 8.0f, 0.0f, 1.0f)) * (1.0f - clamp(P[P_dream] * P[P_dreamOp], 0.0f, 1.0f));
-            c *= 1.0f + (y1 / y0 - 1.0f) * w;
-            // el borde y el resplandor son cielo con luz de luna encima: al bajar esa luz vuelve el color del cielo (si no, quedaba un cerco gris)
-            float3 b0 = clamp(wide0, float3(0.0f), float3(1.0f)), S = X.mnRing * float3(X.mnSkyR, (1.0f - 0.2126f * X.mnSkyR - 0.0722f * X.mnSkyB) / 0.7152f, X.mnSkyB);
-            float t = (y0 - X.mnRing) / gap, edge = X.mnHalo > 0.0f ? 0.85f : 0.97f;          // (quemada, el borde empieza más adentro y no hay manchas)
-            c += (S + (b0 - S) * ((y1 - X.mnRing) / (y0 - X.mnRing)) - b0 * (y1 / y0)) * (w * smoothstep(0.0f, 0.3f, t) * (1.0f - smoothstep(0.0f, 1.0f, (y0 - X.mnLow) / max(X.mnMid - X.mnLow, 0.35f * gap))) * smoothstep(edge - 0.11f, edge, d));
+            c += (m - b0) * w;
             lunaH = w * X.mnDim * min(t, 1.0f);
+            isSky = max(smoothstep(0.93f, 1.03f, d), 1.0f - clamp((y0 - shine) / max(X.mnLow - shine, 0.02f), 0.0f, 1.0f));
+        }
+        // «Resplandor»: luz de luna de más sobre el cielo (y sobre la parte oscura de una luna creciente), fuerte junto al borde y con una cola larga
+        if (X.mnAdd > 0.0f && d < 12.0f) {
+            float x = max(length(q - float2(X.mnLitX, X.mnLitY)) - X.mnLitR, 0.0f) / X.mnWide;
+            float3 g = float3(X.mnHR, X.mnHG, X.mnHB) * (X.mnAdd * (0.5f * exp(-1.6f * x) + 0.5f * exp(-0.45f * x)) * (1.0f - smoothstep(7.0f, 12.0f, d)));
+            float3 l0 = s2l(clamp(c, float3(0.0f), float3(1.0f)));
+            c += l2s(l0 + g * isSky * (1.0f - l0)) - l2s(l0);
+            // (el filo de la luna nunca más oscuro que esa luz: si no, quedaba una raya)
+            l0 = s2l(back);
+            c += max(l2s(l0 + g * (1.0f - l0)) - c, float3(0.0f)) * (smoothstep(0.8f, 0.92f, d) * (1.0f - smoothstep(1.1f, 1.4f, d)));
         }
     }
 

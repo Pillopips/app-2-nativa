@@ -717,6 +717,8 @@ final class EditorModel: ObservableObject {
             e.fxSil = l.edit.fxSil; e.fxBlur = l.edit.fxBlur; e.fxSharp = l.edit.fxSharp; e.fxPal = l.edit.fxPal; e.fxGrain = l.edit.fxGrain
             e.fGrain = l.edit.fGrain
             if let m = l.edit.moon { e.moon = m }
+            if l.edit.moonSize != 0 { e.moonSize = l.edit.moonSize }
+            if l.edit.moonGlow != 0 { e.moonGlow = l.edit.moonGlow }
             if !l.edit.curves.isIdentity { e.curves = l.edit.curves }
             e.layers = it.edit.layers.filter { $0.kind == .photo } + l.edit.layers.filter { $0.kind != .photo }
             library.update(id, edit: e)

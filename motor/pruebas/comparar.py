@@ -88,7 +88,7 @@ def original(a, e, fotos={}, mascara=None, persona=None):
         tomas = [L for L in e['layers'] if toma(L)]; r = original(a, {**e, 'layers': tomas}, fotos, mascara, persona); o, _ = efectiva(e); fl = {}; v = e.get('values', {})
         for i, L in enumerate(enc):
             if L['kind'] == 'look':
-                x = dict(filterId=L['look'], values={**v, 'frStyle': 0}, layers=tomas, **{k: e[k] for k in ('geo', 'curves', 'moon', 'moonAt') if k in e}); f = original(a, x, fotos, mascara, persona) if not L['look'].startswith('fx:') else dream(original(a, {**x, 'filterId': None}, fotos, mascara, persona), noise=1); fl[i] = rgba(f)
+                x = dict(filterId=L['look'], values={**v, 'frStyle': 0}, layers=tomas, **{k: e[k] for k in ('geo', 'curves', 'moon', 'moonAt', 'moonSize', 'moonGlow') if k in e}); f = original(a, x, fotos, mascara, persona) if not L['look'].startswith('fx:') else dream(original(a, {**x, 'filterId': None}, fotos, mascara, persona), noise=1); fl[i] = rgba(f)
         u, t = pila(enc, fotos, fl); H, W = r.shape[:2]; marco = o['frStyle'] > .5 and o['frThick'] > .001; hh, ww = (original(a, dict(geo=e['geo'])) if 'geo' in e else a).shape[:2]
         d = Tex(w=W, h=H); DV('capas', [rgba(r), None, d, None, *t, None], W, H, [flt(*[o[q['id']] for q in PAR]), flt(ww, hh, W, H, marco, 0, 0, 0, 0, 0, 0, max(0, math.log2(3072 / max(ww, hh))), 0, 0, 0, 0), u]); return np.clip(d.a[..., :3], 0, 1)
     fid = e.get('filterId') or ''; H, W = a.shape[:2]
@@ -102,8 +102,8 @@ def original(a, e, fotos={}, mascara=None, persona=None):
     es = fid and not fid.startswith(('look:', 'fx:')); lt = None; I = e.get('strength', 1); ve = e.get('moon', luna.EMPIEZA * min(1, 4 * I) if es else 0); T_ = None
     if es: t = lut(fid, e.get('fChar', 0), e.get('fWarm', 0)); lt = Tex(t.reshape(625, 25, 4)); T_ = t[:, :3] * 255
     u, tx = pila([L for L in e.get('layers', []) if toma(L)], fotos)
-    if any(toma(L) and L.get('vis', True) for L in e.get('layers', [])): ve = 0
-    mn = luna.extra((luna.toca(luna.reduce(a, 2048), *e['moonAt']) if 'moonAt' in e else luna.busca(luna.reduce(a))) if ve > 0 else None, T_, ve, I)
+    if any(toma(L) and L.get('vis', True) for L in e.get('layers', [])): ve = 0; e = {**e, 'moonGlow': 0}
+    mn = luna.extra((luna.toca(luna.reduce(a, 2048), *e['moonAt']) if 'moonAt' in e else luna.busca(luna.reduce(a))) if ve > 0 or e.get('moonGlow', 0) > 0 else None, T_, ve, I, e.get('moonSize', 0), e.get('moonGlow', 0))
     gt = grano(o, L) if o['grain'] > 0 else None; cv = e.get('curves'); tb = [i % 256 / 255 for i in range(768)]
     if cv: f = [curva(cv.get(k, [[0, 0], [1, 1]])) for k in 'mrgb']; cl = lambda v: min(1, max(0, v)); tb = [cl(f[1 + i // 256](cl(f[0](i % 256 / 255)))) for i in range(768)]
     hsl = any(abs(o[q]) > .001 for q in o if q.startswith('hsl')); X = [e.get('strength', 1) if es else 0, *cap, *st, hsl, 0, 1, 1, bool(cv), 0, 0, 1, 1, L, ow, oh, *m, 0, 0, piel, 0, 1, 0, cw if marco else 0, ch if marco else 0, 1, 1, 1, marco, marco, 1, .6, .15, 0, mascara is not None, 0, persona is not None, 0, 0, 0, 0] + mn
@@ -118,7 +118,7 @@ CASOS = {'sin ajustes': {}, 'luz': G(exposure=.4, contrast=.3, highlights=-.4, s
 
 # una foto con luna (con --luna, y con --filtros los 217): el control en varios sitios, sin filtro, con un look de película, con otra intensidad y señalada
 LUNA = {f'luna {k}': e for k, e in {'sin filtro': dict(moon=8), 'sin filtro, a 12': dict(moon=12), 'a 0': dict(filterId='Agfa AU1', moon=0), 'a 3,5': dict(filterId='Agfa AU1', moon=3.5), 'a 12': dict(filterId='Agfa AU1', moon=12), 'intensidad 0,4': dict(filterId='P5 (VSCO)', strength=.4), 'intensidad 0,1': dict(filterId='P5 (VSCO)', strength=.1),
-    'carácter': dict(filterId='Agfa AU1', fChar=3, fWarm=2), 'look': dict(filterId='look:film:Portra 400', moon=10, values=dict(grain=-1)), 'girada': dict(filterId='Agfa AU1', geo=dict(angle=7, aspect='1:1', flip=True)), 'marco': dict(filterId='Agfa AU1', values=dict(frStyle=2, frFit=1)), 'dreamy': dict(filterId='Agfa AU1', values=dict(dream=.6, glow=.4))}.items()}
+    'carácter': dict(filterId='Agfa AU1', fChar=3, fWarm=2), 'look': dict(filterId='look:film:Portra 400', moon=10, values=dict(grain=-1)), 'girada': dict(filterId='Agfa AU1', geo=dict(angle=7, aspect='1:1', flip=True)), 'marco': dict(filterId='Agfa AU1', values=dict(frStyle=2, frFit=1)), 'dreamy': dict(filterId='Agfa AU1', values=dict(dream=.6, glow=.4)), 'tamaño -4': dict(filterId='Agfa AU1', moonSize=-4), 'tamaño 5': dict(filterId='Agfa AU1', moonSize=5), 'resplandor 5': dict(filterId='P5 (VSCO)', moonGlow=5), 'resplandor 12': dict(filterId='Agfa AU1', moon=11, moonGlow=12), 'solo resplandor': dict(moonGlow=9)}.items()}
 
 def nuestro(foto, e):
     f = f'/tmp/e2-{os.getpid()}.png'; r = subprocess.run([A + '/../target/release/editor2-prueba', foto, f, json.dumps(e)], capture_output=True, text=True)
