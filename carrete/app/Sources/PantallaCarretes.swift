@@ -9,13 +9,14 @@ struct PantallaCarretes: View {
     @Binding var ruta: [UUID]
     var volver: () -> Void
     @State private var nuevo = false
+    @State private var opciones = false
     @State private var rebobinar: Rollo?
 
     var body: some View {
         NavigationStack(path: $ruta) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline) { Text("Carretes").font(.titulo(40)); Spacer(); Button(action: volver) { Label("Cámara", systemImage: "camera").font(.system(size: 16, weight: .semibold)).frame(minHeight: 44) } }.padding(.top, 8)
+                    HStack(alignment: .firstTextBaseline) { Text("Carretes").font(.titulo(40)); Spacer(); Button { opciones = true } label: { Image(systemName: "gearshape").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Opciones"); Button(action: volver) { Label("Cámara", systemImage: "camera").font(.system(size: 16, weight: .semibold)).frame(minHeight: 44) } }.padding(.top, 8)
                     Text("Carrete \(Version.corta) (\(Version.numero))").font(.system(size: 14)).foregroundStyle(Color.tenue).padding(.bottom, 14)
                     if let r = alm.puesto { puesto(r) } else { Button("Poner un carrete") { nuevo = true }.buttonStyle(BotonLleno()).padding(.bottom, 8) }
                     let otros = alm.rollos.filter(\.cerrado)
@@ -29,6 +30,10 @@ struct PantallaCarretes: View {
         }
         .preferredColorScheme(.light)
         .sheet(isPresented: $nuevo) { PantallaNuevo { nuevo = false; volver() } }
+        .sheet(isPresented: $opciones) { PantallaOpciones() }
+        #if targetEnvironment(simulator)
+        .task { if Prueba.env["PRUEBA_MODO"] == "opciones" { try? await Task.sleep(for: .seconds(1)); opciones = true } }
+        #endif
         .confirmationDialog("¿Rebobinar antes de acabarlo?", isPresented: Binding(get: { rebobinar != nil }, set: { if !$0 { rebobinar = nil } }), titleVisibility: .visible, presenting: rebobinar) { r in
             Button(r.fotos.isEmpty ? "Quitar el carrete" : "Rebobinar y revelar \(r.fotos.count)") { let v = r.fotos.isEmpty; alm.rebobina(r.id); if !v { ruta = [r.id] } }
         } message: { r in Text(r.fotos.isEmpty ? "No has hecho ninguna foto con él." : "Las \(r.quedan) que quedan se pierden, como en un carrete de verdad.") }
@@ -60,9 +65,56 @@ struct PantallaCarretes: View {
                 if !r.listo { Text(lab.marcha?.rollo == r.id ? "Revelando \(r.hechas + 1) de \(r.fotos.count)" : "En cola, \(r.hechas) de \(r.fotos.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.negativo) }
             }
             Spacer(minLength: 8)
-            if let f = r.fotos.first(where: \.revelada) { Copia(url: Almacen.archivo(r.id, f.id, "jpg"), lado: 300, marca: 0).frame(width: 74, height: 74).clipShape(RoundedRectangle(cornerRadius: 3)) }
+            if let f = r.fotos.first(where: \.revelada) { Copia(url: Almacen.archivo(r.id, f.id, "jpg"), lado: 300, marca: f.vez ?? 0).frame(width: 74, height: 74).clipShape(RoundedRectangle(cornerRadius: 3)) }
             Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.tenue)
         }.padding(.vertical, 14).contentShape(Rectangle())
+    }
+}
+
+// MARK: - Opciones
+
+struct PantallaOpciones: View {
+    @Environment(\.dismiss) private var cierra
+    @AppStorage("x3") private var x3 = false
+    @AppStorage("original") private var original = Original.foto
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack { Text("Opciones").font(.titulo(28)); Spacer(); Button { cierra() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Cerrar") }.padding(.leading, 20).padding(.trailing, 8).padding(.top, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Guardar también la original").font(.titulo(22)).padding(.top, 10).padding(.bottom, 6)
+                    VStack(spacing: 0) {
+                        fila(.foto, "Foto normal", "La del iPhone, sin película y a todo su tamaño.")
+                        Divider().padding(.leading, 50)
+                        fila(.raw, "RAW", "Para retocarla después. Ocupa entre 25 y 75 MB por foto.")
+                        Divider().padding(.leading, 50)
+                        fila(.no, "No guardarla", "Solo la copia revelada.")
+                    }.background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    Text("Va a Fotos a la vez que la copia, solo con las fotos hechas desde Carrete.").font(.system(size: 15)).foregroundStyle(Color.tenue).padding(.top, 8)
+                    if Objetivo.tieneX3 {
+                        Text("Zoom").font(.titulo(22)).padding(.top, 26).padding(.bottom, 6)
+                        Toggle(isOn: $x3) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Usar el x3 del iPhone").font(.system(size: 17, weight: .semibold))
+                                Text("El zoom llega a 105 mm, y a 135 en la réflex. Apagado, llega a 70 con la cámara principal.").font(.system(size: 15)).foregroundStyle(Color.tenue).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.tint(Color.negativo).padding(.vertical, 12).padding(.horizontal, 14).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    Text("Carrete \(Version.corta) (\(Version.numero))").font(.system(size: 15)).foregroundStyle(Color.tenue).frame(maxWidth: .infinity).padding(.top, 30)
+                }.padding(.horizontal, 20).padding(.bottom, 24)
+            }
+        }
+        .background(Color.mesa.ignoresSafeArea()).foregroundStyle(Color.tinta).tint(.tinta).preferredColorScheme(.light)
+    }
+    private func fila(_ o: Original, _ t: String, _ d: String) -> some View {
+        Button { original = o } label: {
+            HStack(spacing: 14) {
+                Image(systemName: original == o ? "largecircle.fill.circle" : "circle").font(.system(size: 22)).foregroundStyle(original == o ? Color.negativo : Color.tenue)
+                VStack(alignment: .leading, spacing: 1) { Text(t).font(.system(size: 17, weight: .semibold)); Text(d).font(.system(size: 15)).foregroundStyle(Color.tenue).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+                Spacer(minLength: 0)
+            }.padding(.vertical, 10).padding(.horizontal, 14).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(original == o ? .isSelected : [])
     }
 }
 
@@ -181,7 +233,7 @@ struct PantallaRollo: View {
                     Button { if f.revelada { ver = f } } label: {
                         ZStack {
                             LinearGradient(colors: [.hex(0xB65A2C), .hex(0x8E3E1C)], startPoint: .top, endPoint: .bottom)
-                            if f.revelada { Copia(url: Almacen.archivo(r.id, f.id, "jpg"), lado: 400, marca: 0) }
+                            if f.revelada { Copia(url: Almacen.archivo(r.id, f.id, "jpg"), lado: 400, marca: f.vez ?? 0) }
                             else if f.fallo { Text("Velada").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white) }
                             else if let m, m.foto == f.id { GeometryReader { q in Rectangle().fill(.white.opacity(0.28)).frame(height: q.size.height * m.hecho).frame(maxHeight: .infinity, alignment: .bottom) } }
                             else { Text("\(desde + k + 1)").font(.titulo(22)).foregroundStyle(.white.opacity(0.75)) }
@@ -199,7 +251,7 @@ struct PantallaRollo: View {
             else { Button(guardando ? "Guardando…" : faltan.count == 1 ? "Guardar en Fotos" : "Guardar las \(faltan.count) en Fotos") { guardando = true; Task { aviso = await Guardar.en(r, faltan); guardando = false } }.buttonStyle(BotonLleno()).disabled(guardando) }
             HStack(alignment: .top, spacing: 12) { ForEach(0..<2, id: \.self) { c in VStack(spacing: 12) { ForEach(columna(r, c)) { f in
                 Button { if f.revelada { ver = f } } label: {
-                    Group { if f.revelada { Copia(url: Almacen.archivo(r.id, f.id, "jpg"), lado: 900, marca: 0, llena: true) } else { Color.hex(0x3A1B0D).overlay { Text("Velada").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white) } } }
+                    Group { if f.revelada { Copia(url: Almacen.archivo(r.id, f.id, "jpg"), lado: 900, marca: f.vez ?? 0, llena: true) } else { Color.hex(0x3A1B0D).overlay { Text("Velada").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white) } } }
                         .aspectRatio(f.alta ? 2 / 3.0 : 1.5, contentMode: .fit).padding(6).background(.white).shadow(color: .black.opacity(0.16), radius: 3, y: 1.5)
                 }.buttonStyle(.plain).accessibilityLabel("Foto \((r.fotos.firstIndex(of: f) ?? 0) + 1)")
             } } } }
@@ -217,15 +269,30 @@ enum Guardar {
     static func en(_ r: Rollo, _ fs: [Foto]) async -> String? {
         let p = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard p == .authorized || p == .limited else { return "Carrete no puede guardar en Fotos. Dale permiso en Ajustes, Carrete, Fotos." }
-        var bien = 0
+        var bien = 0, sinOriginal = 0
         for f in fs {
-            let u = Almacen.archivo(r.id, f.id, "jpg")
-            do {
-                try await PHPhotoLibrary.shared().performChanges { let q = PHAssetCreationRequest.forAsset(); let o = PHAssetResourceCreationOptions(); o.originalFilename = "Carrete \(r.peli.corto) \((r.fotos.firstIndex(of: f) ?? 0) + 1).jpg"; q.addResource(with: .photo, fileURL: u, options: o); q.creationDate = f.fecha }
-                bien += 1; await Almacen.shared.cambia(r.id, f.id) { $0.enFotos = true }
-            } catch {}
+            let n = "Carrete \(r.peli.corto) \((r.fotos.firstIndex { $0.id == f.id } ?? 0) + 1)"
+            // la original primero: si se enseñan por orden de llegada, la copia queda la última
+            if Opciones.original != .no, f.propia, f.originalEnFotos != true, await Almacen.shared.hayOriginal(r.id, f.id) {
+                if await original(r, f, n) { await Almacen.shared.cambia(r.id, f.id) { $0.originalEnFotos = true } } else { sinOriginal += 1 }
+            }
+            if await mete(Almacen.archivo(r.id, f.id, "jpg"), n + ".jpg", f.fecha) { bien += 1; await Almacen.shared.cambia(r.id, f.id) { $0.enFotos = true } }
         }
-        return bien == fs.count ? nil : "Se han guardado \(bien) de \(fs.count). Mira si queda sitio en el iPhone y vuelve a intentarlo."
+        if bien < fs.count { return "Se han guardado \(bien) de \(fs.count). Mira si queda sitio en el iPhone y vuelve a intentarlo." }
+        return sinOriginal == 0 ? nil : sinOriginal == 1 ? "La copia está guardada, pero la original no se ha podido guardar." : "Las copias están guardadas, pero \(sinOriginal) originales no se han podido guardar."
+    }
+    private static func mete(_ u: URL, _ nombre: String, _ fecha: Date) async -> Bool {
+        do {
+            try await PHPhotoLibrary.shared().performChanges { let q = PHAssetCreationRequest.forAsset(); let o = PHAssetResourceCreationOptions(); o.originalFilename = nombre; q.addResource(with: .photo, fileURL: u, options: o); q.creationDate = fecha }
+            return true
+        } catch { print("NO SE GUARDA", nombre, error.localizedDescription); return false }
+    }
+    /// La foto que hizo el iPhone: revelada por él, o el RAW tal cual.
+    private static func original(_ r: Rollo, _ f: Foto, _ nombre: String) async -> Bool {
+        let u = Almacen.archivo(r.id, f.id, "orig"), cruda = Opciones.original == .raw && f.raw, t = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + (cruda ? ".dng" : ".jpg"))
+        defer { try? FileManager.default.removeItem(at: t) }
+        let lista = await Task.detached(priority: .userInitiated) { autoreleasepool { cruda ? (try? FileManager.default.copyItem(at: u, to: t)) != nil : Luz.original(u, f, a: t) } }.value
+        return lista ? await mete(t, nombre + (cruda ? " original.dng" : " original.jpg"), f.fecha) : false
     }
 }
 
@@ -236,6 +303,7 @@ struct PantallaFoto: View {
     @State var foto: UUID
     var cierra: () -> Void
     @ObservedObject var alm = Almacen.shared
+    @ObservedObject var lab = Laboratorio.shared
     @State private var digital = false
     @State private var aviso: String?
 
@@ -249,9 +317,14 @@ struct PantallaFoto: View {
                     Spacer()
                     ShareLink(item: Almacen.archivo(rollo, foto, "jpg")) { Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48) }.accessibilityLabel("Compartir")
                 }.padding(.horizontal, 6)
-                TabView(selection: $foto) { ForEach(r.fotos.filter(\.revelada)) { q in Lupa(url: Almacen.archivo(rollo, q.id, digital && q.id == foto ? "digital.jpg" : "jpg")).tag(q.id) } }.tabViewStyle(.page(indexDisplayMode: .never))
+                TabView(selection: $foto) { ForEach(r.fotos.filter(\.revelada)) { q in Lupa(url: Almacen.archivo(rollo, q.id, digital && q.id == foto ? "digital.jpg" : "jpg"), vez: q.vez ?? 0).tag(q.id) } }.tabViewStyle(.page(indexDisplayMode: .never))
                 VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) { Text(digital ? "La foto del móvil" : r.peli.nombre).font(.titulo(24)); Text(digital ? "Como la habría hecho el iPhone, sin película" : "\(r.cam.nombre), \(Int((f.focal ?? r.cam.focal).rounded())) mm. \(f.ficha)\(f.version.map { ". Revelada con la " + $0 } ?? "")").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true) }
+                    VStack(alignment: .leading, spacing: 2) { Text(digital ? "La foto del móvil" : r.peli.nombre).font(.titulo(24)); Text(digital ? "Como la habría hecho el iPhone, sin película" : "\(r.cam.nombre), \(Int((f.focal ?? r.cam.antigua).rounded())) mm\(f.redondo == true ? " en redondo" : ""). \(f.ficha)\(f.version.map { ". Revelada con la " + $0 } ?? "")").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true) }
+                    if f.rehacer == true {
+                        HStack(spacing: 10) { ProgressView().tint(.white); Text(lab.marcha?.foto == f.id ? "Haciendo otra copia, \(Int((lab.marcha?.hecho ?? 0) * 100)) %" : "En cola para otra copia").font(.system(size: 16, weight: .medium)).monospacedDigit() }.frame(minHeight: 44)
+                    } else if f.sinReflejos == true || (f.reflejos ?? 0) > 0.05, alm.hayOriginal(rollo, foto) {
+                        Button { alm.reflejos(rollo, foto, quitar: f.sinReflejos != true) } label: { Label(f.sinReflejos == true ? "Poner los reflejos" : "Quitar los reflejos", systemImage: f.sinReflejos == true ? "circle.hexagongrid.fill" : "circle.hexagongrid").font(.system(size: 16, weight: .semibold)).frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    }
                     HStack(spacing: 10) {
                         Button(f.enFotos ? "Guardada" : "Guardar") { Task { aviso = await Guardar.en(r, [f]) } }.buttonStyle(BotonLleno(fondo: .white, letra: .tinta)).disabled(f.enFotos).opacity(f.enFotos ? 0.55 : 1)
                         Text("Mantén: digital").font(.system(size: 17, weight: .medium)).frame(maxWidth: .infinity, minHeight: 52).overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.4), lineWidth: 1)).contentShape(Rectangle())
@@ -268,9 +341,10 @@ struct PantallaFoto: View {
 /// Foto que se acerca con dos dedos o tocando dos veces, hasta el tamaño real.
 struct Lupa: UIViewRepresentable {
     let url: URL
+    var vez = 0
     func makeCoordinator() -> C { C() }
     final class C: NSObject, UIScrollViewDelegate {
-        let im = UIImageView(); var url: URL?
+        let im = UIImageView(); var url: URL?, vez = 0
         func viewForZooming(in s: UIScrollView) -> UIView? { im }
         func scrollViewDidZoom(_ s: UIScrollView) { let a = s.bounds.size, c = s.contentSize; s.contentInset = UIEdgeInsets(top: max(0, (a.height - c.height) / 2), left: max(0, (a.width - c.width) / 2), bottom: 0, right: 0) }
         @objc func dos(_ g: UITapGestureRecognizer) { guard let s = g.view as? UIScrollView else { return }; if s.zoomScale > s.minimumZoomScale * 1.05 { s.setZoomScale(s.minimumZoomScale, animated: true) } else { let p = g.location(in: im), z = max(1 / UIScreen.main.scale, s.minimumZoomScale * 2), t = CGSize(width: s.bounds.width / z, height: s.bounds.height / z); s.zoom(to: CGRect(x: p.x - t.width / 2, y: p.y - t.height / 2, width: t.width, height: t.height), animated: true) } }
@@ -284,12 +358,12 @@ struct Lupa: UIViewRepresentable {
         let g = UITapGestureRecognizer(target: context.coordinator, action: #selector(C.dos(_:))); g.numberOfTapsRequired = 2; s.addGestureRecognizer(g); return s
     }
     func updateUIView(_ s: S, context: Context) {
-        let c = context.coordinator; guard c.url != url else { return }; let primera = c.url == nil; c.url = url
-        let u = url
+        let c = context.coordinator; guard c.url != url || c.vez != vez else { return }; let primera = c.url == nil; c.url = url; c.vez = vez
+        let u = url, n = vez
         Task.detached(priority: .userInitiated) {
             guard let i = UIImage(contentsOfFile: u.path)?.preparingForDisplay() else { return }
             await MainActor.run {
-                guard c.url == u else { return }
+                guard c.url == u, c.vez == n else { return }
                 if primera || c.im.image == nil { c.im.image = i; c.im.frame = CGRect(origin: .zero, size: i.size); s.contentSize = i.size; s.alCambiar = { [weak s] in s.map { Self.ajusta($0, c) } }; Self.ajusta(s, c) }
                 else { c.im.contentMode = .scaleToFill; c.im.image = i }        // la digital, encajada en el mismo sitio
             }

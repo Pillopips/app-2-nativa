@@ -15,8 +15,8 @@ enum Luz {
     /// Abre el original, lo recorta a 3:2 y a la focal de la cámara y lo deja a `lado` puntos.
     static func abre(_ url: URL, _ f: Foto, lado: Int, deprisa: Bool = false) -> Escena? {
         guard let datos = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        let redonda = f.redondo == true, razon: CGFloat = redonda ? 4.0 / 3 : 1.5       // en redondo se aprovecha la foto entera del 0,5
         var im: CIImage?
-        var hdr = false
         let tipo = CGImageSourceCreateWithData(datos as CFData, nil).flatMap { CGImageSourceGetType($0) as String? }
         if f.raw, let r = CIRAWFilter(imageData: datos, identifierHint: tipo ?? "com.adobe.raw-image") {
             // sin nada de cocina: ni curva, ni nitidez, ni quitar ruido, ni mapa de tonos. Luz de día fija, como la película.
@@ -28,18 +28,35 @@ enum Luz {
             if r.isLuminanceNoiseReductionSupported { r.luminanceNoiseReductionAmount = 0 }
             if r.isColorNoiseReductionSupported { r.colorNoiseReductionAmount = 0 }
             if r.isLocalToneMapSupported { r.localToneMapAmount = 0 }
+            if r.isLensCorrectionSupported { r.isLensCorrectionEnabled = true }
             r.extendedDynamicRangeAmount = 2
             if deprisa { let n = Double(max(r.nativeSize.width, r.nativeSize.height)) * f.recorte; if n > Double(lado) * 1.6 { r.scaleFactor = Float(Double(lado) * 1.6 / n) } }
-            blanco(r)
+            if !f.flash { blanco(r) }           // con flash se deja el blanco que midió el iPhone: su flash no es luz de sol y teñía a la gente de naranja
             im = r.outputImage
         }
         let delRaw = im != nil
-        if im == nil {
-            im = CIImage(data: datos, options: [.applyOrientationProperty: true, .expandToHDR: true])
-            hdr = true
-        }
+        if im == nil { im = CIImage(data: datos, options: [.applyOrientationProperty: true]) }
         guard let ent = im, ent.extent.width > 32, ent.extent.height > 32 else { return nil }
-        let (i, w, h) = recorta(ent, f, lado)
+        let (i, w, h) = recorta(ent, f, lado, razon)
+        var rgb: [Float] = [], mx: Float = 0
+        (rgb, mx) = puntos(i, w, h)
+        if delRaw { rgb.withUnsafeMutableBufferPointer { carrete_limpia($0.baseAddress!, Int32(w), Int32(h)) } }
+        else { // una foto ya hecha: se deshace lo que le hizo el móvil, y con su mapa de luces, si lo trae, se sabe cuánta tenía lo más claro
+            var mapa: [Float]?
+            if let q = CIImage(data: datos, options: [.applyOrientationProperty: true, .expandToHDR: true]), q.extent.size == ent.extent.size {
+                let (luz, m) = puntos(recorta(q, f, lado, razon).0, w, h)
+                if m > max(1.05, mx * 1.02) { mapa = (0..<(w * h)).map { j in let a = max(rgb[j * 3], rgb[j * 3 + 1], rgb[j * 3 + 2]), b = max(luz[j * 3], luz[j * 3 + 1], luz[j * 3 + 2]); return a > 0.02 ? max(1, b / a) : 1 } }
+            }
+            rgb.withUnsafeMutableBufferPointer { d in con(mapa) { carrete_deshaz(d.baseAddress!, $0, Int32(w), Int32(h)) } }
+        }
+        guard redonda else { return Escena(rgb: rgb, w: w, h: h) }
+        let alta = h > w, W = alta ? Int((Double(lado) / 1.5).rounded()) : lado, H = alta ? lado : Int((Double(lado) / 1.5).rounded())
+        var sal = [Float](repeating: 0, count: W * H * 3)
+        carrete_pez(rgb, Int32(w), Int32(h), Float(f.focal ?? 13), &sal, Int32(W), Int32(H))
+        return Escena(rgb: sal, w: W, h: H)
+    }
+    /// La imagen en números, tres por punto, y el mayor de todos.
+    private static func puntos(_ i: CIImage, _ w: Int, _ h: Int) -> ([Float], Float) {
         var px = [Float](repeating: 0, count: w * h * 4)
         px.withUnsafeMutableBytes { ctx.render(i, toBitmap: $0.baseAddress!, rowBytes: w * 16, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBAf, colorSpace: espacio) }
         var rgb = [Float](repeating: 0, count: w * h * 3), mx: Float = 0
@@ -47,13 +64,7 @@ enum Luz {
             var a = 0, b = 0
             for _ in 0..<(w * h) { for c in 0..<3 { let v = max(0, min(s[a + c], 64)); d[b + c] = v.isFinite ? v : 0; mx = max(mx, v) }; a += 4; b += 3 }
         } }
-        px = []
-        if delRaw { rgb.withUnsafeMutableBufferPointer { carrete_limpia($0.baseAddress!, Int32(w), Int32(h)) } }
-        else if hdr && (mx > 1.05 || deApple(datos)) { rgb.withUnsafeMutableBufferPointer { carrete_desmovil($0.baseAddress!, Int32(w), Int32(h)) } }
-        else { // una foto sin HDR: a lo casi blanco se le devuelve algo de la luz que tenía
-            rgb.withUnsafeMutableBufferPointer { d in for j in 0..<d.count where d[j] > 0.8 { let q = (min(d[j], 1) - 0.8) / 0.2; d[j] += q * q * q * 1.2 } }
-        }
-        return Escena(rgb: rgb, w: w, h: h)
+        return (rgb, mx)
     }
 
     /// La película de día ve blanca la luz del sol (D55). Se pone por su color exacto: con «5500 grados y tinte 0» los grises al sol salían verdosos.
@@ -67,37 +78,45 @@ enum Luz {
         print("RAW D55", r.neutralTemperature, r.neutralTint, r.neutralChromaticity)
         #endif
     }
-    /// 3:2 centrado, a la focal de la cámara y a `lado` puntos.
-    private static func recorta(_ ent: CIImage, _ f: Foto, _ lado: Int) -> (CIImage, Int, Int) {
+    /// Centrado, a la focal de la cámara y a `lado` puntos (0: los que tenga). De serie, 3:2, como el negativo.
+    private static func recorta(_ ent: CIImage, _ f: Foto, _ lado: Int, _ razon: CGFloat = 1.5) -> (CIImage, Int, Int) {
         let e = ent.extent, largo = max(e.width, e.height), corto = min(e.width, e.height)
-        var L = largo * CGFloat(f.recorte), C = L / 1.5
-        if C > corto { C = corto; L = C * 1.5 }
+        var L = largo * CGFloat(f.recorte), C = L / razon
+        if C > corto { C = corto; L = C * razon }
+        let lado = lado > 0 ? lado : Int(L)
         let alta = e.height > e.width, cw = alta ? C : L, ch = alta ? L : C
         let i = ent.cropped(to: CGRect(x: e.midX - cw / 2, y: e.midY - ch / 2, width: cw, height: ch))
             .transformed(by: CGAffineTransform(translationX: -(e.midX - cw / 2), y: -(e.midY - ch / 2)))
-        let w = alta ? Int((Double(lado) / 1.5).rounded()) : lado, h = alta ? lado : Int((Double(lado) / 1.5).rounded()), k = CGFloat(h) / ch
+        let menor = Int((Double(lado) / Double(razon)).rounded()), w = alta ? menor : lado, h = alta ? lado : menor, k = CGFloat(h) / ch
         return (i.clampedToExtent().applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: (CGFloat(w) / cw) / k]), w, h)
     }
-    private static func deApple(_ d: Data) -> Bool {
-        guard let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let t = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any] else { return false }
-        return (t[kCGImagePropertyTIFFMake] as? String) == "Apple"
-    }
     /// La foto del móvil, como la habría hecho él: para compararla, y para buscar en ella personas y distancias.
-    static func normal(_ url: URL, _ f: Foto, lado: Int) -> CGImage? {
+    static func normal(_ url: URL, _ f: Foto, lado: Int, razon: CGFloat = 1.5, color: CFString = CGColorSpace.sRGB) -> CGImage? {
         guard let datos = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
         var im: CIImage?
         if f.raw {
             let tipo = CGImageSourceCreateWithData(datos as CFData, nil).flatMap { CGImageSourceGetType($0) as String? }
             if let r = CIRAWFilter(imageData: datos, identifierHint: tipo ?? "com.adobe.raw-image") {
                 let n = Double(max(r.nativeSize.width, r.nativeSize.height)) * f.recorte
-                if n > Double(lado) * 1.6 { r.scaleFactor = Float(Double(lado) * 1.6 / n) }
+                if r.isLensCorrectionSupported { r.isLensCorrectionEnabled = true }      // igual que en `abre`, para que encajen punto por punto
+                if lado > 0, n > Double(lado) * 1.6 { r.scaleFactor = Float(Double(lado) * 1.6 / n) }
                 im = r.outputImage
             }
         }
         if im == nil { im = CIImage(data: datos, options: [.applyOrientationProperty: true]) }
         guard let ent = im, ent.extent.width > 32, ent.extent.height > 32 else { return nil }
-        let (i, w, h) = recorta(ent, f, lado)
-        return ctx.createCGImage(i, from: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        let (i, w, h) = recorta(ent, f, lado, razon)
+        return ctx.createCGImage(i, from: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: CGColorSpace(name: color)!)
+    }
+    /// La foto del iPhone, entera y a todo su tamaño, con sus datos: es la «original» que se guarda en Fotos junto a la copia.
+    static func original(_ url: URL, _ f: Foto, a destino: URL) -> Bool {
+        guard let im = normal(url, f, lado: 0, razon: 4.0 / 3, color: CGColorSpace.displayP3) else { return false }
+        var meta: [CFString: Any] = [:]
+        if let s = CGImageSourceCreateWithURL(url as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] {
+            if let e = p[kCGImagePropertyExifDictionary] as? [CFString: Any] { meta[kCGImagePropertyExifDictionary] = e.filter { $0.key != kCGImagePropertyExifMakerNote && $0.key != kCGImagePropertyExifPixelXDimension && $0.key != kCGImagePropertyExifPixelYDimension } }
+            if let t = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any] { meta[kCGImagePropertyTIFFDictionary] = t.filter { $0.key == kCGImagePropertyTIFFMake || $0.key == kCGImagePropertyTIFFModel || $0.key == kCGImagePropertyTIFFSoftware || $0.key == kCGImagePropertyTIFFDateTime } }
+        }
+        return guarda(im, destino, calidad: 0.92, meta)
     }
 
     static func imagen(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int) -> CGImage? {
@@ -144,7 +163,7 @@ enum Distancias {
         func n(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue ?? (v as? [NSNumber])?.first?.doubleValue ?? (v as? String).flatMap(Double.init) }
         if let a = n(m["56"]), a > 5, (n(m["61"]) ?? 1) > 0 { return a >= 400 ? lejos : a / 100 }
         let ex = p[kCGImagePropertyExifDictionary as String] as? [String: Any], mm = n(ex?[kCGImagePropertyExifFocalLenIn35mmFilm as String]) ?? 26
-        if let q = n(m["47"]), q > 0, mm < 60 { let k = (q - 50) / 30; return k < 0.7 ? lejos : 1 / k }
+        if let q = n(m["47"]), q > 0, mm > 20, mm < 60 { let k = (q - 50) / 30; return k < 0.7 ? lejos : 1 / k }
         return nil
     }
 
@@ -270,7 +289,11 @@ final class Laboratorio: ObservableObject {
         rapida.async {
             Turno.espera()                       // primero, las fotos
             let u = Almacen.archivo(r.id, f.id, "orig")
-            guard let e = Luz.abre(u, f, lado: 1200, deprisa: true), let (im, _) = Self.revela(e, nil, Luz.normal(u, f, lado: 900).map { Gente.busca($0, recorte: false) } ?? Gente(), r, f, lado: 1080, liso: true, aviso: { _, _ in true }), !self.fondo else { return }
+            guard let e = Luz.abre(u, f, lado: 1200, deprisa: true) else { return }
+            let mira = f.redondo == true ? Luz.digital(e, lado: 900) : Luz.normal(u, f, lado: 900), gente = mira.map { Gente.busca($0, recorte: false) } ?? Gente()
+            // con flash hacen falta las distancias, para saber qué ha iluminado
+            let cerca = f.flash && f.redondo != true ? mira.flatMap { Distancias.mapa(e, $0, gente, f, focal: f.focal ?? r.cam.antigua, medida: nil) } : nil
+            guard let (im, _) = Self.revela(e, cerca, gente, r, f, lado: 1080, liso: true, aviso: { _, _ in true }), !self.fondo else { return }
             _ = Luz.guarda(im, Almacen.archivo(r.id, f.id, "prueba.jpg"), calidad: 0.85)
             let alta = im.height > im.width
             Task { @MainActor in Almacen.shared.cambia(r.id, f.id) { $0.alta = alta }; self.ultima = (r.id, f.id) }
@@ -281,14 +304,21 @@ final class Laboratorio: ObservableObject {
         final class Caja { let f: (Double, Int) -> Bool; init(_ f: @escaping (Double, Int) -> Bool) { self.f = f } }
         // con flash, la luz que cuenta es la suya: se da por buena la exposición
         let iso = Double(carrete_iso(r.pelicula)), ev = !f.flash ? f.ev : r.camara == "desechable" ? log2(100 * 100.0) - log2(iso / 100) : 10
-        var a = CarreteAjustes(ev: Float(ev), comp: Float(f.comp), claro: 0, foco_x: Float(f.focoX), foco_y: Float(f.focoY), semilla: Int32(f.semilla), noche: !f.raw && f.ev < 8 ? 1 : 0, liso: liso ? 1 : 0, lado: Int32(lado), polvo: liso ? 0 : 1, focal: Float(f.focal ?? 0), foco_q: cerca?.1 ?? 0, sin_azar: 0)
+        let redonda = f.redondo == true, camara = redonda ? "pez" : r.camara
+        // el 0,5 se revela con el objetivo de 24: la película y la lente son las mismas, solo cambia cuánto se ve
+        let focal = redonda ? 0 : f.focal.map { $0 > 0 ? max(24, $0) : 0 } ?? 0
+        var luz = e.rgb, extra: Float = 0
+        if f.flash, let d = cerca?.0 { extra = luz.withUnsafeMutableBufferPointer { b in d.withUnsafeBufferPointer { carrete_flash(b.baseAddress!, Int32(e.w), Int32(e.h), $0.baseAddress!, r.camara == "desechable" ? 0.3 : 0.5) } } }
+        var a = CarreteAjustes(ev: Float(ev), comp: Float(f.comp) + extra, claro: 0, foco_x: Float(f.focoX), foco_y: Float(f.focoY), semilla: Int32(f.semilla), noche: !f.raw && f.ev < 8 ? 1 : 0, liso: liso ? 1 : 0, lado: Int32(lado), polvo: liso ? 0 : 1, focal: Float(focal), foco_q: cerca?.1 ?? 0, sin_azar: 0, sin_reflejos: f.sinReflejos == true ? 1 : 0)
         var s: UnsafeMutablePointer<UInt8>?, w: Int32 = 0, h: Int32 = 0, ficha = CarreteFicha()
         let caja = Unmanaged.passRetained(Caja(aviso)); defer { caja.release() }
         let cb: CarreteAviso = { q, x, n in Unmanaged<Caja>.fromOpaque(q!).takeUnretainedValue().f(Double(x), Int(n)) ? 1 : 0 }
         let cara = g.peso(alta: e.h > e.w)
-        let bien = con(cerca?.0) { d in con(cara?.m) { c in carrete_revela(e.rgb, Int32(e.w), Int32(e.h), d, c, Int32(cara?.w ?? 0), Int32(cara?.h ?? 0), r.camara, r.pelicula, &a, &s, &w, &h, &ficha, cb, caja.toOpaque()) } }
+        let bien = con(cerca?.0) { d in con(cara?.m) { c in carrete_revela(luz, Int32(e.w), Int32(e.h), d, c, Int32(cara?.w ?? 0), Int32(cara?.h ?? 0), camara, r.pelicula, &a, &s, &w, &h, &ficha, cb, caja.toOpaque()) } }
         defer { if let s { carrete_suelta(s) } }
-        guard bien == 1, let s, let im = Luz.imagen(s, Int(w), Int(h)) else { return nil }
+        guard bien == 1, let s else { return nil }
+        if redonda { carrete_marco(s, w, h) }
+        guard let im = Luz.imagen(s, Int(w), Int(h)) else { return nil }
         return (im, ficha)
     }
 
@@ -298,24 +328,28 @@ final class Laboratorio: ObservableObject {
         guard !corriendo, !fondo else { return }
         guard let (r, f) = pendiente() else { UIApplication.shared.isIdleTimerDisabled = false; marcha = nil; return }
         // si una foto cierra la app o sale mal cuatro veces, se da por velada y se sigue con las demás
-        if f.intentos >= 4 { Almacen.shared.cambia(r.id, f.id) { $0.fallo = true }; sigue(); return }
+        if f.intentos >= 4 { Almacen.shared.cambia(r.id, f.id) { if $0.revelada { $0.rehacer = nil } else { $0.fallo = true } }; sigue(); return }
         Almacen.shared.cambia(r.id, f.id) { $0.intentos += 1 }
         corriendo = true
         UIApplication.shared.isIdleTimerDisabled = true        // la pantalla no se apaga mientras revela
         marcha = Marcha(rollo: r.id, foto: f.id, hecho: 0, fase: "Preparando la luz")
         cola.async {
             while ProcessInfo.processInfo.thermalState == .critical && !self.para { self.avisa(r, f, 0, "Dejando que el móvil se enfríe"); Thread.sleep(forTimeInterval: 5) }      // si el móvil quema, espera
-            let ficha = autoreleasepool { self.una(r, f) }
-            let parado = self.para || (self.fondo && ficha == nil)                 // se mira aquí: al volver a la app «para» ya se ha quitado
+            let sale = autoreleasepool { self.una(r, f) }
+            let parado = self.para || (self.fondo && sale == nil)                  // se mira aquí: al volver a la app «para» ya se ha quitado
             Task { @MainActor in
                 self.corriendo = false
-                if let ficha { Almacen.shared.cambia(r.id, f.id) { $0.revelada = true; $0.ficha = ficha; $0.version = Version.corta } }
+                if let sale { Almacen.shared.cambia(r.id, f.id) {
+                    if $0.rehacer == true { $0.enFotos = false }                    // la copia nueva aún no está en Fotos
+                    if $0.sinReflejos == f.sinReflejos { $0.rehacer = nil }         // si se ha vuelto a cambiar de idea mientras tanto, se hace otra
+                    $0.revelada = true; $0.ficha = sale.ficha; $0.reflejos = sale.reflejos; $0.version = Version.corta; $0.vez = ($0.vez ?? 0) + 1; $0.intentos = 0 } }
                 else if parado { Almacen.shared.cambia(r.id, f.id) { $0.intentos = 0 } }
                 self.marcha = nil; self.sigue()
             }
         }
     }
     @MainActor private func pendiente() -> (Rollo, Foto)? {
+        for r in Almacen.shared.rollos where r.cerrado { if let f = r.fotos.first(where: { $0.rehacer == true && $0.revelada }) { return (r, f) } }      // primero, la copia que alguien está esperando
         for r in Almacen.shared.rollos.reversed() where r.cerrado { if let f = r.fotos.first(where: { !$0.revelada && !$0.fallo }) { return (r, f) } }
         return nil
     }
@@ -326,13 +360,15 @@ final class Laboratorio: ObservableObject {
         for f in r.fotos where !FileManager.default.fileExists(atPath: Almacen.archivo(r.id, f.id, "prueba.jpg").path) { prueba(r, f) }
     }
 
-    private func una(_ r: Rollo, _ f: Foto) -> String? {
+    private func una(_ r: Rollo, _ f: Foto) -> (ficha: String, reflejos: Double)? {
         let u = Almacen.archivo(r.id, f.id, "orig"), t = Date()
         guard let e = Luz.abre(u, f, lado: 3600), !para, !fondo else { return nil }
         guard let d = Luz.normal(u, f, lado: 1800) ?? Luz.digital(e, lado: 1800) else { return nil }
         _ = Luz.guarda(d, Almacen.archivo(r.id, f.id, "digital.jpg"), calidad: 0.85)
         avisa(r, f, 0.05, "Enfocando")
-        let focal = f.focal ?? r.cam.focal, gente = Gente.busca(d, recorte: true), medida = (try? Data(contentsOf: u, options: .mappedIfSafe)).flatMap { Distancias.delIPhone($0) }, cerca = Distancias.mapa(e, d, gente, f, focal: focal, medida: medida)
+        let redonda = f.redondo == true, focal = f.focal ?? r.cam.antigua
+        let gente = Gente.busca(redonda ? Luz.digital(e, lado: 1200) ?? d : d, recorte: !redonda), medida = redonda ? nil : (try? Data(contentsOf: u, options: .mappedIfSafe)).flatMap { Distancias.delIPhone($0) }
+        let cerca = redonda ? nil : Distancias.mapa(e, d, gente, f, focal: focal, medida: medida)          // el ojo de pez lo saca todo nítido
         if fondo { return nil }                  // a medias de medir: mejor empezarla de nuevo al volver
         let fases = ["En la cámara", "Revelando cristales", "Haciendo la copia"]
         var antes = -1.0
@@ -346,14 +382,14 @@ final class Laboratorio: ObservableObject {
         let fecha = DateFormatter(); fecha.dateFormat = "yyyy:MM:dd HH:mm:ss"; fecha.locale = Locale(identifier: "en_US_POSIX")
         // para poder leer en la propia foto cómo se hizo
         let m2 = { (x: Double?) in x.map { String(format: "%.2f m", $0) } ?? "no" }
-        let apunte = "Carrete \(Version.corta) (\(Version.numero)); enfoque \(m2(cerca == nil ? nil : Double(k.foco_m))); iPhone mide \(m2(medida)), objetivo \(m2(f.distancia)); caras \(gente.caras.count), persona \(gente.persona != nil ? "si" : "no"), toque \(f.toque == true ? "si" : "no"); luz EV \(String(format: "%.1f", f.ev)), exposicion \(String(format: "%+.1f", f.comp)); original \(f.raw ? "RAW" : "foto"), recorte \(String(format: "%.2f", f.recorte)); seguidas \(f.solapa.map { $0 ? "si" : "no" } ?? "-")"
+        let apunte = "Carrete \(Version.corta) (\(Version.numero)); enfoque \(m2(cerca == nil ? nil : Double(k.foco_m))); iPhone mide \(m2(medida)), objetivo \(m2(f.distancia)); caras \(gente.caras.count), persona \(gente.persona != nil ? "si" : "no"), toque \(f.toque == true ? "si" : "no"); luz EV \(String(format: "%.1f", f.ev)), exposicion \(String(format: "%+.1f", f.comp)); original \(f.raw ? "RAW" : "foto"), recorte \(String(format: "%.2f", f.recorte)); seguidas \(f.solapa.map { $0 ? "si" : "no" } ?? "-"); flash \(f.flash ? "si" : "no"), redondo \(redonda ? "si" : "no"), reflejos \(String(format: "%.2f", k.reflejos))\(f.sinReflejos == true ? " quitados" : "")"
         let meta: [CFString: Any] = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: fecha.string(from: f.fecha), kCGImagePropertyExifFocalLength: focal, kCGImagePropertyExifFNumber: Double(k.N), kCGImagePropertyExifExposureTime: Double(k.t), kCGImagePropertyExifISOSpeedRatings: [r.peli.iso], kCGImagePropertyExifSubjectDistance: Double(k.foco_m), kCGImagePropertyExifUserComment: apunte] as [CFString: Any],
                                      kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFSoftware: "Carrete \(Version.corta) · " + r.peli.nombre, kCGImagePropertyTIFFModel: r.cam.nombre] as [CFString: Any]]
         guard Luz.guarda(im, Almacen.archivo(r.id, f.id, "jpg"), calidad: 0.95, meta) else { return nil }
         let seg = Int(Date().timeIntervalSince(t).rounded())
         print("REVELADA", r.pelicula, r.camara, seg, "s; cristales", k.cristales, "distancias", cerca != nil, "caras", gente.caras.count, "persona", gente.persona != nil, "focal", focal, "midió el iPhone", medida ?? -1, "foco", k.foco_m, "f", k.N, "ev", f.ev, "error", k.error_ev)
         let foco = cerca == nil || !r.cam.enfoca ? "" : k.foco_m > 10 ? ", enfocada a lo lejos" : ", enfocada a " + String(format: k.foco_m < 1 ? "%.0f cm" : "%.1f m", k.foco_m < 1 ? k.foco_m * 100 : k.foco_m).replacingOccurrences(of: ".", with: ",")
-        return "f/\(nN), 1/\(Int((1 / k.t).rounded())) s\(foco). \(String(format: "%.0f", k.cristales / 1e9)) mil millones de cristales en \(seg) s"
+        return ("f/\(nN), 1/\(Int((1 / k.t).rounded())) s\(foco). \(String(format: "%.0f", k.cristales / 1e9)) mil millones de cristales en \(seg) s", Double(k.reflejos))
     }
     private func avisa(_ r: Rollo, _ f: Foto, _ p: Double, _ s: String) { Task { @MainActor in if self.corriendo { self.marcha = Marcha(rollo: r.id, foto: f.id, hecho: p, fase: s) } } }
 }

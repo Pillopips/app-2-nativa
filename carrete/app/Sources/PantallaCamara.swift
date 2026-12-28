@@ -14,7 +14,9 @@ struct PantallaCamara: View {
     @State private var flash = false
     @State private var comp = 0.0
     @State private var foco: CGPoint?
-    @State private var focal = 35.0
+    @State private var focal = 24.0
+    @State private var redondo = false           // el 0,5 en círculo, de ojo de pez
+    @AppStorage("x3") private var conX3 = false
     @State private var pinza: Double?            // focal al empezar a mover el zoom
     @GestureState private var pellizco = false
     @GestureState private var arrastre = false
@@ -27,6 +29,8 @@ struct PantallaCamara: View {
     @State private var acabado: UUID?
 
     private var r: Rollo? { alm.puesto }
+    private var tele: Double? { conX3 ? ojo.mmTele : nil }
+    private var enUltra: Bool { r?.cam.zoom == true && ojo.hayUltra && focal < 23 }
     private var quedan: Int { max(0, (r?.quedan ?? 0) - ojo.enMarcha) }       // se descuentan al disparar, no al llegar
 
     var body: some View {
@@ -46,17 +50,19 @@ struct PantallaCamara: View {
         }
         .background(Color.cuerpo.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .onAppear { focal = r?.cam.focal ?? 35; arranca(); post.empieza() }
+        .onAppear { focal = r?.cam.focal ?? 24; arranca(); post.empieza() }
         #if targetEnvironment(simulator)
-        .task { if let x = Prueba.env["PRUEBA_FOCAL"].flatMap(Double.init) { try? await Task.sleep(for: .seconds(4)); focal = x } }
+        .task { if let x = Prueba.env["PRUEBA_FOCAL"].flatMap(Double.init) { try? await Task.sleep(for: .seconds(4)); focal = x; redondo = Prueba.env["PRUEBA_REDONDO"] == "1" } }
         #endif
-        .onChange(of: focal) { _, f in foco = nil; ojo.pon(focal: f, moviendo: pellizco || arrastre) }
+        .onChange(of: focal) { _, f in foco = nil; if f != 13 { redondo = false }; ojo.pon(focal: f, moviendo: pellizco || arrastre) }
         .onChange(of: pellizco || arrastre) { _, m in if !m { pinza = nil; ojo.pon(focal: focal) } }
+        .onChange(of: conX3) { _, _ in if let c = r?.cam { focal = min(focal, c.tope(tele: tele)); ojo.pon(focal: focal) } }
+        .onChange(of: ojo.hayUltra) { _, h in if !h, r?.cam.zoom == true { focal = max(focal, 24) } }
         .onChange(of: foco) { _, p in if p == nil { ojo.sueltaFoco() } }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceSubjectAreaDidChangeNotification"))) { _ in foco = nil }
         .onChange(of: visible) { _, v in if v { arranca() } else { ojo.para() } }
         .onChange(of: fase) { _, f in if f == .active, visible { arranca() } else if f == .background { ojo.para() } }
-        .onChange(of: r?.id) { _, _ in flash = r?.camara == "desechable"; comp = 0; focal = r?.cam.focal ?? 35; if visible { arranca() } }
+        .onChange(of: r?.id) { _, _ in flash = r?.camara == "desechable"; comp = 0; redondo = false; focal = r?.cam.focal ?? 24; if visible { arranca() } }
         .onChange(of: lab.ultima?.foto) { _, _ in
             guard let u = lab.ultima, let q = r ?? alm.rollo(u.rollo), u.rollo == q.id, visible else { return }
             withAnimation(.easeOut(duration: 0.2)) { asoma = (u.rollo, u.foto) }
@@ -96,12 +102,12 @@ struct PantallaCamara: View {
         Color.black.overlay { ZStack {
             if let r {
                 #if targetEnvironment(simulator)
-                if let u = Prueba.visor { Copia(url: u, lado: 1600, marca: 0).frame(width: t.width, height: t.height).scaleEffect(focal / 35) }
+                if let u = Prueba.visor { Copia(url: u, lado: 1600, marca: 0).frame(width: t.width, height: t.height).scaleEffect(max(1, focal / 24)).allowsHitTesting(false) }
                 #endif
                 let k = min(1, ojo.base / focal), s = 1.125 * t.width / k
                 Color.clear.frame(width: t.width, height: t.height).overlay { Previa(sesion: ojo.sesion, boton: dispara).frame(width: s, height: s * 4 / 3) }.allowsHitTesting(false)
                     .opacity(ojo.sinCamara ? 0 : 1)
-                marcas(t)
+                if redondo { circulo(t) } else { marcas(t) }
                 if let foco { RoundedRectangle(cornerRadius: 2).stroke(.white, lineWidth: 1.5).frame(width: 62, height: 62).position(foco) }
                 if ojo.denegado { Text("Carrete no puede usar la cámara. Dale permiso en Ajustes, Carrete, Cámara.").font(.system(size: 16)).multilineTextAlignment(.center).padding(28) }
                 objetivos(r).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
@@ -117,28 +123,50 @@ struct PantallaCamara: View {
     }
     /// Zoom a cualquier milímetro, pellizcando o arrastrando por los botones. Da la misma foto que tocar el número.
     private func varia(_ veces: Double) {
-        guard let c = r?.cam, let menor = c.focales.min(), let mayor = c.focales.max(), mayor > menor else { return }
+        guard let c = r?.cam, c.zoom else { return }
+        let paradas = c.paradas(ultra: ojo.hayUltra, tele: tele), menor = paradas[0], mayor = c.tope(tele: tele)
         let desde = pinza ?? focal, x = min(max(desde * veces, menor), mayor)
         if pinza == nil { pinza = desde }
-        if c.focales.contains(where: { (focal - $0) * (x - $0) < 0 }) { UISelectionFeedbackGenerator().selectionChanged() }      // un toquecito al pasar por cada marca
+        if paradas.contains(where: { (focal - $0) * (x - $0) < 0 }) { UISelectionFeedbackGenerator().selectionChanged() }      // un toquecito al pasar por cada marca
         focal = x
         #if targetEnvironment(simulator)
         Prueba.apunta("dedos x\(String(format: "%.2f", veces)) desde \(Int(desde)) = \(Int(x)) mm")
         #endif
     }
-    /// Los números del zoom.
+    /// Los números del zoom: los aumentos, como en la cámara del iPhone, y debajo los milímetros.
     @ViewBuilder private func objetivos(_ r: Rollo) -> some View {
-        if r.cam.focales.count > 1 {
-            let f = r.cam.focales.sorted(), puesto = f.last { $0 <= focal + 0.5 } ?? f[0]
-            HStack(spacing: 2) { ForEach(f, id: \.self) { x in
-                Button { withAnimation(.easeInOut(duration: 0.35)) { focal = x } } label: {
-                    Text("\(Int((x == puesto ? focal : x).rounded()))").font(.system(size: x == puesto ? 15 : 13, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(x == puesto ? Color.hex(0xF2B45A) : .white).frame(width: 46, height: 46)
-                        .background { Circle().fill(.black.opacity(0.55)).padding(x == puesto ? 2 : 6) }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Zoom a \(Int(x)) milímetros").accessibilityAddTraits(x == puesto ? .isSelected : [])
-            } }
-            .highPriorityGesture(DragGesture(minimumDistance: 8).updating($arrastre) { _, s, _ in s = true }.onChanged { v in varia(exp(v.translation.width / 230 * log((f.last ?? 1) / f[0]))) })
+        if r.cam.zoom {
+            let f = r.cam.paradas(ultra: ojo.hayUltra, tele: tele), puesto = f.last { $0 <= focal + 0.5 } ?? f[0]
+            VStack(spacing: 8) {
+                if enUltra {
+                    Button { if !redondo { focal = 13 }; redondo.toggle(); foco = nil; UISelectionFeedbackGenerator().selectionChanged() } label: {
+                        Label("Redondo", systemImage: redondo ? "circle.inset.filled" : "circle").font(.system(size: 14, weight: .semibold)).foregroundStyle(redondo ? Color.hex(0xF2B45A) : .white)
+                            .padding(.horizontal, 14).frame(height: 36).background(.black.opacity(0.6), in: Capsule()).padding(.vertical, 4).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(redondo ? .isSelected : []).transition(.opacity)
+                }
+                HStack(spacing: 4) { ForEach(f, id: \.self) { x in
+                    let si = x == puesto, mm = si ? focal : x
+                    Button { withAnimation(.easeInOut(duration: 0.35)) { focal = x } } label: {
+                        VStack(spacing: -1) {
+                            Text(Self.aumentos(mm) + "×").font(.system(size: si ? 16 : 14, weight: .semibold)).monospacedDigit()
+                            Text("\(Int(mm.rounded())) mm").font(.system(size: 11, weight: .medium)).monospacedDigit().opacity(0.85)
+                        }
+                        .foregroundStyle(si ? Color.hex(0xF2B45A) : .white).frame(width: 54, height: 54)
+                        .background { Circle().fill(.black.opacity(0.6)).padding(si ? 0 : 3) }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Zoom a \(Int(x)) milímetros").accessibilityAddTraits(si ? .isSelected : [])
+                } }
+                .highPriorityGesture(DragGesture(minimumDistance: 8).updating($arrastre) { _, s, _ in s = true }.onChanged { v in varia(exp(v.translation.width / 230 * log(r.cam.tope(tele: tele) / f[0]))) })
+            }.animation(.easeOut(duration: 0.2), value: enUltra)
         }
+    }
+    /// 24 mm es 1; con un decimal solo si hace falta.
+    static func aumentos(_ mm: Double) -> String {
+        let x = (mm / 24 * 10).rounded() / 10
+        return String(format: x == x.rounded() ? "%.0f" : "%.1f", x).replacingOccurrences(of: ".", with: ",")
+    }
+    private func circulo(_ t: CGSize) -> some View { // lo que quedará dentro del círculo
+        Path { p in let d = t.width * 0.97; p.addRect(CGRect(origin: .zero, size: t)); p.addEllipse(in: CGRect(x: (t.width - d) / 2, y: (t.height - d) / 2, width: d, height: d)) }
+            .fill(.black, style: FillStyle(eoFill: true)).allowsHitTesting(false).accessibilityHidden(true)
     }
     private func marcas(_ t: CGSize) -> some View { // las líneas de encuadre de un visor de verdad
         Path { p in let m: CGFloat = 16, l: CGFloat = 26, w = t.width, h = t.height
@@ -169,7 +197,7 @@ struct PantallaCamara: View {
     }
     private func toca(_ p: CGPoint, _ t: CGSize) {
         if prueba != nil { withAnimation { prueba = nil }; return }
-        guard let r, r.cam.enfoca else { return }
+        guard let r, r.cam.enfoca, !redondo else { return }
         foco = p; tamVisor = t
         // del recorte del visor al sensor, que está tumbado
         let k = min(1, ojo.base / focal), s = 1.125 * t.width / k, x = 0.5 + (p.x - t.width / 2) / s, y = 0.5 + (p.y - t.height / 2) / (s * 4 / 3)
@@ -222,7 +250,7 @@ struct PantallaCamara: View {
         guard ojo.lista else { guardado = Date(); return }      // aún no cabe otra: sale sola en cuanto quepa
         if prueba != nil { prueba = nil }
         ultimoDisparo = Date()
-        var f = Foto(); f.comp = r.cam.enfoca ? comp : 0; f.focal = focal; f.recorte = min(1, ojo.base / focal)
+        var f = Foto(); f.comp = r.cam.enfoca ? comp : 0; f.focal = focal; f.recorte = min(1, ojo.base / focal); if redondo { f.redondo = true }
         // el punto tocado, en la foto ya derecha
         if let p = foco { f.toque = true; let u = focoRel(p); (f.focoX, f.focoY) = post.angulo == 0 ? (u.y, 1 - u.x) : post.angulo == 180 ? (1 - u.y, u.x) : (u.x, u.y) }
         UIImpactFeedbackGenerator(style: .rigid).impactOccurred()

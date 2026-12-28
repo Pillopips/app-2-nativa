@@ -32,8 +32,17 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
     private var portero: AVCapturePhotoOutputReadinessCoordinator?      // dice cuándo cabe otra foto
     private var solapa = false                    // el iPhone admite otra foto mientras procesa la anterior
     private var soltar = 0
-    private var focal = 35.0, enCola = 24.0        // enCola: la focal del iPhone, para usar dentro de la cola
-    private var ancha: AVCaptureDevice?, tele: AVCaptureDevice?, baseTele = 0.0
+    private var focal = 24.0, enCola = 24.0        // enCola: la focal del iPhone, para usar dentro de la cola
+    private var ancha: AVCaptureDevice?, tele: AVCaptureDevice?, ultra: AVCaptureDevice?, baseTele = 0.0
+    static let tieneX3: Bool = {
+        #if targetEnvironment(simulator)
+        return true
+        #else
+        return AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back).map { equivale($0, 77) > 60 } ?? false
+        #endif
+    }()
+    @Published var hayUltra = false               // el 0,5
+    @Published var mmTele: Double?                // el x3: sus milímetros
     @Published var denegado = false
     @Published var sinCamara = false
     @Published var cambiando = false             // pasando de una lente del iPhone a otra
@@ -53,35 +62,50 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
     func para() { cola.async { if self.sesion.isRunning { self.sesion.stopRunning() } } }
 
     /// Focal equivalente a 35 mm, por el ancho que ve.
-    private static func equivale(_ d: AVCaptureDevice, _ si: Double) -> Double { let v = Double(d.activeFormat.videoFieldOfView) * .pi / 180; return v > 0.1 ? 36 / (2 * tan(v / 2)) : si }
+    private static func equivale(_ d: AVCaptureDevice, _ si: Double) -> Double {
+        let recta = d.isGeometricDistortionCorrectionSupported && d.isGeometricDistortionCorrectionEnabled       // el 0,5 se endereza y pierde un poco de ángulo
+        let v = Double(recta ? d.activeFormat.geometricDistortionCorrectedVideoFieldOfView : d.activeFormat.videoFieldOfView) * .pi / 180
+        return v > 0.1 && v < 3 ? 36 / (2 * tan(v / 2)) : si
+    }
     private func toca48(_ r: Double) -> Bool { r < 0.56 }     // si se aprovecha poco del encuadre, hacen falta los 48 MP
 
-    /// El zoom o el objetivo puesto: si hace falta, se pasa al tele del iPhone.
-    /// Con el dedo aún moviéndose no se salta al tele, que corta la imagen un momento: se salta al soltar.
+    /// El zoom puesto: si hace falta, se pasa al 0,5 o al x3 del iPhone.
+    /// Con el dedo aún moviéndose no se cambia de lente, que corta la imagen un momento: se cambia al soltar.
     func pon(focal f: Double, moviendo: Bool = false) {
         cola.async {
             self.focal = f; let d = self.elige(f)
-            guard self.sesion.isRunning, self.disp !== d, !(moviendo && d === self.tele) else { return }
+            guard self.sesion.isRunning, self.disp !== d, !(moviendo && (d === self.tele || d === self.ultra || self.disp === self.ultra)) else { return }
             if self.hayTomas { self.cola.asyncAfter(deadline: .now() + 0.3) { if self.focal == f { self.pon(focal: f, moviendo: moviendo) } }; return }      // con una foto a medias no se cambia de cámara
             DispatchQueue.main.async { self.cambiando = true }
             self.monta(f)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.cambiando = false }
         }
     }
-    private func elige(_ f: Double) -> AVCaptureDevice? { if let t = tele, baseTele > 0, f >= baseTele * 0.985 { return t }; return ancha }
+    private func elige(_ f: Double) -> AVCaptureDevice? {
+        if f < 23, let u = ultra { return u }
+        if Opciones.x3, let t = tele, baseTele > 0, f >= baseTele * 0.985 { return t }      // apagado de serie: en algunos iPhone falla
+        return ancha
+    }
 
     private func monta(_ f: Double) {
         if ancha == nil {
             ancha = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
             tele = AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back)
+            ultra = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back)
             if let t = tele { baseTele = Self.equivale(t, 77) }
+            #if targetEnvironment(simulator)
+            let (u, t): (Bool, Double?) = (true, 77)
+            #else
+            let (u, t): (Bool, Double?) = (ultra != nil, tele != nil ? baseTele : nil)
+            #endif
+            DispatchQueue.main.async { self.hayUltra = u; self.mmTele = t }
         }
         focal = f
         guard let d = elige(f) else { DispatchQueue.main.async { self.sinCamara = true }; return }
         sesion.beginConfiguration()
         if disp !== d {
             sesion.inputs.forEach { sesion.removeInput($0) }
-            guard let e = try? AVCaptureDeviceInput(device: d), sesion.canAddInput(e) else { sesion.commitConfiguration(); disp = nil; if d === tele { tele = nil; monta(f) } else { DispatchQueue.main.async { self.sinCamara = true } }; return }
+            guard let e = try? AVCaptureDeviceInput(device: d), sesion.canAddInput(e) else { sesion.commitConfiguration(); disp = nil; if d === tele { tele = nil; DispatchQueue.main.async { self.mmTele = nil }; monta(f) } else if d === ultra { ultra = nil; DispatchQueue.main.async { self.hayUltra = false }; monta(max(f, 24)) } else { DispatchQueue.main.async { self.sinCamara = true } }; return }
             sesion.addInput(e)
             if !sesion.outputs.contains(salida) { guard sesion.canAddOutput(salida) else { sesion.commitConfiguration(); DispatchQueue.main.async { self.sinCamara = true }; return }; sesion.addOutput(salida) }
             disp = d
@@ -103,7 +127,7 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
             if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
             d.isSubjectAreaChangeMonitoringEnabled = true; d.unlockForConfiguration()
         }
-        let b = Self.equivale(d, d === tele ? 77 : 24); enCola = b
+        let b = Self.equivale(d, d === tele ? 77 : d === ultra ? 13 : 24); enCola = b
         if !sesion.isRunning { sesion.startRunning() }
         DispatchQueue.main.async { self.base = b }
     }
@@ -177,6 +201,7 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
         cola.async {
             guard let d = self.disp, self.sesion.isRunning else { DispatchQueue.main.async { self.llego() }; return }
             let t = Toma(f, hecho), r = min(1, self.enCola / (f.focal ?? self.focal)); t.foto.recorte = r; t.foto.solapa = self.solapa
+            if let x = t.foto.focal, x < self.enCola * 0.93 { t.foto.focal = self.enCola; t.foto.redondo = nil }       // se ha disparado antes de que entrara el 0,5
             let tipos = self.salida.availableRawPhotoPixelFormatTypes
             let pro = self.salida.isAppleProRAWEnabled ? tipos.first { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) } : nil
             let bayer = tipos.first { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
@@ -224,9 +249,9 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
     private func finge(_ d: Data, _ f: Foto, _ hecho: @escaping (Data, Foto) -> Void) { var g = f; g.recorte = 1; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { hecho(d, g) } }
     #endif
 
-    // el momento exacto de la foto: a qué distancia estaba el objetivo (con el tele no se sabe traducir)
+    // el momento exacto de la foto: a qué distancia estaba el objetivo (solo se sabe traducir en la cámara principal)
     func photoOutput(_ output: AVCapturePhotoOutput, willCapturePhotoFor s: AVCaptureResolvedPhotoSettings) {
-        guard let t = toma(s.uniqueID), let d = disp, d !== tele else { return }
+        guard let t = toma(s.uniqueID), let d = disp, d === ancha else { return }
         let q = (0.80 - Double(d.lensPosition)) * 8.5; t.foto.distancia = q < 0.7 ? Distancias.lejos : 1 / q
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didCapturePhotoFor s: AVCaptureResolvedPhotoSettings) {

@@ -14,7 +14,6 @@ struct Pelicula: Identifiable, Hashable {
         .init(id: "ultramax400", nombre: "Kodak UltraMax 400", corto: "UltraMax", iso: 400, dice: "Color vivo y grano a la vista. La de los viajes y las fiestas.", fondo: .hex(0x2F6FA8), franja: .hex(0xF0B93A), letra: .white),
         .init(id: "ektar100", nombre: "Kodak Ektar 100", corto: "Ektar", iso: 100, dice: "La de grano más fino en color. Rojos y azules fuertes; pide mucha luz.", fondo: .hex(0xC2412A), franja: .hex(0xF3E3CC), letra: .white),
         .init(id: "superia400", nombre: "Fujifilm Superia 400", corto: "Superia", iso: 400, dice: "Verdes marcados y sombras frescas.", fondo: .hex(0x2E7D55), franja: .hex(0xE9E4D4), letra: .white),
-        .init(id: "fuji400", nombre: "Fujifilm 400", corto: "Fuji", iso: 400, dice: "La Fuji de ahora: verde y algo más contrastada.", fondo: .hex(0x8DB596), franja: .hex(0x1F4D3A), letra: .hex(0x10291E)),
         .init(id: "cinestill800t", nombre: "CineStill 800T", corto: "800T", iso: 800, dice: "Para la noche. Las luces sacan un halo rojo; de día sale azul.", fondo: .hex(0x1D2D4A), franja: .hex(0xD4362B), letra: .white),
         .init(id: "trix400", nombre: "Kodak Tri-X 400", corto: "Tri-X", iso: 400, dice: "Blanco y negro de reportaje, con grano y carácter.", fondo: .hex(0x2B2B2A), franja: .hex(0xB9B08A), letra: .white),
         .init(id: "hp5plus400", nombre: "Ilford HP5 Plus", corto: "HP5", iso: 400, dice: "Blanco y negro más suave, con muchos grises.", fondo: .hex(0xE8E8E4), franja: .hex(0x4A4A48), letra: .hex(0x161616)),
@@ -23,7 +22,19 @@ struct Pelicula: Identifiable, Hashable {
         .init(id: "ektachromee100", nombre: "Kodak Ektachrome E100", corto: "E100", iso: 100, dice: "Diapositiva limpia y fresca, con blancos blancos.", fondo: .hex(0x7FA7C9), franja: .hex(0x1C3A5E), letra: .hex(0x0E2136)),
         .init(id: "kodak800", nombre: "Kodak 800 de desechable", corto: "800", iso: 800, dice: "La que venía dentro de las cámaras de usar y tirar.", fondo: .hex(0xEFC53B), franja: .hex(0x1B1B1B), letra: .hex(0x1B1B1B)),
     ]
-    static func de(_ id: String) -> Pelicula { todas.first { $0.id == id } ?? todas[0] }
+    /// Ya no se pueden poner, pero los carretes que se hicieron con ellas siguen abriéndose y revelándose.
+    static let retiradas: [Pelicula] = [
+        .init(id: "fuji400", nombre: "Fujifilm 400", corto: "Fuji", iso: 400, dice: "", fondo: .hex(0x8DB596), franja: .hex(0x1F4D3A), letra: .hex(0x10291E)),
+    ]
+    static func de(_ id: String) -> Pelicula { (todas + retiradas).first { $0.id == id } ?? todas[0] }
+}
+
+// MARK: - Lo que se elige en Opciones
+
+enum Original: String, CaseIterable { case foto, raw, no }
+enum Opciones {
+    static var x3: Bool { UserDefaults.standard.bool(forKey: "x3") }
+    static var original: Original { Original(rawValue: UserDefaults.standard.string(forKey: "original") ?? "") ?? .foto }
 }
 
 /// La versión, leída de la propia app: nunca escrita a mano.
@@ -33,13 +44,18 @@ enum Version {
 }
 
 struct Camara: Identifiable, Hashable {
-    let id: String, nombre: String, focales: [Double], dice: String
-    let enfoca: Bool, flash: Bool
-    var focal: Double { focales[0] }
+    let id: String, nombre: String, focal: Double, dice: String      // focal: con la que se abre
+    let enfoca: Bool, flash: Bool, zoom: Bool
+    /// Los botones del zoom, en milímetros: 0,5, 1, 2 y, si se activa en Opciones, 3.
+    func paradas(ultra: Bool, tele: Double?) -> [Double] { zoom ? (ultra ? [13] : []) + [24, 48] + (tele.map { $0 > 60 ? [$0.rounded()] : [] } ?? []) : [focal] }
+    /// Sin el x3 se para en 70: de ahí para arriba la cámara principal ya no da detalle.
+    func tope(tele: Double?) -> Double { !zoom ? focal : tele != nil ? (id == "reflex" ? 135 : 105) : 70 }
+    /// La de las fotos de la 0.1, que no la llevan apuntada.
+    var antigua: Double { id == "compacta" ? 35 : id == "reflex" ? 50 : 30 }
     static let todas: [Camara] = [
-        .init(id: "compacta", nombre: "Compacta", focales: [35, 50, 70, 105], dice: "De los 90. Pellizca para el zoom, de 35 a 105 mm. Enfoca sola: a la persona si la hay, o al paisaje.", enfoca: true, flash: true),
-        .init(id: "reflex", nombre: "Réflex", focales: [50, 35, 85, 135], dice: "La más nítida. Pellizca para el zoom, de 35 a 135 mm. De cerca desenfoca el fondo; en un paisaje, no.", enfoca: true, flash: false),
-        .init(id: "desechable", nombre: "Desechable", focales: [30], dice: "De plástico, 30 mm fijos. Con poca luz, flash.", enfoca: false, flash: true),
+        .init(id: "compacta", nombre: "Compacta", focal: 24, dice: "De los 90, con zoom y flash. Enfoca sola: a la persona si la hay, o al paisaje.", enfoca: true, flash: true, zoom: true),
+        .init(id: "reflex", nombre: "Réflex", focal: 48, dice: "La más nítida, con zoom. De cerca desenfoca el fondo; en un paisaje, no.", enfoca: true, flash: false, zoom: true),
+        .init(id: "desechable", nombre: "Desechable", focal: 30, dice: "De plástico, 30 mm fijos. Con poca luz, flash.", enfoca: false, flash: true, zoom: false),
     ]
     static func de(_ id: String) -> Camara { todas.first { $0.id == id } ?? todas[0] }
 }
@@ -63,6 +79,12 @@ struct Foto: Codable, Identifiable, Hashable {
     var version: String?            // con qué versión de la app se reveló
     var solapa: Bool?               // el iPhone dejaba empezar otra foto mientras procesaba la anterior
     var toque: Bool?                // el punto de enfoque lo eligió el dedo; si no, enfoca la cámara
+    var redondo: Bool?              // ojo de pez en círculo
+    var reflejos: Double?           // cuánto se ven los círculos de luz del objetivo (más de 0,05 se notan)
+    var sinReflejos: Bool?          // se ha pedido la copia sin ellos
+    var rehacer: Bool?              // hay copia, pero se está haciendo otra
+    var vez: Int?                   // cuántas copias van: para no enseñar la vieja
+    var originalEnFotos: Bool?
     var alta = false                // vertical
     var revelada = false
     var fallo = false
@@ -146,6 +168,9 @@ final class Almacen: ObservableObject {
         guard let i = rollos.firstIndex(where: { $0.id == r }), let j = rollos[i].fotos.firstIndex(where: { $0.id == f }) else { return }
         que(&rollos[i].fotos[j]); vuelta += 1; guarda()
     }
+    /// Hace otra copia del mismo negativo, con los mismos cristales, con o sin los círculos de luz. La que hay se queda hasta que salga la nueva.
+    func reflejos(_ r: UUID, _ f: UUID, quitar: Bool) { cambia(r, f) { $0.sinReflejos = quitar; $0.rehacer = true; $0.intentos = 0 }; Laboratorio.shared.sigue() }
+    func hayOriginal(_ r: UUID, _ f: UUID) -> Bool { FileManager.default.fileExists(atPath: Self.archivo(r, f, "orig").path) }
     func hayNueva() { vuelta += 1 }
     func borra(_ id: UUID) {
         rollos.removeAll { $0.id == id }; guarda()
@@ -158,7 +183,7 @@ final class Almacen: ObservableObject {
     func borraOriginales(_ r: Rollo) { for f in r.fotos { try? FileManager.default.removeItem(at: Self.archivo(r.id, f.id, "orig")) }; vuelta += 1 }
     func otraVez(_ id: UUID) {
         guard let i = rollos.firstIndex(where: { $0.id == id }) else { return }
-        for j in rollos[i].fotos.indices { rollos[i].fotos[j].revelada = false; rollos[i].fotos[j].fallo = false; rollos[i].fotos[j].intentos = 0; rollos[i].fotos[j].enFotos = false }
+        for j in rollos[i].fotos.indices { rollos[i].fotos[j].rehacer = nil; rollos[i].fotos[j].revelada = false; rollos[i].fotos[j].fallo = false; rollos[i].fotos[j].intentos = 0; rollos[i].fotos[j].enFotos = false }
         guarda(); Laboratorio.shared.sigue()
     }
 }
