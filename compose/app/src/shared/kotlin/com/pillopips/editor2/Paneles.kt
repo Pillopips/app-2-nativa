@@ -37,7 +37,9 @@ import kotlin.random.Random
     Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(top = 8.dp)) {
         when (f.tipo) { "strength" -> Intensidad(m); "hsl" -> Hsl(m, idx) { idx = it }; "split" -> Dividido(m, idx) { idx = it }; "grain" -> PanelGrano(m); "borders" -> Bordes(m); "crop" -> Recorte(m); "curves" -> Curvas(m, idx) { idx = it }
             "capa" -> PanelCapa(m, f.capa ?: "") { f.capa?.let { m.pon(m.edicion.sinCapa(it)) }; si() }; "double" -> PanelDoble(m, idx) { idx = it }; "brush" -> PanelPincel(m, marca)
-            "luna" -> ControlLuna(m, true) { mueve -> val e = m.edicion; fun n(x: Float) = if (kotlin.math.abs(x) < 0.05f) "0" else "%.1f".format(java.util.Locale.ROOT, kotlin.math.abs(x)).replace('.', ','); fun d(x: Float) = Math.round(x * 10) / 10f
+            "luna" -> ControlLuna(m, true) { mueve -> val e = m.edicion
+                fun n(x: Float): String { return if (kotlin.math.abs(x) < 0.05f) "0" else "%.1f".format(java.util.Locale.ROOT, kotlin.math.abs(x)).replace('.', ',') }
+                fun d(x: Float): Float { return Math.round(x * 10) / 10f }
                 Column { Deslizador("Intensidad", e.valorLuna, 0f, 12f, LUNA, n(e.valorLuna), null, { m.fija() }) { m.cambia(m.edicion.copy(luna = d(it))) }
                     Deslizador("Resplandor", e.lunaLuz, 0f, 12f, 0f, n(e.lunaLuz), null, { m.fija() }) { m.cambia(m.edicion.copy(lunaLuz = d(it))) }
                     Deslizador("Tamaño", e.lunaTam, -6f, 6f, 0f, (if (e.lunaTam > 0.05f) "+" else if (e.lunaTam < -0.05f) "−" else "") + n(e.lunaTam), null, { m.fija() }) { mueve(); m.cambia(m.edicion.copy(lunaTam = d(it))) } } }
