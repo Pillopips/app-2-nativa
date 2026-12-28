@@ -33,7 +33,8 @@ struct PantallaCamara: View {
     private var enUltra: Bool { r?.cam.zoom == true && ojo.hayUltra && focal < 23 }
     private var quedan: Int { max(0, (r?.quedan ?? 0) - ojo.enMarcha) }       // se descuentan al disparar, no al llegar
 
-    var body: some View {
+    // en tres trozos porque, junto, el compilador no puede con él
+    private var tapa: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 arriba
@@ -50,6 +51,9 @@ struct PantallaCamara: View {
         }
         .background(Color.cuerpo.ignoresSafeArea())
         .preferredColorScheme(.dark)
+    }
+    private var mandos: some View {
+        tapa
         .onAppear { focal = r?.cam.focal ?? 24; arranca(); post.empieza() }
         #if targetEnvironment(simulator)
         .task { if let x = Prueba.env["PRUEBA_FOCAL"].flatMap(Double.init) { try? await Task.sleep(for: .seconds(4)); focal = x; redondo = Prueba.env["PRUEBA_REDONDO"] == "1" } }
@@ -59,6 +63,9 @@ struct PantallaCamara: View {
         .onChange(of: conX3) { _, _ in if let c = r?.cam { focal = min(focal, c.tope(tele: tele)); ojo.pon(focal: focal) } }
         .onChange(of: ojo.hayUltra) { _, h in if !h, r?.cam.zoom == true { focal = max(focal, 24) } }
         .onChange(of: foco) { _, p in if p == nil { ojo.sueltaFoco() } }
+    }
+    var body: some View {
+        mandos
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceSubjectAreaDidChangeNotification"))) { _ in foco = nil }
         .onChange(of: visible) { _, v in if v { arranca() } else { ojo.para() } }
         .onChange(of: fase) { _, f in if f == .active, visible { arranca() } else if f == .background { ojo.para() } }
