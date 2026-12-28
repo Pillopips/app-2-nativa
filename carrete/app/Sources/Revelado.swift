@@ -13,7 +13,7 @@ enum Luz {
     struct Escena { var rgb: [Float]; var w: Int; var h: Int }
 
     /// Abre el original, lo recorta a 3:2 y a la focal de la cámara y lo deja a `lado` puntos.
-    static func abre(_ url: URL, _ f: Foto, lado: Int) -> Escena? {
+    static func abre(_ url: URL, _ f: Foto, lado: Int, deprisa: Bool = false) -> Escena? {
         guard let datos = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
         var im: CIImage?
         var hdr = false
@@ -29,6 +29,7 @@ enum Luz {
             if r.isColorNoiseReductionSupported { r.colorNoiseReductionAmount = 0 }
             if r.isLocalToneMapSupported { r.localToneMapAmount = 0 }
             r.extendedDynamicRangeAmount = 2
+            if deprisa { let n = Double(max(r.nativeSize.width, r.nativeSize.height)) * f.recorte; if n > Double(lado) * 1.6 { r.scaleFactor = Float(Double(lado) * 1.6 / n) } }
             blanco(r)
             im = r.outputImage
         }
@@ -267,8 +268,9 @@ final class Laboratorio: ObservableObject {
     // Prueba: la misma cámara y la misma película, en pequeño y sin cristales.
     func prueba(_ r: Rollo, _ f: Foto) {
         rapida.async {
+            Turno.espera()                       // primero, las fotos
             let u = Almacen.archivo(r.id, f.id, "orig")
-            guard let e = Luz.abre(u, f, lado: 1200), let (im, _) = Self.revela(e, nil, Luz.normal(u, f, lado: 900).map { Gente.busca($0, recorte: false) } ?? Gente(), r, f, lado: 1080, liso: true, aviso: { _, _ in true }), !self.fondo else { return }
+            guard let e = Luz.abre(u, f, lado: 1200, deprisa: true), let (im, _) = Self.revela(e, nil, Luz.normal(u, f, lado: 900).map { Gente.busca($0, recorte: false) } ?? Gente(), r, f, lado: 1080, liso: true, aviso: { _, _ in true }), !self.fondo else { return }
             _ = Luz.guarda(im, Almacen.archivo(r.id, f.id, "prueba.jpg"), calidad: 0.85)
             let alta = im.height > im.width
             Task { @MainActor in Almacen.shared.cambia(r.id, f.id) { $0.alta = alta }; self.ultima = (r.id, f.id) }
@@ -337,12 +339,16 @@ final class Laboratorio: ObservableObject {
         guard let (im, k) = Self.revela(e, cerca, gente, r, f, lado: 3130, liso: false, aviso: { x, n in
             let p = n == 0 ? 0.08 + 0.07 * x : n == 1 ? 0.15 + 0.75 * x : 0.90 + 0.10 * x
             if p - antes > 0.004 { antes = p; self.avisa(r, f, p, fases[n]) }
+            Turno.espera { self.para }           // si se está disparando, el revelado se aparta
             return !self.para
         }) else { return nil }
         let nN = String(format: k.N == k.N.rounded() ? "%.0f" : "%.1f", k.N).replacingOccurrences(of: ".", with: ",")
         let fecha = DateFormatter(); fecha.dateFormat = "yyyy:MM:dd HH:mm:ss"; fecha.locale = Locale(identifier: "en_US_POSIX")
-        let meta: [CFString: Any] = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: fecha.string(from: f.fecha), kCGImagePropertyExifFocalLength: focal, kCGImagePropertyExifFNumber: Double(k.N), kCGImagePropertyExifExposureTime: Double(k.t), kCGImagePropertyExifISOSpeedRatings: [r.peli.iso]] as [CFString: Any],
-                                     kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFSoftware: "Carrete · " + r.peli.nombre, kCGImagePropertyTIFFModel: r.cam.nombre] as [CFString: Any]]
+        // para poder leer en la propia foto cómo se hizo
+        let m2 = { (x: Double?) in x.map { String(format: "%.2f m", $0) } ?? "no" }
+        let apunte = "Carrete \(Version.corta) (\(Version.numero)); enfoque \(m2(cerca == nil ? nil : Double(k.foco_m))); iPhone mide \(m2(medida)), objetivo \(m2(f.distancia)); caras \(gente.caras.count), persona \(gente.persona != nil ? "si" : "no"), toque \(f.toque == true ? "si" : "no"); luz EV \(String(format: "%.1f", f.ev)), exposicion \(String(format: "%+.1f", f.comp)); original \(f.raw ? "RAW" : "foto"), recorte \(String(format: "%.2f", f.recorte)); seguidas \(f.solapa.map { $0 ? "si" : "no" } ?? "-")"
+        let meta: [CFString: Any] = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: fecha.string(from: f.fecha), kCGImagePropertyExifFocalLength: focal, kCGImagePropertyExifFNumber: Double(k.N), kCGImagePropertyExifExposureTime: Double(k.t), kCGImagePropertyExifISOSpeedRatings: [r.peli.iso], kCGImagePropertyExifSubjectDistance: Double(k.foco_m), kCGImagePropertyExifUserComment: apunte] as [CFString: Any],
+                                     kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFSoftware: "Carrete \(Version.corta) · " + r.peli.nombre, kCGImagePropertyTIFFModel: r.cam.nombre] as [CFString: Any]]
         guard Luz.guarda(im, Almacen.archivo(r.id, f.id, "jpg"), calidad: 0.95, meta) else { return nil }
         let seg = Int(Date().timeIntervalSince(t).rounded())
         print("REVELADA", r.pelicula, r.camara, seg, "s; cristales", k.cristales, "distancias", cerca != nil, "caras", gente.caras.count, "persona", gente.persona != nil, "focal", focal, "midió el iPhone", medida ?? -1, "foco", k.foco_m, "f", k.N, "ev", f.ev, "error", k.error_ev)

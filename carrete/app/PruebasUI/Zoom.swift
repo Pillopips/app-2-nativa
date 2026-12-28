@@ -25,6 +25,18 @@ final class Zoom: XCTestCase {
         a.buttons["Zoom a 35 milímetros"].press(forDuration: 0.05, thenDragTo: a.buttons["Zoom a 70 milímetros"]); sleep(1); let d = letrero(a); print("ZOOM compacta, arrastrando por los botones:", d); XCTAssertGreaterThan(mm(d), 40)
         a.buttons["Zoom a 105 milímetros"].tap(); sleep(1); XCTAssertEqual(mm(letrero(a)), 105)
     }
+    /// Cinco toques seguidos en el disparador: salen las cinco, la prueba se asoma sin tapar y se puede seguir disparando.
+    func testRafaga() {
+        let a = abre("compacta"), d = a.buttons["Disparar"]; XCTAssert(d.waitForExistence(timeout: 10))
+        let tapa = a.buttons.matching(NSPredicate(format: "label CONTAINS 'Ver tus carretes'")).firstMatch
+        let quedan = { Int(tapa.label.components(separatedBy: "quedan ").last?.prefix { $0.isNumber } ?? "") ?? -1 }
+        XCTAssertEqual(quedan(), 12)
+        let t = Date(); d.tap(withNumberOfTaps: 5, numberOfTouches: 1); print("ZOOM ráfaga: cinco toques, quedan", quedan(), "a los", Date().timeIntervalSince(t)); XCTAssertEqual(quedan(), 7)
+        let as1 = a.buttons["asoma"]; XCTAssert(as1.waitForExistence(timeout: 40), "no se asoma la prueba"); captura("10-rafaga"); XCTAssert(d.isHittable)
+        d.tap(); XCTAssertEqual(quedan(), 6)
+        if as1.waitForExistence(timeout: 40) { as1.tap(); sleep(1); captura("11-prueba-grande"); d.tap(); sleep(1); captura("12-tras-disparar"); print("ZOOM ráfaga: disparando con la prueba en grande, quedan", quedan()); XCTAssertEqual(quedan(), 5) } else { XCTFail("la prueba no vuelve a asomarse") }
+        sleep(8); print("ZOOM ráfaga, al final quedan", quedan()); XCTAssertEqual(quedan(), 5)
+    }
     func testReflex() {
         let a = abre("reflex"); XCTAssertEqual(letrero(a), "Réflex, 50 mm")
         a.otherElements["zona"].pinch(withScale: 1.2, velocity: 0.6); sleep(1); let z = letrero(a); print("ZOOM réflex, pellizco:", z); captura("9-zoom-reflex"); XCTAssert(mm(z) > 50 && mm(z) <= 135)

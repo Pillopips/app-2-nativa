@@ -19,11 +19,15 @@ struct PantallaCamara: View {
     @GestureState private var pellizco = false
     @GestureState private var arrastre = false
     @State private var tapado = false
-    @State private var prueba: (UUID, UUID)?
+    @State private var prueba: (UUID, UUID)?     // a toda pantalla, solo si se pide
+    @State private var asoma: (UUID, UUID)?      // la última, en pequeño: no tapa ni frena
+    @State private var guardado: Date?           // un toque dado un instante antes de que cupiera otra foto
+    @State private var ultimoDisparo = Date.distantPast
     @State private var elegidas: [PhotosPickerItem] = []
     @State private var acabado: UUID?
 
     private var r: Rollo? { alm.puesto }
+    private var quedan: Int { max(0, (r?.quedan ?? 0) - ojo.enMarcha) }       // se descuentan al disparar, no al llegar
 
     var body: some View {
         VStack(spacing: 0) {
@@ -55,10 +59,11 @@ struct PantallaCamara: View {
         .onChange(of: r?.id) { _, _ in flash = r?.camara == "desechable"; comp = 0; focal = r?.cam.focal ?? 35; if visible { arranca() } }
         .onChange(of: lab.ultima?.foto) { _, _ in
             guard let u = lab.ultima, let q = r ?? alm.rollo(u.rollo), u.rollo == q.id, visible else { return }
-            withAnimation(.easeOut(duration: 0.2)) { prueba = (u.rollo, u.foto) }
+            withAnimation(.easeOut(duration: 0.2)) { asoma = (u.rollo, u.foto) }
             let esta = u.foto
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { if prueba?.1 == esta { withAnimation { prueba = nil } } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if asoma?.1 == esta { withAnimation { asoma = nil } } }
         }
+        .onChange(of: ojo.lista) { _, l in if l, let g = guardado { guardado = nil; if Date().timeIntervalSince(g) < 0.7 { dispara() } } }
         .onChange(of: elegidas) { _, e in guard !e.isEmpty else { return }; elegidas = []; Task { await trae(e) } }
         .alert("No ha salido la foto", isPresented: Binding(get: { ojo.fallo != nil }, set: { if !$0 { ojo.fallo = nil } })) { Button("Vale") {} } message: { Text("No se ha gastado ningún fotograma. " + (ojo.fallo ?? "")) }
         .alert("Se acabó el carrete", isPresented: Binding(get: { acabado != nil }, set: { if !$0 { acabado = nil } })) {
@@ -100,6 +105,7 @@ struct PantallaCamara: View {
                 if let foco { RoundedRectangle(cornerRadius: 2).stroke(.white, lineWidth: 1.5).frame(width: 62, height: 62).position(foco) }
                 if ojo.denegado { Text("Carrete no puede usar la cámara. Dale permiso en Ajustes, Carrete, Cámara.").font(.system(size: 16)).multilineTextAlignment(.center).padding(28) }
                 objetivos(r).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
+                if let a = asoma, prueba == nil { asomada(a) }
                 if let p = prueba { laPrueba(p) }
                 if tapado { Color.black }
                 Color.black.opacity(ojo.cambiando ? 1 : 0).animation(.easeOut(duration: 0.12), value: ojo.cambiando).allowsHitTesting(false)
@@ -146,6 +152,14 @@ struct PantallaCamara: View {
             Button("Poner un carrete", action: ponerCarrete).buttonStyle(BotonLleno(fondo: .white, letra: .tinta)).frame(width: 220)
         }.padding(24)
     }
+    private func asomada(_ a: (UUID, UUID)) -> some View {
+        let alta = alm.rollo(a.0)?.fotos.first { $0.id == a.1 }?.alta ?? true
+        return Button { withAnimation { prueba = a; asoma = nil } } label: {
+            Copia(url: Almacen.archivo(a.0, a.1, "prueba.jpg"), lado: 500, marca: alm.vuelta).frame(width: alta ? 92 : 132, height: alta ? 138 : 88).background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 4)).overlay(RoundedRectangle(cornerRadius: 4).stroke(.white, lineWidth: 2)).shadow(color: .black.opacity(0.5), radius: 6, y: 2)
+        }.buttonStyle(.plain).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .transition(.move(edge: .trailing).combined(with: .opacity)).accessibilityLabel("Ver la prueba en grande").accessibilityIdentifier("asoma")
+    }
     private func laPrueba(_ p: (UUID, UUID)) -> some View {
         ZStack(alignment: .bottom) {
             Color.black
@@ -185,15 +199,15 @@ struct PantallaCamara: View {
             Button(action: irACarretes) {
                 ZStack { // ventanilla de la tapa: se ve qué carrete hay dentro
                     RoundedRectangle(cornerRadius: 8).fill(Color.black)
-                    if let r { HStack(spacing: 7) { Cartucho(p: r.peli, lengua: false).frame(width: 34, height: 54); VStack(alignment: .leading, spacing: 0) { Text("\(r.quedan)").font(.titulo(30)).monospacedDigit().contentTransition(.numericText(countsDown: true)); Text(r.quedan == 1 ? "queda" : "quedan").font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)) } } }
+                    if let r { HStack(spacing: 7) { Cartucho(p: r.peli, lengua: false).frame(width: 34, height: 54); VStack(alignment: .leading, spacing: 0) { Text("\(quedan)").font(.titulo(30)).monospacedDigit().contentTransition(.numericText(countsDown: true)); Text(quedan == 1 ? "queda" : "quedan").font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)) } } }
                     else { Image(systemName: "film").font(.system(size: 22)) }
                     RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.22), lineWidth: 1.5)
                 }.frame(width: 106, height: 72)
-            }.foregroundStyle(.white).accessibilityLabel(r.map { "\($0.peli.nombre), quedan \($0.quedan). Ver tus carretes" } ?? "Tus carretes")
+            }.foregroundStyle(.white).accessibilityLabel(r.map { "\($0.peli.nombre), quedan \(quedan). Ver tus carretes" } ?? "Tus carretes")
             Spacer()
             Button(action: dispara) {
-                ZStack { Circle().stroke(.white, lineWidth: 3).frame(width: 80, height: 80); Circle().fill(Color.negativo).frame(width: 66, height: 66).opacity(ojo.disparando || r == nil ? 0.4 : 1) }
-            }.disabled(ojo.disparando || r == nil).accessibilityLabel("Disparar")
+                ZStack { Circle().stroke(.white, lineWidth: 3).frame(width: 80, height: 80); Circle().fill(Color.negativo).frame(width: 66, height: 66).opacity(ojo.ocupada || r == nil ? 0.4 : 1) }
+            }.disabled(r == nil).accessibilityLabel("Disparar")
             Spacer()
             Button { if let u = r?.fotos.last, let r { withAnimation { prueba = (r.id, u.id) } } } label: {
                 ZStack { RoundedRectangle(cornerRadius: 8).fill(Color.black); if let r, let u = r.fotos.last { ProgressView().tint(.white); Copia(url: Almacen.archivo(r.id, u.id, "prueba.jpg"), lado: 300, marca: alm.vuelta).clipShape(RoundedRectangle(cornerRadius: 8)) }; RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.22), lineWidth: 1.5) }.frame(width: 72, height: 72)
@@ -203,8 +217,11 @@ struct PantallaCamara: View {
 
     // MARK: disparar
     private func dispara() {
-        guard let r, r.quedan > 0, visible, !ojo.disparando else { if let r, r.quedan == 0 { acabado = r.id }; return }
-        prueba = nil
+        guard let r, visible else { return }
+        guard quedan > 0 else { if ojo.enMarcha == 0 { acabado = r.id }; return }
+        guard ojo.lista else { guardado = Date(); return }      // aún no cabe otra: sale sola en cuanto quepa
+        if prueba != nil { prueba = nil }
+        ultimoDisparo = Date()
         var f = Foto(); f.comp = r.cam.enfoca ? comp : 0; f.focal = focal; f.recorte = min(1, ojo.base / focal)
         // el punto tocado, en la foto ya derecha
         if let p = foco { f.toque = true; let u = focoRel(p); (f.focoX, f.focoY) = post.angulo == 0 ? (u.y, 1 - u.x) : post.angulo == 180 ? (1 - u.y, u.x) : (u.x, u.y) }
@@ -212,11 +229,14 @@ struct PantallaCamara: View {
         withAnimation(.linear(duration: 0.03)) { tapado = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { withAnimation(.linear(duration: 0.05)) { tapado = false } }
         ojo.dispara(flash: flash && r.cam.flash, foto: f, angulo: post.angulo) { d, g in
-            foco = nil
-            let bien = withAnimation { alm.expon(g, original: d, en: r.id) }
-            if !bien { ojo.fallo = "Puede que no quede sitio en el iPhone." }
-            if alm.rollo(r.id)?.quedan == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { acabado = r.id } }
+            alm.expon(aparte: g, original: d, en: r.id) { bien in
+                withAnimation { ojo.llego() }
+                if !bien { ojo.fallo = "Puede que no quede sitio en el iPhone." }
+                if alm.puesto?.id == r.id, alm.rollo(r.id)?.quedan == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { if alm.puesto?.id == r.id { acabado = r.id } } }
+            }
         }
+        // el punto de enfoque aguanta mientras se dispara seguido y se suelta después
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { if Date().timeIntervalSince(ultimoDisparo) > 2.4 { foco = nil } }
     }
     @State private var tamVisor = CGSize(width: 1, height: 1.5)
     private func focoRel(_ p: CGPoint) -> CGPoint { CGPoint(x: min(max(p.x / tamVisor.width, 0), 1), y: min(max(p.y / tamVisor.height, 0), 1)) }

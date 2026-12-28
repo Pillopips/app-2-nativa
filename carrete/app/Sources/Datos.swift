@@ -61,6 +61,7 @@ struct Foto: Codable, Identifiable, Hashable {
     var recorte = 1.0               // cuánto del lado largo se aprovecha
     var focal: Double?              // mm del objetivo puesto (optativo: los carretes de la 0.1 no lo tienen)
     var version: String?            // con qué versión de la app se reveló
+    var solapa: Bool?               // el iPhone dejaba empezar otra foto mientras procesaba la anterior
     var toque: Bool?                // el punto de enfoque lo eligió el dedo; si no, enfoca la cámara
     var alta = false                // vertical
     var revelada = false
@@ -119,6 +120,22 @@ final class Almacen: ObservableObject {
         rollos[i].fotos.append(f); guarda()
         Laboratorio.shared.prueba(rollos[i], f)
         return true
+    }
+    /// La foto recién hecha: el original pesa de 25 a 75 MB y se escribe aparte, para no parar la pantalla entre foto y foto.
+    private static let disco = DispatchQueue(label: "disco", qos: .userInitiated)
+    func expon(aparte f: Foto, original: Data, en id: UUID, _ hecho: @escaping @MainActor (Bool) -> Void) {
+        Self.disco.async {
+            let u = Self.archivo(id, f.id, "orig"), bien = (try? original.write(to: u, options: .atomic)) != nil
+            Task { @MainActor in
+                // aunque se haya rebobinado mientras llegaba, la foto es de ese carrete
+                guard bien, let i = self.rollos.firstIndex(where: { $0.id == id }), self.rollos[i].quedan > 0 else { try? FileManager.default.removeItem(at: u); hecho(false); return }
+                let sitio = self.rollos[i].fotos.firstIndex { $0.fecha > f.fecha } ?? self.rollos[i].fotos.count      // en el orden en que se dispararon
+                self.rollos[i].fotos.insert(f, at: sitio); self.guarda()
+                Laboratorio.shared.prueba(self.rollos[i], f)
+                if self.rollos[i].cerrado { Laboratorio.shared.sigue() }
+                hecho(true)
+            }
+        }
     }
     func rebobina(_ id: UUID) {
         guard let i = rollos.firstIndex(where: { $0.id == id }) else { return }
