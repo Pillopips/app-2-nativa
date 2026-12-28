@@ -113,8 +113,8 @@ private fun bits(e: Edicion, ids: List<String>) = e.tocado(ids)
         "Luz" -> de("Luz", listOf("exposure" to "Exposición", "contrast" to "Contraste", "highlights" to "Altas luces", "shadows" to "Sombras", "whites" to "Blancos", "blacks" to "Negros"))
         "Color" -> de("Color", listOf("temp" to "Temperatura", "tint" to "Matiz", "saturation" to "Saturación", "vibrance" to "Vibrance", "skin" to "Tono de piel", "skinRange" to "Alcance de la piel"))
         "Detalle" -> de("Detalle", listOf("sharpen" to "Afilar", "clarity" to "Claridad"))
-        "Luna" -> Seccion("Luna", e.conLuna) { ControlLuna(m, false) { mueve -> Column { BarraLibre(m, "Intensidad", e.valorLuna, 0f, 12f, LUNA) { x, v -> x.copy(luna = v) }
-                BarraLibre(m, "Resplandor", e.lunaLuz, 0f, 12f, 0f) { x, v -> x.copy(lunaLuz = v) }; BarraLibre(m, "Tamaño", e.lunaTam, -6f, 6f, 0f, signo = true) { x, v -> mueve(); x.copy(lunaTam = v) } } }
+        "Luna" -> Seccion("Luna", e.conLuna) { ControlLuna(m, false) { Column { BarraLibre(m, "Intensidad", e.valorLuna, 0f, 12f, LUNA) { x, v -> x.copy(luna = v) }
+                BarraLibre(m, "Resplandor", e.lunaLuz, 0f, 12f, 0f) { x, v -> x.copy(lunaLuz = v) }; BarraLibre(m, "Tamaño", e.lunaTam, -6f, 6f, 0f, signo = true) { x, v -> m.veZona(v); x.copy(lunaTam = v) } } }
             BotonTexto("Restablecer la luna", color = D.suave, alto = 28.dp, si = e.conLuna) { m.restableceLuna() } }
         "Grano" -> Seccion("Grano", bits(e, Datos.granoIds)) { val g = Datos.granos.firstOrNull { it.p.all { (k, x) -> kotlin.math.abs(e.ve(k) - x) < 0.006f } }; var fino by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Texto("Tipo", 13f, D.suave, m = Modifier.width(104.dp)); Desplegable(g?.nombre ?: if (e.ve("grain") > 0f) "A tu gusto" else "Elige un tipo", Datos.granos.map { it.nombre to it.nombre }, g?.nombre, alto = 28.dp, base = D.boton) { n -> Datos.granos.firstOrNull { it.nombre == n }?.let { m.pon(m.edicion.copy(fGrain = 0f).con(it.p)) } } }

@@ -31,9 +31,9 @@ object Motor {
     external fun miniatura(s: Long, filtro: String?, b: ByteBuffer): Long
     external fun exporta(s: Long, edicion: String, png: Boolean, calidad: Int): ByteArray
     external fun recorte(w: Int, h: Int, edicion: String): FloatArray
-    /** La luna de esta edición: centro (fracción de la foto), radio (fracción del lado largo) y hasta dónde llega la zona del «Tamaño» (en radios). Vacío si no hay. */
+    /** La luna de esta edición: centro (fracción de la foto), radio (fracción del lado largo) y hasta dónde llega la zona, en radios, con «Tamaño» de −6 a 6 (13 números). Vacío si no hay. */
     external fun luna(s: Long, edicion: String): FloatArray
-    /** La que hay donde se toca: centro, radio y, si no es la que ya veía la app, el sitio que hay que apuntar en la edición. */
+    /** La que hay donde se toca: lo mismo y, si no es la que ya veía la app, el sitio que hay que apuntar en la edición. */
     external fun tocaLuna(s: Long, x: Float, y: Float): FloatArray
     /** El nombre del archivo y su día («2026.12.24»), para los marcos con texto. `original`: el archivo tal cual, si se ha abierto ya en píxeles. */
     external fun nombra(s: Long, nombre: String, dia: String, original: ByteArray?)

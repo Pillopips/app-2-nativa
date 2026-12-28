@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 25-12-2026, con la 0.44 de iPhone y la 0.8 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 28-12-2026, con la 0.45 de iPhone y la 0.9 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -25,15 +25,17 @@ Aprobadas por el usuario el 23-12-2026 (hechas en la 0.39; falta verlas en el iP
 - **RAW:** probados 29 de iPhone, Canon, Nikon, Sony, Fuji, Olympus, Panasonic, Ricoh, Leica, Pentax, DJI, Samsung y Google. Arreglado: Nikon, Sony y Ricoh se abrían como miniatura o no se abrían.
 - **Limpieza general.**
 
-Pedidas por el usuario el 25-12-2026 (sin hacer):
-- **Luna, tamaño de la zona:** a veces la corrección coge demasiado alrededor de la luna y deja marca. Quiere, además de arreglarlo, un control para ajustar él el **tamaño** (junto al de «Luna»). Visto en el iPhone, en un atardecer con nubes, HDR puesto y mucho resplandor; Android y PC usan la misma cuenta.
-  - Medido en su captura: un cerco gris y más oscuro alrededor del disco, sobre todo entre 1,3 y 1,8 radios (lo más oscuro, a 1,5); por fuera el resplandor vuelve a subir, hasta 2,1 radios. Parece que la zona corregida se acaba antes que el resplandor (`mnHalo` en `Develop.metal`, `withGlow` en `Luna.swift`); falta confirmarlo.
-  - Si se toca, a la vez en `Luna.swift`, `luna.rs` y `luna.py`. Comprobar que sin mover el control nuevo no aparece ningún cerco, también con grano, y que las fotos sin luna no cambian.
+Pedidas por el usuario (hechas en la 0.45 de iPhone y la 0.9 de Android y PC; falta que las vea):
+- **Luna:** quitar el cerco gris de alrededor, control «Tamaño» y control «Resplandor» (conservar o añadir la luz de alrededor aunque se baje el brillo).
+
+A la espera de su sí:
+- **Windows, el aviso de seguridad en cada versión:** gratis se evita si Editor 2 se actualiza solo desde dentro (lo descarga la app, sin la marca de «viene de internet»). Firmarlo cuesta dinero o pide código abierto, y aun así puede avisar. Falta comprobar que así de verdad no avisa.
 
 Sin hacer nada más:
 - Curvas HDR: ya se compararon sin filtro, P5 y F2. No hace falta que el usuario mande nada.
 
 ## Por comprobar en el iPhone
+- 0.45: la foto del atardecer en la que se veía el cerco, con HDR puesto; y «Resplandor» y «Tamaño» en lunas suyas.
 - 0.43: el control «Luna» en fotos suyas (si el 8 de salida es bastante, con HDR encendido y apagado, y tocar una luna pequeña o creciente) y, al importar, mantener pulsada una foto: ampliar, pasar de una a otra, elegir y cerrar hacia abajo.
 - 0.41: el marco de Ajustar contra los bordes, una luna en HDR en la app frente a Fotos, y cuánto pesa una foto en Máxima.
 - 0.40: pintar un cielo con el pincel sin levantar el dedo (que vaya fluido y no deje franjas) y el pelo en Impreso rosa y arcoíris.
@@ -45,6 +47,7 @@ Sin hacer nada más:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Por comprobar en el Redmi y en el PC
+- 0.9: la luna (igual que en el iPhone); el texto de los marcos Escáner y Tira 35 mm en fotos suyas; el historial; en el Redmi, guardar y compartir muchas de una vez (cuánto tarda y si aguanta); y organizar las herramientas.
 - 0.8: abrir RAW suyos (del Redmi y ProRAW del iPhone, también de 48 MP): si se parecen a los del iPhone, cuánto tardan en abrir y en guardar, y si el móvil aguanta los de 48 MP. En Android, el botón «Archivos y RAW».
 - 0.7: Capas (otro filtro, otra foto, fuga y polvo), Doble exposición y Pincel en fotos suyas; que pintar y mover capas vaya fluido; y volver a medir la velocidad en el Redmi para compararla con la tabla de la 0.6 de `ESTADO.md`.
 - 0.6: ajustes con filtro (exposición, luces, saturación y tono de piel), también en el iPhone. En el PC: el instalador, los HEIC, arrastrar fotos e importar una carpeta.
@@ -53,13 +56,13 @@ Sin hacer nada más:
 - 0.4: el HUD nuevo de Windows con carpetas.
 
 ## Funciones grandes
-- **Android y PC:** publicada la 0.8. Los detalles están en `ESTADO.md`. Falta, por orden:
+- **Android y PC:** publicada la 0.9. Los detalles están en `ESTADO.md`. Falta, por orden:
   1. ~~Medir en el Redmi.~~ Medido con la 0.6 el 24-12-2026; la tabla, en «Velocidad» de `ESTADO.md`. Editar con filtros ya va fluido. Dream e Impreso, afinados en la 0.7 (falta medirlos en el Redmi). Lo que más cuesta todavía es mover la Exposición, pintar o mover una toma con uno de esos looks puesto, porque cambia la foto de debajo.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. ~~Capas, Doble exposición y Pincel.~~ Hecho en la 0.7. Sin la cámara: las tomas se eligen de la galería o de una carpeta.
   4. ~~RAW.~~ Hecho en la 0.8. El HDR, aparcado (ver abajo).
-  5. Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.
-  6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. Historial sale apagado hasta que se haga. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
+  5. ~~Texto en los marcos Escáner y Tira 35 mm, historial, elegir varias fotos para guardar, organizar herramientas.~~ Hecho en la 0.9.
+  6. ~~HUD nuevo de Windows con carpetas.~~ Hecho en la 0.4 (maqueta: https://claude.ai/artifact/Hmv6Po8nCDiLphBvp72CmZ, copia en `tools/maqueta-windows/`). Falta que lo pruebe el usuario en su PC. En ventanas de menos de 1000 px y en Android las carpetas todavía no se ven.
 - **iPhone 0.43:** hecha el 24-12-2026 (control «Luna», tocar la luna para señalarla y fotos a pantalla completa al importar). Los detalles, en `ESTADO.md`.
 - ~~Luna en Android y PC.~~ Hecho en la 0.5.
 - **Carrete** (cámara de película virtual, parecida a la app C-41): se estudia en otro chat y en la rama `carrete`. Aquí no se toca; se juntará como una sección cuando el usuario lo diga.

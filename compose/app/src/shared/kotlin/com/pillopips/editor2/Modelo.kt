@@ -85,16 +85,17 @@ class Modelo(val foto: FotoGuardada) {
         if (!lunaAbierta || lunaMirada && lunaDe == edicion.lunaEn || conTomas) return
         val e = edicion; veLuna = VeLuna.BUSCA; val l = pregunta { Motor.luna(it, e.paraMotor()) }; if (!lunaAbierta || edicion.lunaEn != e.lunaEn) return
         lunaMirada = true; lunaDe = e.lunaEn; val si = l != null && l.size >= 3; veLuna = if (si) VeLuna.SI else VeLuna.NO
-        if (si) { if (empieza && lunaPrimera && edicion.luna == null && edicion.valorLuna < LUNA) cambia(edicion.copy(luna = LUNA)); marcaLuna = MarcaLuna(l!![0], l[1], l[2]) }; lunaPrimera = false
+        if (si) { if (empieza && lunaPrimera && edicion.luna == null && edicion.valorLuna < LUNA) cambia(edicion.copy(luna = LUNA)); lunaVista = l!!; marcaLuna = MarcaLuna(l[0], l[1], l[2]) }; lunaPrimera = false
     }
     /** Al mover «Tamaño», enseña hasta dónde llega. */
-    suspend fun veZona() { val e = edicion; val l = pregunta { Motor.luna(it, e.paraMotor()) }; if (lunaAbierta && l != null && l.size > 3 && edicion.lunaEn == e.lunaEn) marcaLuna = MarcaLuna(l[0], l[1], l[2], l[3]) }
+    fun veZona(tam: Float) { val l = lunaVista; if (l.size < 16) return; val t = (tam + 6).coerceIn(0f, 12f); val i = minOf(11, t.toInt()); marcaLuna = MarcaLuna(l[0], l[1], l[2], l[3 + i] + (l[4 + i] - l[3 + i]) * (t - i)) }
+    private var lunaVista = FloatArray(0)
     /** Un toque en la foto (de 0 a 1): esa es la luna. Si ahí no hay ninguna, se queda la que había y lo dice. */
     suspend fun tocaLuna(x: Float, y: Float) {
         if (!lunaAbierta || conTomas || veLuna == VeLuna.BUSCA || x <= 0f || x >= 1f || y <= 0f || y >= 1f) return
         val antes = veLuna; veLuna = VeLuna.BUSCA; val l = pregunta { Motor.tocaLuna(it, x, y) }; if (!lunaAbierta) return
         if (l == null || l.size < 3) { veLuna = if (antes == VeLuna.NO || antes == VeLuna.NI_AHI) VeLuna.NI_AHI else VeLuna.AHI_NO; return }
-        val en = if (l.size > 4) l[3] to l[4] else null; lunaMirada = true; lunaDe = en; veLuna = VeLuna.SI
+        lunaVista = l; val en = if (l.size > 17) l[16] to l[17] else null; lunaMirada = true; lunaDe = en; veLuna = VeLuna.SI
         val e = edicion.copy(lunaEn = en); pon(if (e.valorLuna == 0f) e.copy(luna = LUNA) else e); marcaLuna = MarcaLuna(l[0], l[1], l[2])
     }
     /** Los controles vuelven a donde empiezan y la luna, a la que encuentra la app. */

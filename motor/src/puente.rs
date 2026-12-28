@@ -93,16 +93,17 @@ pub extern "system" fn Java_com_pillopips_editor2_Motor_nombra(mut env: JNIEnv, 
     let o = if orig.is_null() { None } else { env.convert_byte_array(&orig).ok() };
     let (n, d) = (texto(&mut env, &nombre).unwrap_or_default(), texto(&mut env, &dia).unwrap_or_default()); let _ = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).nombra(&n, &d, o.as_deref())));
 }
-/// La luna de esta edición: centro (fracción de la foto), radio (fracción del lado largo) y hasta dónde llega la zona del control «Tamaño» (en radios). Vacío si no hay.
+fn con_aros(l: &crate::luna::Luna) -> Vec<f32> { [l.x, l.y, l.r].into_iter().chain((-6..=6).map(|t| l.aro(t as f32))).collect() }
+/// La luna de esta edición: centro (fracción de la foto), radio (fracción del lado largo) y hasta dónde llega la zona, en radios, con «Tamaño» de -6 a 6 (13 números). Vacío si no hay.
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_luna(mut env: JNIEnv, _o: JObject, s: jlong, ed: JString) -> jfloatArray {
     let _t = Trabajo::nuevo(); let j = texto(&mut env, &ed).unwrap_or_default();
-    let r = catch_unwind(AssertUnwindSafe(|| { let e = Edicion::de_json(&j); unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).luna_de(&e).map(|l| l.map_or(vec![], |l| vec![l.x, l.y, l.r, l.aro(e.luna_tam)])) })); let v = lanza(&mut env, r, vec![]); lista(&env, &v)
+    let r = catch_unwind(AssertUnwindSafe(|| { let e = Edicion::de_json(&j); unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).luna_de(&e).map(|l| l.map_or(vec![], |l| con_aros(&l))) })); let v = lanza(&mut env, r, vec![]); lista(&env, &v)
 }
-/// La luna que hay donde se toca: centro, radio y, si no es la que ya veía la app, el sitio que hay que apuntar en la edición. Vacío si ahí no hay ninguna.
+/// La luna que hay donde se toca: lo mismo y, si no es la que ya veía la app, el sitio que hay que apuntar en la edición. Vacío si ahí no hay ninguna.
 #[no_mangle]
 pub extern "system" fn Java_com_pillopips_editor2_Motor_tocaLuna(mut env: JNIEnv, _o: JObject, s: jlong, x: jfloat, y: jfloat) -> jfloatArray {
-    let _t = Trabajo::nuevo(); let r = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).toca_luna(x, y).map(|l| l.map_or(vec![], |(l, en)| [vec![l.x, l.y, l.r], en.map_or(vec![], |e| e.to_vec())].concat()))));
+    let _t = Trabajo::nuevo(); let r = catch_unwind(AssertUnwindSafe(|| unsafe { ses(s) }.lock().unwrap_or_else(|p| p.into_inner()).toca_luna(x, y).map(|l| l.map_or(vec![], |(l, en)| [con_aros(&l), en.map_or(vec![], |e| e.to_vec())].concat()))));
     let v = lanza(&mut env, r, vec![]); lista(&env, &v)
 }
 /// Recorte que se aplica: ancho, alto y centro, en píxeles de la foto completa.

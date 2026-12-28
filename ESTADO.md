@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.44** (24-12-2026; ver `nativa/project.yml`). Quien tenga la 0.43 no reinstala: solo cambia `develop.metal` y llega solo. En Android y PC: **0.8** (25-12-2026).
+Última versión publicada en iPhone: **0.45** (28-12-2026; ver `nativa/project.yml`). **Hay que reinstalar.** En Android y PC: **0.9** (28-12-2026).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,9 +19,26 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** que el usuario pruebe los RAW en el Redmi y en el PC, y que mida la velocidad en el Redmi con la 0.7 o la 0.8 (Más → Medir la velocidad; dijo que la pasaba, pero no llegó). Después, texto en los marcos, historial y guardar varias fotos a la vez en el móvil. El HDR de Android y PC está aparcado (decidido el 25-12-2026). Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe la luna (los tres) y la 0.9 en el Redmi y en el PC; sigue faltando la medida de velocidad del Redmi. Idea a la espera de su sí: que Editor 2 para Windows se actualice solo desde dentro (así no sale el aviso de seguridad cada vez). El HDR de Android y PC está aparcado (decidido el 25-12-2026). Los detalles, en `PENDIENTES.md`.
 
 **Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
+
+## 0.45 de iPhone y 0.9 de Android y PC (la luna sin cerco, «Resplandor» y «Tamaño»)
+Lo vio el usuario en un atardecer con nubes: un cerco gris alrededor de la luna.
+
+- **Por qué salía:** con resplandor, el radio de la luna se medía hasta el doble (contaba el resplandor), y el cielo de detrás se tomaba como un solo brillo para todos los lados.
+- **Ahora:** `refine`/`afina` mide el disco sin el resplandor; el cielo de detrás es un campo de 15 números sacado del borde de la zona (`background`/`fondo`), y la luz de la luna se resta en luz lineal según la distancia (`shed`/`suelta`). Así las nubes de alrededor se quedan. Medido contra las mismas escenas sin luna, el cerco baja a menos de la mitad (0,031 → 0,012) y a ojo no se ve.
+- **«Resplandor»** (`moonGlow`, 0 a 12; a 0 no hace nada): conserva o añade luz alrededor aunque se baje el brillo de la luna. Funciona también con la Intensidad a 0. Lo pidió él.
+- **«Tamaño»** (`moonSize`, −6 a 6): hasta dónde llega la corrección. Con resplandor, por debajo de 0 lo que baja es cuánto se quita (si se acortara la zona saldría otra vez un cerco). Al moverlo, un círculo enseña hasta dónde llega.
+- Los 40 números de la luna van en el mismo orden en `Luna.swift`, `luna.rs`, `luna.py` y la estructura `Extra` de `Develop.metal`.
+- **Comprobado:** `motor/pruebas/luna.py` (21 escenas y 17 fotos, los tres iguales), `comparar.py` con y sin `--luna`, `orden.py`; en el Mac de GitHub, la lámina `F-luna-luz` de «Prueba de los looks». Las fotos sin luna no cambian.
+
+## 0.9 de Android y PC (texto en los marcos, historial, varias a la vez y organizar)
+- **Texto en Escáner y Tira 35 mm** (`motor/src/texto.rs`): lo mismo que `FrameText.swift`: la película, los números y los datos de la foto (cámara, ISO, velocidad, diafragma, focal y fecha). La letra es Courier Prime (libre, `motor/fuentes`), porque la del iPhone no se puede repartir. El nombre y el día se los da la app al motor (`Estudio.sesion` → `Motor.nombra`): **abrir siempre las fotos con `Estudio.sesion`**, no con `Motor.abre`.
+- **Historial** (`Historial.kt`): lo que lleva la foto, con una ✕ para quitar cada cosa. En el móvil, en «Más»; en el PC, en su pestaña, que además enseña los pasos para volver a cualquiera (se borran al salir de la foto).
+- **Varias a la vez en el móvil** (`PantallaEstudio.kt`): «Elegir» arriba, o mantener pulsada una foto: guardar, compartir, copiar y pegar edición o eliminar (ahora pregunta antes). Se ve por dónde va y se puede parar; mientras, la pantalla no se apaga y no se abren fotos (memoria).
+- **Organizar** (`Organizar.kt`): en el móvil, la barra de herramientas, los favoritos y las fórmulas («Más» → «Organizar barra de herramientas»); en el PC, los apartados de Ajustes («Organizar los apartados», al final del panel). Se guarda en `preferencias.json` (`herramientas`, `apartados`).
+- **Pruebas:** la ventana estrecha del PC enseña las pantallas del móvil (capturas `70` a `80` de «pantallas»).
 
 ## 0.8 de Android y PC (RAW)
 El iPhone no cambia. Las fotos que no son RAW salen idénticas píxel a píxel a la 0.7 (18 ediciones y 2 exportaciones, en un JPG y un HEIC).
