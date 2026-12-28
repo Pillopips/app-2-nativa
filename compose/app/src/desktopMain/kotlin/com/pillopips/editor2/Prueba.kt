@@ -25,7 +25,7 @@ object Prueba {
 
     fun corre(dir: File, fotos: List<File>) {
         dir.mkdirs(); Sonda.on = true; val cola = Cola(); var llegan by mutableStateOf(emptyList<Entrada>())
-        val e = ImageComposeScene(1440, 900, Density(1f), cola) { App(llegan) { llegan = emptyList() } }
+        var e = ImageComposeScene(1440, 900, Density(1f), cola) { App(llegan) { llegan = emptyList() } }
         fun pinta() = run { cola.vacia(); Snapshot.sendApplyNotifications(); cola.vacia(); e.render(System.nanoTime()) }
         fun espera(ms: Long) { val fin = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < fin) { pinta(); Thread.sleep(12) } }
         fun captura(n: String) { File(dir, "$n.jpg").writeBytes(pinta().encodeToData(EncodedImageFormat.JPEG, 86)!!.bytes); println("captura $n") }
@@ -53,7 +53,10 @@ object Prueba {
         paso("foto") { repeat(5) { ev(PointerEventType.Scroll, Offset(700f, 420f), Offset(0f, -1f)); espera(40) }; espera(200); captura("17-ampliada"); clic(donde("Ajustada").let { it }, false) }
         paso("efectos") { runCatching { clic(donde("Ajustada")) }; clic(Offset(720f, 26f)); clic(donde("Efectos")); espera(300); captura("18-efectos") }
         paso("recortar") { clic(donde("Recortar")); espera(500); quieto(); clic(donde("4:5")); espera(300); quieto(); captura("19-recortar") }
-        paso("bordes") { clic(donde("Bordes")); espera(300); clic(donde("Polaroid")); espera(300); quieto(); captura("20-bordes") }
+        paso("bordes") { clic(donde("Bordes")); espera(300); clic(donde("Polaroid")); espera(300); quieto(); captura("20-bordes"); listOf("Escáner", "Tira 35 mm").forEachIndexed { i, n -> runCatching { clic(donde(n)) }.onFailure { println("MARCOS ${Datos.marcos}") }; espera(400); quieto(); captura("20-bordes-texto-$i") }; clic(donde("Polaroid")); espera(300); quieto() }
+        paso("historial") { clic(donde("Historial")); espera(400); captura("20-historial"); val m = Sonda.sitios.keys.toList(); check("Bordes" in m && "Al abrirla" in m) { "falta algo en el historial" }; clic(donde("Al abrirla")); espera(400); quieto(); captura("20-historial-al-principio"); Sistema.teclas("rehacer"); repeat(20) { Sistema.teclas("rehacer"); espera(30) }; quieto(); captura("20-historial-al-final") }
+        paso("organizar") { clic(donde("Ajustes")); espera(300); repeat(12) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, 3f)); espera(20) }; espera(300); clic(donde("Organizar los apartados")); espera(400); captura("20-organizar"); val a = donde("Curvas"); val x = donde("Orden de fábrica").x + 190; arrastra(Offset(x, a.y), Offset(x, a.y - 5 * 42), "20-organizando"); println("APARTADOS ${Estudio.ordenSecc.toList()}"); check(Estudio.ordenSecc.firstOrNull() == "Curvas") { "no se ha movido" }
+            clic(donde("Preajustes")); espera(300); captura("20-organizar-preajustes"); Sistema.atras(); espera(300); repeat(12) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, -3f)) }; espera(300); captura("20-ajustes-ordenados"); Estudio.pon(Estudio.ordenSecc, emptyList()); espera(200) }
         paso("formulas") { clic(donde("Fórmulas")); espera(300); clic(donde("Guardar esta edición como fórmula")); espera(400); captura("21-formula"); Sistema.atras(); espera(200) }
         paso("guardar") { clic(donde("Guardar")); espera(300); captura("22-guardar"); Sistema.atras(); espera(200) }
         paso("salir") { clic(donde("Estudio")); espera(300); captura("23-salir"); clic(donde("Guardar borrador")); espera(1500); quieto(); captura("24-estudio-editada") }
@@ -79,7 +82,8 @@ object Prueba {
             fun enFoto(x: Float, y: Float): Offset { val iz = 414f + 28; val an = 1440f - 317 - 28 - iz; val ar = 53f + 24; val al = 900f - 34 - ar; val w = 1547f; val h = 1600f; val k = minOf(an / w, al / h); return Offset(iz + an / 2 + (x - 0.5f) * w * k, ar + al / 2 + (y - 0.5f) * h * k) }
             fun abreLuna() { repeat(5) { ev(PointerEventType.Scroll, Offset(240f, 500f), Offset(0f, 1f)); espera(60) }; espera(300); clic(donde("Luna")); espera(500) }
             abre("luna.jpg"); clic(donde("Carácter y Calidez")); espera(300); clic(donde("AU1")); espera(300); quieto(); captura("30-luna-con-filtro")
-            abreLuna(); captura("31-luna-control"); val y = donde("¿Ha cogido otra cosa? Haz clic en la luna.").y - 34; arrastra(Offset(290f, y), Offset(338f, y)); quieto(); captura("32-luna-al-12")
+            abreLuna(); captura("31-luna-control"); val y = donde("Resplandor").y - 30; arrastra(Offset(290f, y), Offset(338f, y)); quieto(); captura("32-luna-al-12"); arrastra(Offset(210f, y + 30), Offset(290f, y + 30)); quieto(); captura("32-luna-resplandor"); arrastra(Offset(250f, y + 60), Offset(300f, y + 60), "32-luna-tamano"); quieto()
+            println("LUNA ${Estudio.fotos.size}")
             clic(enFoto(0.5f, 0.75f)); espera(900); captura("33-luna-ahi-no"); clic(enFoto(0.72f, 0.12f)); espera(700); captura("34-luna-senalada"); clic(donde("Restablecer la luna")); espera(400); quieto(); captura("35-luna-restablecida")
             clic(donde("Estudio")); espera(300); clic(donde("Guardar borrador")); espera(1500); quieto()
             abre("luna-creciente.jpg"); abreLuna(); espera(500); captura("36-creciente-no-la-ve"); clic(enFoto(0.41f, 0.15f)); espera(900); captura("37-creciente-senalada"); quieto()
@@ -91,6 +95,11 @@ object Prueba {
         paso("raw") { val f = Estudio.fotos.first { it.raw }; val o = donde(f.nombre) - Offset(0f, 60f); clic(o); clic(o); espera(2500); quieto(); captura("60-raw"); val y = donde("Sombras").y; arrastra(Offset(215f, y), Offset(300f, y)); quieto(); captura("61-raw-sombras"); clic(donde("AU5")); espera(300); quieto(); captura("62-raw-filtro"); sale()
             val t0 = System.currentTimeMillis(); val s = Motor.abre(Estudio.original(f).readBytes(), 2048); val m = Motor.medidas(s); val j = Motor.exporta(s, f.edicion.value.paraMotor(), false, 95); Motor.cierra(s); println("RAW ${f.nombre} ${m.toList()} exportado: ${j.size / 1024} KB en ${System.currentTimeMillis() - t0} ms, fecha ${Motor.fecha(j)}"); check(m[4] == 1f && j.size > 1_000_000) }
         paso("info") { clic(donde("Editor 2 · ${Sistema.version}")); espera(1200); captura("26-info"); clic(donde("Medir la velocidad con esta foto")); espera(500); captura("27-midiendo"); Sistema.atras() }
+        // la misma app en una ventana estrecha: es lo que se ve en el móvil
+        paso("estrecha") { val fs = Estudio.fotos; e = ImageComposeScene(420, 860, Density(1f), cola) { App() }; Sonda.sitios.clear(); espera(1500); captura("70-movil-estudio"); clic(donde("Elegir")); espera(300); listOf(70f to 160f, 210f to 160f, 350f to 160f, 70f to 350f).forEach { (x, y) -> clic(Offset(x, y)); espera(60) }; captura("71-movil-elegidas")
+            val d = File(System.getProperty("user.home"), "Pictures/Editor 2"); val antes = d.list()?.size ?: 0; clic(donde("Guardar")); espera(400); captura("72-movil-guardar"); clic(donde(Sistema.guardarTexto)); espera(700); captura("73-movil-guardando"); espera(3000); quieto(); captura("74-movil-guardadas"); val n = (d.list()?.size ?: 0) - antes; println("GUARDADAS $n de 4 (${fs.size} en el Estudio)"); check(n == 4) { "se han guardado $n" }
+            espera(4000); clic(Offset(70f, 160f)); espera(1500); quieto(); clic(donde("Herramientas")); espera(500); captura("75-movil-editor"); clic(donde("Más")); espera(300); captura("76-movil-mas"); clic(donde("Organizar barra de herramientas")); espera(400); captura("77-movil-organizar"); val a = donde("Contraste"); arrastra(Offset(368f, a.y), Offset(368f, a.y - 3 * 48), "78-movil-organizando"); println("HERRAMIENTAS ${Estudio.ordenHerr.take(5)}"); check(Estudio.ordenHerr.firstOrNull() == "contrast") { "no se ha movido" }; Sistema.atras(); espera(300); captura("79-movil-ordenadas"); Estudio.pon(Estudio.ordenHerr, emptyList()); espera(200)
+            clic(donde("Exposición")); espera(300); val y = donde("Exposición").y - 52; arrastra(Offset(200f, y), Offset(260f, y)); quieto(); Sistema.atras(); espera(300); clic(donde("Contraste")); espera(300); clic(Offset(395f, donde("Contraste").y)); espera(300); clic(donde("Más")); espera(200); clic(donde("Historial")); espera(300); captura("80-movil-historial") }
         println("FIN de las capturas")
     }
 }

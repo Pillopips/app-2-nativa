@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
         Row(Modifier.weight(1f)) {
             Herramientas(tab) { ve(it) }; RayaV()
             Box(Modifier.width(340.dp).fillMaxHeight().background(D.panel)) { key(tab) { val s = rememberScrollState()
-                Column(Modifier.fillMaxSize().verticalScroll(s).padding(bottom = 32.dp)) { when (tab) { "ajustes" -> Ajustes(m); "efectos" -> EfectosAncho(m); "recortar" -> Recortar(m); "bordes" -> BordesAncho(m); "capas" -> CapasAncho(m); "pincel" -> PincelAncho(m); else -> FormulasAncho(m) { hoja("formula") } } }
+                Column(Modifier.fillMaxSize().verticalScroll(s).padding(bottom = 32.dp)) { when (tab) { "ajustes" -> Ajustes(m) { hoja("organizar") }; "historial" -> HistorialAncho(m); "efectos" -> EfectosAncho(m); "recortar" -> Recortar(m); "bordes" -> BordesAncho(m); "capas" -> CapasAncho(m); "pincel" -> PincelAncho(m); else -> FormulasAncho(m) { hoja("formula") } } }
                 Sistema.BarraScroll(s, Modifier.align(Alignment.CenterEnd)) } }
             RayaV()
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -72,7 +72,7 @@ import androidx.compose.ui.unit.dp
 
 private class Tab(val id: String, val t: String, val d: String, val pista: String, val si: Boolean = true)
 private val tabs = listOf(Tab("ajustes", "Ajustes", Dibujos.ajustes, "Luz, color, detalle, grano y curvas"), Tab("efectos", "Efectos", Dibujos.efectos, "Flash, halación, fugas de luz…"), Tab("recortar", "Recortar", Dibujos.recortar, "Recortar, girar y enderezar"), Tab("bordes", "Bordes", Dibujos.bordes, "Marcos"),
-    Tab("capas", "Capas", Dibujos.capas, "Otro filtro, una foto, una fuga o polvo encima, y la doble exposición"), Tab("pincel", "Pincel", Dibujos.pincel, "Oscurecer o aclarar pintando"), Tab("formulas", "Fórmulas", Dibujos.formulas, "Tus ediciones guardadas"), Tab("historial", "Historial", Dibujos.historial, "Historial: llega en una próxima versión", false))
+    Tab("capas", "Capas", Dibujos.capas, "Otro filtro, una foto, una fuga o polvo encima, y la doble exposición"), Tab("pincel", "Pincel", Dibujos.pincel, "Oscurecer o aclarar pintando"), Tab("formulas", "Fórmulas", Dibujos.formulas, "Tus ediciones guardadas"), Tab("historial", "Historial", Dibujos.historial, "Lo que lleva la foto y los pasos que has dado"))
 @Composable private fun Herramientas(tab: String, ve: (String) -> Unit) = Column(Modifier.width(72.dp).fillMaxHeight().background(D.panel).padding(horizontal = 6.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
     tabs.forEach { t -> val on = t.id == tab; val c = if (!t.si) D.no else if (on) Color.White else D.suave
         Sistema.Pista(t.pista) { Column(Modifier.fillMaxWidth().height(56.dp).pulsa(t.si, if (on) D.puesto else Color.Transparent, if (on) D.puesto else D.encima, 8.dp) { ve(t.id) }, Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { Dibujo(t.d, 21.dp, c); Texto(t.t, 11f, c, if (on) FontWeight.SemiBold else FontWeight.Normal) } } }
@@ -103,30 +103,35 @@ private fun bits(e: Edicion, ids: List<String>) = e.tocado(ids)
     }
     Raya()
 }
-@Composable private fun Ajustes(m: Modelo) { val e = m.edicion
+@Composable private fun Ajustes(m: Modelo, organiza: () -> Unit) { val e = m.edicion
     Puesto(m)
     @Composable fun de(t: String, l: List<Pair<String, String>>) = Seccion(t, bits(e, l.map { it.first })) { l.forEach { (id, n) -> BarraAjuste(m, id, n) } }
-    de("Luz", listOf("exposure" to "Exposición", "contrast" to "Contraste", "highlights" to "Altas luces", "shadows" to "Sombras", "whites" to "Blancos", "blacks" to "Negros"))
-    de("Color", listOf("temp" to "Temperatura", "tint" to "Matiz", "saturation" to "Saturación", "vibrance" to "Vibrance", "skin" to "Tono de piel", "skinRange" to "Alcance de la piel"))
-    de("Detalle", listOf("sharpen" to "Afilar", "clarity" to "Claridad"))
-    Seccion("Luna", e.conLuna) { ControlLuna(m, false) { BarraLibre(m, "Intensidad", e.valorLuna, 0f, 12f, LUNA) { x, v -> x.copy(luna = v) } }
-        BotonTexto("Restablecer la luna", color = D.suave, alto = 28.dp, si = e.conLuna) { m.restableceLuna() } }
     // (el de la luna no se queda abierto de una foto a otra: mientras lo está, la foto se ve sin marco y un clic la señala)
     DisposableEffect(Unit) { onDispose { Estudio.abiertas.remove("Luna") } }
-    Seccion("Grano", bits(e, Datos.granoIds)) { val g = Datos.granos.firstOrNull { it.p.all { (k, x) -> kotlin.math.abs(e.ve(k) - x) < 0.006f } }; var fino by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Texto("Tipo", 13f, D.suave, m = Modifier.width(104.dp)); Desplegable(g?.nombre ?: if (e.ve("grain") > 0f) "A tu gusto" else "Elige un tipo", Datos.granos.map { it.nombre to it.nombre }, g?.nombre, alto = 28.dp, base = D.boton) { n -> Datos.granos.firstOrNull { it.nombre == n }?.let { m.pon(m.edicion.copy(fGrain = 0f).con(it.p)) } } }
-        BarraAjuste(m, "grain", "Intensidad"); BarraAjuste(m, "grainSize", "Tamaño"); BarraAjuste(m, "grainColor", "Color")
-        MasAjustes(fino) { fino = !fino }; if (fino) { BarraAjuste(m, "grainRough", "Nitidez"); Datos.ajustes.filter { it.grupo == "Grano avanzado" }.forEach { BarraAjuste(m, it.id, it.nombre) } } }
-    Seccion("Curvas", e.curvas.any { it != RECTA }) { var k by remember { mutableStateOf(0) }; val c = listOf("RGB", "Rojo", "Verde", "Azul")
-        Rejilla(c, 4, 4.dp) { t, mo -> Opcion(t, c[k] == t, mo, 28.dp) { k = c.indexOf(t) } }; CuadroCurva(m, k, Modifier.padding(top = 8.dp).fillMaxWidth().aspectRatio(1.36f)); Box(Modifier.padding(top = 6.dp)) { BotonTexto("Restablecer la curva", color = D.suave, alto = 28.dp, si = e.curvas[k] != RECTA) { m.pon(e.copy(curvas = e.curvas.toMutableList().also { it[k] = RECTA })) } } }
-    Seccion("HSL", bits(e, Datos.hslIds)) { var k by remember { mutableStateOf(0) }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp, start = 4.dp, end = 4.dp), Arrangement.SpaceBetween) { Datos.bandas.forEachIndexed { j, b -> Color1(b.first, SolidColor(b.second), j == k) { k = j } } }
-        val c = coloresHsl(k); BarraAjuste(m, "hslH$k", "Tono", c[0]); BarraAjuste(m, "hslS$k", "Saturación", c[1]); BarraAjuste(m, "hslL$k", "Luminosidad", c[2]) }
-    Seccion("Tono dividido", bits(e, Datos.divididoIds)) { var k by remember { mutableStateOf(0) }; val zs = listOf("Sombras", "Medios", "Luces"); val z = listOf("sh", "mid", "hi")[k]; val sat = e.ve("${z}Sat"); val hue = e.ve("${z}Hue")
-        Rejilla(zs, 3, 4.dp) { t, mo -> Opcion(t, zs[k] == t, mo, 28.dp) { k = zs.indexOf(t) } }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp, start = 4.dp, end = 4.dp), Arrangement.SpaceBetween) { coloresDivididos.forEach { (c, h) -> val dh = ((hue - h + 540) % 360) - 180; Color1("Teñir de este color", SolidColor(hex(c)), sat >= 0.005f && kotlin.math.abs(dh) < 6) { m.pon(e.con("${z}Hue", h).let { if (it.ve("${z}Sat") < 0.005f) it.con("${z}Sat", 0.5f) else it }) } } }
-        BarraAjuste(m, "${z}Sat", "Intensidad"); BarraAjuste(m, "${z}Hue", "Tono") }
-    de("Acabado", listOf("fade" to "Descoloración", "rolloff" to "Suavizar luces", "vignette" to "Estampa"))
+    // en el orden que haya puesto el usuario (Organizar.kt)
+    Estudio.ordenados(APARTADOS, Estudio.ordenSecc).forEach { t -> key(t) { when (t) {
+        "Luz" -> de("Luz", listOf("exposure" to "Exposición", "contrast" to "Contraste", "highlights" to "Altas luces", "shadows" to "Sombras", "whites" to "Blancos", "blacks" to "Negros"))
+        "Color" -> de("Color", listOf("temp" to "Temperatura", "tint" to "Matiz", "saturation" to "Saturación", "vibrance" to "Vibrance", "skin" to "Tono de piel", "skinRange" to "Alcance de la piel"))
+        "Detalle" -> de("Detalle", listOf("sharpen" to "Afilar", "clarity" to "Claridad"))
+        "Luna" -> Seccion("Luna", e.conLuna) { ControlLuna(m, false) { mueve -> Column { BarraLibre(m, "Intensidad", e.valorLuna, 0f, 12f, LUNA) { x, v -> x.copy(luna = v) }
+                BarraLibre(m, "Resplandor", e.lunaLuz, 0f, 12f, 0f) { x, v -> x.copy(lunaLuz = v) }; BarraLibre(m, "Tamaño", e.lunaTam, -6f, 6f, 0f, signo = true) { x, v -> mueve(); x.copy(lunaTam = v) } } }
+            BotonTexto("Restablecer la luna", color = D.suave, alto = 28.dp, si = e.conLuna) { m.restableceLuna() } }
+        "Grano" -> Seccion("Grano", bits(e, Datos.granoIds)) { val g = Datos.granos.firstOrNull { it.p.all { (k, x) -> kotlin.math.abs(e.ve(k) - x) < 0.006f } }; var fino by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Texto("Tipo", 13f, D.suave, m = Modifier.width(104.dp)); Desplegable(g?.nombre ?: if (e.ve("grain") > 0f) "A tu gusto" else "Elige un tipo", Datos.granos.map { it.nombre to it.nombre }, g?.nombre, alto = 28.dp, base = D.boton) { n -> Datos.granos.firstOrNull { it.nombre == n }?.let { m.pon(m.edicion.copy(fGrain = 0f).con(it.p)) } } }
+            BarraAjuste(m, "grain", "Intensidad"); BarraAjuste(m, "grainSize", "Tamaño"); BarraAjuste(m, "grainColor", "Color")
+            MasAjustes(fino) { fino = !fino }; if (fino) { BarraAjuste(m, "grainRough", "Nitidez"); Datos.ajustes.filter { it.grupo == "Grano avanzado" }.forEach { BarraAjuste(m, it.id, it.nombre) } } }
+        "Curvas" -> Seccion("Curvas", e.curvas.any { it != RECTA }) { var k by remember { mutableStateOf(0) }; val c = listOf("RGB", "Rojo", "Verde", "Azul")
+            Rejilla(c, 4, 4.dp) { t, mo -> Opcion(t, c[k] == t, mo, 28.dp) { k = c.indexOf(t) } }; CuadroCurva(m, k, Modifier.padding(top = 8.dp).fillMaxWidth().aspectRatio(1.36f)); Box(Modifier.padding(top = 6.dp)) { BotonTexto("Restablecer la curva", color = D.suave, alto = 28.dp, si = e.curvas[k] != RECTA) { m.pon(e.copy(curvas = e.curvas.toMutableList().also { it[k] = RECTA })) } } }
+        "HSL" -> Seccion("HSL", bits(e, Datos.hslIds)) { var k by remember { mutableStateOf(0) }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp, start = 4.dp, end = 4.dp), Arrangement.SpaceBetween) { Datos.bandas.forEachIndexed { j, b -> Color1(b.first, SolidColor(b.second), j == k) { k = j } } }
+            val c = coloresHsl(k); BarraAjuste(m, "hslH$k", "Tono", c[0]); BarraAjuste(m, "hslS$k", "Saturación", c[1]); BarraAjuste(m, "hslL$k", "Luminosidad", c[2]) }
+        "Tono dividido" -> Seccion("Tono dividido", bits(e, Datos.divididoIds)) { var k by remember { mutableStateOf(0) }; val zs = listOf("Sombras", "Medios", "Luces"); val z = listOf("sh", "mid", "hi")[k]; val sat = e.ve("${z}Sat"); val hue = e.ve("${z}Hue")
+            Rejilla(zs, 3, 4.dp) { t, mo -> Opcion(t, zs[k] == t, mo, 28.dp) { k = zs.indexOf(t) } }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp, start = 4.dp, end = 4.dp), Arrangement.SpaceBetween) { coloresDivididos.forEach { (c, h) -> val dh = ((hue - h + 540) % 360) - 180; Color1("Teñir de este color", SolidColor(hex(c)), sat >= 0.005f && kotlin.math.abs(dh) < 6) { m.pon(e.con("${z}Hue", h).let { if (it.ve("${z}Sat") < 0.005f) it.con("${z}Sat", 0.5f) else it }) } } }
+            BarraAjuste(m, "${z}Sat", "Intensidad"); BarraAjuste(m, "${z}Hue", "Tono") }
+        "Acabado" -> de("Acabado", listOf("fade" to "Descoloración", "rolloff" to "Suavizar luces", "vignette" to "Estampa"))
+    } } }
+    Box(Modifier.padding(horizontal = 4.dp, vertical = 10.dp)) { BotonTexto("Organizar los apartados", color = D.apagado, alto = 30.dp, f = organiza) }
 }
 @Composable private fun MasAjustes(on: Boolean, f: () -> Unit) = Box(Modifier.padding(top = 2.dp)) { Row(Modifier.height(28.dp).pulsa(f = f).padding(horizontal = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Texto(if (on) "Menos ajustes" else "Más ajustes", 13f, D.suave); Icono(if (on) "i-up" else "i-down", 13.dp, D.apagado, 2f) } }
 @Composable private fun SemillaAncha(m: Modelo, id: String, t: String) = Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Texto(t, 13f, D.suave, m = Modifier.width(104.dp)); BotonTexto("Otra al azar", base = D.boton, alto = 28.dp) { m.pon(m.edicion.con(id, kotlin.random.Random.nextInt(1, 10000).toFloat())) }; Texto("n.º ${Math.round(m.edicion.ve(id))}", 12f, D.apagado) }
@@ -157,7 +162,7 @@ private fun bits(e: Edicion, ids: List<String>) = e.tocado(ids)
     }
     if (st > 0) { Raya(); Seccion("Medidas", bits(e, listOf("frThick", "frRound", "frShadow", "frRough"))) { BarraAjuste(m, "frThick", "Grosor"); BarraAjuste(m, "frRound", "Esquinas"); BarraAjuste(m, "frShadow", "Sombra"); if (st >= 6) { BarraAjuste(m, "frRough", "Irregularidad"); SemillaAncha(m, "frSeed", "Variante") } } }
 }
-private fun cuenta(e: Edicion): String { val n = e.v.size + (if (e.curvas.any { it != RECTA }) 1 else 0) + (if (e.luna != null) 1 else 0) + e.capas.size; return listOfNotNull(e.filtro?.let { Datos.todos[it]?.nombre }, if (n == 1) "1 ajuste" else if (n > 1) "$n ajustes" else null).joinToString(" · ") }
+private fun cuenta(e: Edicion): String { val n = e.v.size + (if (e.curvas.any { it != RECTA }) 1 else 0) + (if (e.conLuna) 1 else 0) + e.capas.size; return listOfNotNull(e.filtro?.let { Datos.todos[it]?.nombre }, if (n == 1) "1 ajuste" else if (n > 1) "$n ajustes" else null).joinToString(" · ") }
 @Composable private fun FormulasAncho(m: Modelo, nueva: () -> Unit) = Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(6.dp)) {
     BotonBlanco("Guardar esta edición como fórmula", Modifier.fillMaxWidth(), 38.dp, !m.edicion.limpia, nueva)
     if (Estudio.formulas.isEmpty()) Texto("Una fórmula guarda todos los ajustes de una foto para ponerlos en otras con un clic.", 13f, D.apagado, lineas = 3, renglon = 19f, m = Modifier.padding(top = 10.dp))

@@ -1,10 +1,10 @@
 //! Una foto abierta: copia reducida para la vista previa, desenfoque para los efectos, y la exportación a tamaño completo por trozos.
-use crate::{azar, datos::datos, dream, edicion::{con_marco, en_lienzo, lienzo, Capa, Clase, Edicion, Tope}, crudo::{self, Crudo}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{sello, Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, pincel::{self, Pincel}, polvo, red::{self, Carrera, Red}};
+use crate::{azar, datos::datos, dream, edicion::{con_marco, en_lienzo, lienzo, Capa, Clase, Edicion, Tope}, crudo::{self, Crudo}, foto::{self, Foto}, gpu::{gpu, Gpu, Tex, Trozo, R}, grano::{self, Grano}, looks::{sello, Hecho, Looks, Ruidos, Sitio, Tipo}, luna::{self, Luna}, pincel::{self, Pincel}, polvo, red::{self, Carrera, Red}, texto};
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 pub struct Sesion {
     g: &'static Gpu, pub w: u32, pub h: u32, pub p3: bool, datos_foto: std::sync::Arc<Vec<u8>>, proxy: Tex, medias: Vec<(u32, Tex)>, blur: Tex, mini: Option<Tex>, stats: [f32; 4], piel: f32,
-    luts: Vec<(String, Tex, Arc<Vec<u8>>)>, luna: Option<Option<Luna>>, senalada: Option<([f32; 2], Option<Luna>)>, ajustes_luna: Vec<(String, luna::Ajuste)>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_media: Looks, looks_mini: Looks, looks_capa: Looks, hornos: Vec<Hornos>, capas: Vec<(String, u64, Tex)>, debajo: Vec<(u64, Tex)>, fotos: Vec<(String, Tex)>, pincel: Option<Pincel>, ruidos: Ruidos, salidas: Vec<Tex>, carrera: Option<(Red, Vec<f32>, Carrera)>, polvos: Vec<(i64, Tex)>, pub reducida: bool, pub clase: u8,
+    luts: Vec<(String, Tex, Arc<Vec<u8>>)>, luna: Option<Option<Luna>>, senalada: Option<([f32; 2], Option<Luna>)>, ajustes_luna: Vec<(String, luna::Ajuste)>, persona: Option<Option<Tex>>, ocupa: f32, grano: grano::Horno, dz_grano: grano::Horno, dream: dream::Horno, dream_mini: dream::Horno, looks: Looks, looks_media: Looks, looks_mini: Looks, looks_capa: Looks, hornos: Vec<Hornos>, capas: Vec<(String, u64, Tex)>, debajo: Vec<(u64, Tex)>, fotos: Vec<(String, Tex)>, pincel: Option<Pincel>, ruidos: Ruidos, salidas: Vec<Tex>, carrera: Option<(Red, Vec<f32>, Carrera)>, polvos: Vec<(i64, Tex)>, ficha: Option<texto::Ficha>, nombre: (String, String), letras: Option<(i64, Letras)>, pub reducida: bool, pub clase: u8,
 }
 /// Lo que una capa de filtro prepara por su cuenta, para no pisar lo de la foto.
 struct Hornos { grano: grano::Horno, dz: grano::Horno, dream: dream::Horno }
@@ -27,8 +27,10 @@ enum Modo { Vista, Rapida, Mini }
 /// Dónde cae la salida dentro de la foto (Placement).
 #[derive(Clone, Copy)]
 struct Lugar { w: u32, h: u32, cw: u32, ch: u32, reflong: f32, m: [f32; 4], ox: f32, oy: f32 }
+/// El texto de los marcos Escáner y Tira 35 mm: la textura, el ancho de cada fila y su color.
+type Letras = (Tex, [f32; 3], [f32; 3]);
 #[derive(Clone)]
-struct Extra { lut: Option<Tex>, grano: Option<Grano>, dz: Option<Tex>, dzg: Option<Grano>, polvo: Option<Tex>, marco: bool, borde: bool, vivos: bool, luna: [f32; luna::NUMEROS], tomas: Option<Pila>, mascara: Option<Tex>, persona: Option<Tex> }
+struct Extra { letras: Option<Letras>, lut: Option<Tex>, grano: Option<Grano>, dz: Option<Tex>, dzg: Option<Grano>, polvo: Option<Tex>, marco: bool, borde: bool, vivos: bool, luna: [f32; luna::NUMEROS], tomas: Option<Pila>, mascara: Option<Tex>, persona: Option<Tex> }
 
 fn paso(a: f64, b: f64, x: f64) -> f64 { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
 
@@ -61,7 +63,7 @@ impl Sesion {
         let full = g.sube_foto(&f); let mut e = g.enc(); let (pw, ph) = tam(lado as f32); let proxy = g.tex(pw, ph); g.escala(&mut e, &full, &proxy, true, f.p3);
         g.envia(e); drop(full); let mut e = g.enc(); let (bw, bh) = tam(1024.); let base = g.tex(bw, bh); g.escala(&mut e, &proxy, &base, true, false); let blur = g.tex_mips(bw, bh); g.copia(&mut e, &base, &blur); g.mips(&mut e, &blur);
         let (sw, sh) = tam(96.); let s = g.tex(sw, sh); g.escala(&mut e, &proxy, &s, true, false); let (stats, piel) = g.lee8(e, &s, sw, sh, false, estadisticas)?;
-        Ok(Sesion { g, w: m.0, h: m.1, clase, p3: f.p3, datos_foto: bytes, proxy, medias: vec![], blur, mini: None, stats, piel, luts: vec![], luna: None, senalada: None, ajustes_luna: vec![], persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_media: Default::default(), looks_mini: Default::default(), looks_capa: Default::default(), hornos: vec![], capas: vec![], debajo: vec![], fotos: vec![], pincel: None, ruidos: Default::default(), salidas: vec![], carrera: None, polvos: vec![], reducida })
+        Ok(Sesion { g, w: m.0, h: m.1, clase, p3: f.p3, datos_foto: bytes, proxy, medias: vec![], blur, mini: None, stats, piel, luts: vec![], luna: None, senalada: None, ajustes_luna: vec![], persona: None, ocupa: 0., grano: grano::Horno::nuevo(1, 0.45), dz_grano: grano::Horno::nuevo(7, 0.12), dream: Default::default(), dream_mini: Default::default(), looks: Default::default(), looks_media: Default::default(), looks_mini: Default::default(), looks_capa: Default::default(), hornos: vec![], capas: vec![], debajo: vec![], fotos: vec![], pincel: None, ruidos: Default::default(), salidas: vec![], carrera: None, polvos: vec![], ficha: None, nombre: Default::default(), letras: None, reducida })
     }
 
     /// La tabla del filtro: en la gráfica y en números (los usa la cuenta de la luna).
@@ -156,13 +158,21 @@ impl Sesion {
         }
         p.u[0] = n as f32; (n > 0).then_some(p)
     }
+    /// Cómo se llama el archivo y de qué día es («2026.12.24»): sale en los marcos con texto.
+    pub fn nombra(&mut self, nombre: &str, dia: &str, orig: Option<&[u8]>) { self.nombre = (nombre.into(), dia.into()); self.ficha = None; self.letras = None; if let Some(b) = orig { let f = foto::ficha(b); self.pon_ficha(f); } }
+    fn pon_ficha(&mut self, mut f: texto::Ficha) { f.nombre = self.nombre.0.rsplit_once('.').map_or(self.nombre.0.as_str(), |n| n.0).to_string(); if f.nombre.is_empty() { f.nombre = "FOTO".into(); } f.dia = self.nombre.1.clone(); self.ficha = Some(f); }
+    fn las_letras(&mut self, e: &Edicion) -> Option<Letras> {
+        if !con_marco(e) || !matches!(e.p("frStyle").round() as i32, 7 | 9) { return None; } let k = (e.p("frSeed") + 0.5).floor() as i64; if let Some((s, l)) = &self.letras { if *s == k { return Some(l.clone()); } }
+        if self.ficha.is_none() { let f = foto::ficha(&self.datos_foto); self.pon_ficha(f); }
+        let (px, w, c) = texto::dibuja(self.ficha.as_ref().unwrap(), k); let l = (self.g.sube_niveles(px, texto::ANCHO as u32, texto::ALTO as u32, 13), w, c); self.letras = Some((k, l.clone())); Some(l)
+    }
     fn extra(&mut self, e: &Edicion, esc: f64, de: De, marco: bool) -> R<Extra> {
         while let De::Capa(i) = de { if self.hornos.len() > i { break; } self.hornos.push(Hornos { grano: grano::Horno::nuevo(1, 0.45), dz: grano::Horno::nuevo(7, 0.12), dream: Default::default() }); }
         let blur = self.blur.clone(); let l = self.largo_recorte(e); let (hd, hg) = match de { De::Foto => (&mut self.dream, &mut self.dz_grano), De::Mini => (&mut self.dream_mini, &mut self.dz_grano), De::Capa(i) => { let h = &mut self.hornos[i]; (&mut h.dream, &mut h.dz) } };
         let dz = hd.hornea(self.g, e, &blur, self.w, self.h)?;
         let dzg = if e.p("dzGrain") > 0. { let m = e.p("dzGrainMode"); let gm = if m < 0.5 { 2 } else { m.round() as i32 }; let k = match gm { 3 => 1.1, 1 => 0.9, _ => 1. }; Some(hg.hornea(self.g, e.p("dzGrainSize") * k * 3.06, 0.75, 0., 0., 0., l, esc)?) } else { None };
         let polvo = if e.p("dust") > 0. { Some(self.el_polvo(e.p("dustSeed") as i64)) } else { None };
-        Ok(Extra { lut: None, grano: None, dz, dzg, polvo, marco, borde: false, vivos: false, luna: [0.; luna::NUMEROS], tomas: None, mascara: None, persona: None })
+        let letras = if marco { self.las_letras(e) } else { None }; Ok(Extra { letras, lut: None, grano: None, dz, dzg, polvo, marco, borde: false, vivos: false, luna: [0.; luna::NUMEROS], tomas: None, mascara: None, persona: None })
     }
     /// Lo que va antes del filtro además de los ajustes: las tomas de la doble exposición y el pincel.
     fn con_tomas(&mut self, e: &Edicion, x: &mut Extra) -> R<()> {
@@ -175,11 +185,11 @@ impl Sesion {
     fn revela(&self, enc: &mut wgpu::CommandEncoder, src: &Tex, e: &Edicion, tope: Tope, l: Lugar, x: &Extra, dst: &Tex, tz: Trozo) -> R<()> {
         let (sl, full) = (src.w.max(src.h) as f32, self.w.max(self.h) as f32); let b = |v: bool| v as i32 as f32; let curvas = e.tabla_curvas(); let s = self.stats;
         let (gl, gg) = x.grano.as_ref().map_or((0., 1.), |g| (g.lod, g.gain)); let (dl, dg) = x.dzg.as_ref().map_or((0., 1.), |g| (g.lod, g.gain));
-        let (nada, hay) = ([0f32; 68], |t: &Option<Tex>| b(t.is_some())); let mut ex = [0f32; 48 + luna::NUMEROS]; ex[48..].copy_from_slice(&x.luna); ex[..48].copy_from_slice(&[if x.lut.is_some() { e.fuerza } else { 0. }, tope.0, tope.1, tope.2, s[0], s[1], s[2], s[3], b(e.hsl()), 0., 1., 1., b(curvas.is_some()), (sl / self.blur.w.max(self.blur.h) as f32).log2(), gl, gg, full / sl, l.reflong,
+        let (tw, tc) = x.letras.as_ref().map_or(([1.; 3], [1., 0.6, 0.15]), |l| (l.1, l.2)); let (nada, hay) = ([0f32; 68], |t: &Option<Tex>| b(t.is_some())); let mut ex = [0f32; 48 + luna::NUMEROS]; ex[48..].copy_from_slice(&x.luna); ex[..48].copy_from_slice(&[if x.lut.is_some() { e.fuerza } else { 0. }, tope.0, tope.1, tope.2, s[0], s[1], s[2], s[3], b(e.hsl()), 0., 1., 1., b(curvas.is_some()), (sl / self.blur.w.max(self.blur.h) as f32).log2(), gl, gg, full / sl, l.reflong,
             l.w as f32, l.h as f32, l.m[0], l.m[1], l.m[2], l.m[3], l.ox, l.oy, self.piel, dl, dg, (polvo::LADO as f32 / l.w.max(l.h) as f32).log2().max(0.), if x.marco { l.cw as f32 } else { 0. }, if x.marco { l.ch as f32 } else { 0. },
-            1., 1., 1., b(x.marco), b(x.marco && x.borde), 1., 0.6, 0.15, b(x.dz.is_some()), hay(&x.mascara), 0., hay(&x.persona), b(x.vivos), 0., 0., 0.]);
+            tw[0], tw[1], tw[2], b(x.marco), b(x.marco && x.borde), tc[0], tc[1], tc[2], b(x.dz.is_some()), hay(&x.mascara), 0., hay(&x.persona), b(x.vivos), 0., 0., 0.]);
         let id: Vec<f32>; let cv = match &curvas { Some(c) => c, None => { id = (0..768).map(|i| (i % 256) as f32 / 255.).collect(); &id } }; let ly = x.tomas.as_ref().map_or(&nada, |t| &t.u); let hb = datos().hdr_base(e.filtro.as_deref());
-        let azar = azar::tabla(&[e.p("leakSeed")]); let mut t: [Option<&Tex>; 17] = [None; 17]; t[0] = Some(src); t[1] = Some(&self.blur); t[2] = x.lut.as_ref(); t[3] = Some(dst); t[6] = x.grano.as_ref().map(|g| &g.tex); t[7] = x.polvo.as_ref(); t[8] = x.dzg.as_ref().map(|g| &g.tex); t[9] = x.dz.as_ref(); t[15] = x.mascara.as_ref(); t[16] = x.persona.as_ref(); if let Some(p) = &x.tomas { for (i, c) in p.t.iter().enumerate() { t[11 + i] = c.as_ref(); } }
+        let azar = azar::tabla(&[e.p("leakSeed")]); let mut t: [Option<&Tex>; 17] = [None; 17]; t[0] = Some(src); t[1] = Some(&self.blur); t[2] = x.lut.as_ref(); t[3] = Some(dst); t[6] = x.grano.as_ref().map(|g| &g.tex); t[7] = x.polvo.as_ref(); t[8] = x.dzg.as_ref().map(|g| &g.tex); t[9] = x.dz.as_ref(); t[10] = x.letras.as_ref().map(|l| &l.0); t[15] = x.mascara.as_ref(); t[16] = x.persona.as_ref(); if let Some(p) = &x.tomas { for (i, c) in p.t.iter().enumerate() { t[11 + i] = c.as_ref(); } }
         // el revelado más ligero que sirva para esta edición: ver LIGEROS en traductor/metal2glsl.py
         let basico = !x.marco && x.dz.is_none() && ["aberration", "dzAberr", "glow", "halation", "dream", "flash", "leak", "dust", "dzGrain"].iter().all(|k| e.p(k) <= 0.);
         let cual = if x.tomas.is_some() || (x.mascara.is_some() && !basico) { "developD" } else if x.mascara.is_some() { "developP" } else if basico { "developB" } else { "developM" };
@@ -220,9 +230,10 @@ impl Sesion {
     }
     /// Pone las capas encima de un resultado ya terminado (`inp`), en `dst`.
     #[allow(clippy::too_many_arguments)]
-    fn apila(&self, enc: &mut wgpu::CommandEncoder, p: &Pila, e: &Edicion, l: Lugar, marco: bool, inp: &Tex, dst: &Tex, tz: Trozo) -> R<()> {
-        let x = [l.w as f32, l.h as f32, l.cw as f32, l.ch as f32, marco as i32 as f32, 0., 0., 0., 0., 0., 0., (polvo::LADO as f32 / l.w.max(l.h) as f32).log2().max(0.), 0., 0., 0., 0.];
-        let fugas: Vec<f32> = (0..4).filter(|n| p.u[4 + n * 4] == 1.).map(|n| p.u[22 + n * 4]).collect(); let azar = azar::tabla(&fugas); let t = [Some(inp), None, Some(dst), None, p.t[0].as_ref(), p.t[1].as_ref(), p.t[2].as_ref(), p.t[3].as_ref(), None]; self.g.run(enc, "capas", &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&x), bytemuck::cast_slice(&p.u), bytemuck::cast_slice(&azar)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
+    fn apila(&mut self, enc: &mut wgpu::CommandEncoder, p: &Pila, e: &Edicion, l: Lugar, marco: bool, inp: &Tex, dst: &Tex, tz: Trozo) -> R<()> {
+        let letras = if marco { self.las_letras(e) } else { None }; let tw = letras.as_ref().map_or([0.; 3], |l| l.1);
+        let x = [l.w as f32, l.h as f32, l.cw as f32, l.ch as f32, marco as i32 as f32, 0., 0., 0., tw[0], tw[1], tw[2], (polvo::LADO as f32 / l.w.max(l.h) as f32).log2().max(0.), 0., 0., 0., 0.];
+        let fugas: Vec<f32> = (0..4).filter(|n| p.u[4 + n * 4] == 1.).map(|n| p.u[22 + n * 4]).collect(); let azar = azar::tabla(&fugas); let t = [Some(inp), None, Some(dst), None, p.t[0].as_ref(), p.t[1].as_ref(), p.t[2].as_ref(), p.t[3].as_ref(), letras.as_ref().map(|l| &l.0)]; self.g.run(enc, "capas", &t, &[bytemuck::cast_slice(&e.v), bytemuck::cast_slice(&x), bytemuck::cast_slice(&p.u), bytemuck::cast_slice(&azar)], dst.w.min(tz.w - tz.x), dst.h.min(tz.h - tz.y), tz)
     }
 
     fn pinta(&mut self, src: Tex, e0: &Edicion, todo: bool, marco: bool, modo: Modo) -> R<(wgpu::CommandEncoder, Tex)> {

@@ -41,7 +41,7 @@ class Modelo(val foto: FotoGuardada) {
     private val hilo = thread(name = "motor") {
         var s = 0L
         try {
-            s = Motor.abre(Sistema.prepara(Estudio.original(foto).readBytes()), Sistema.ladoVista); val m = Motor.medidas(s); ancho = m[0].toInt(); alto = m[1].toInt()
+            s = Estudio.sesion(foto, Sistema.ladoVista); val m = Motor.medidas(s); ancho = m[0].toInt(); alto = m[1].toInt()
             original = pinta { Motor.vista(s, Edicion().paraMotor(), true, 0, it) }; Estudio.mascara(foto)?.let { Motor.ponMascara(s, it) }; ocupado = false; aviso = when (m[4].toInt()) { 1 -> "RAW · $ancho × $alto"; 2 -> "Este RAW no se puede leer: es el JPG de la cámara"; else -> "$ancho × $alto" }; pide()
             var fina: Pedido? = null; var lento = 0L; var medio = 0L; var medida: String? = null; var queda = true      // fina = lo último se ha enseñado a la mitad y falta a su tamaño
             while (true) {
@@ -87,6 +87,8 @@ class Modelo(val foto: FotoGuardada) {
         lunaMirada = true; lunaDe = e.lunaEn; val si = l != null && l.size >= 3; veLuna = if (si) VeLuna.SI else VeLuna.NO
         if (si) { if (empieza && lunaPrimera && edicion.luna == null && edicion.valorLuna < LUNA) cambia(edicion.copy(luna = LUNA)); marcaLuna = MarcaLuna(l!![0], l[1], l[2]) }; lunaPrimera = false
     }
+    /** Al mover «Tamaño», enseña hasta dónde llega. */
+    suspend fun veZona() { val e = edicion; val l = pregunta { Motor.luna(it, e.paraMotor()) }; if (lunaAbierta && l != null && l.size > 3 && edicion.lunaEn == e.lunaEn) marcaLuna = MarcaLuna(l[0], l[1], l[2], l[3]) }
     /** Un toque en la foto (de 0 a 1): esa es la luna. Si ahí no hay ninguna, se queda la que había y lo dice. */
     suspend fun tocaLuna(x: Float, y: Float) {
         if (!lunaAbierta || conTomas || veLuna == VeLuna.BUSCA || x <= 0f || x >= 1f || y <= 0f || y >= 1f) return
@@ -95,8 +97,8 @@ class Modelo(val foto: FotoGuardada) {
         val en = if (l.size > 4) l[3] to l[4] else null; lunaMirada = true; lunaDe = en; veLuna = VeLuna.SI
         val e = edicion.copy(lunaEn = en); pon(if (e.valorLuna == 0f) e.copy(luna = LUNA) else e); marcaLuna = MarcaLuna(l[0], l[1], l[2])
     }
-    /** El control vuelve a donde empieza y la luna, a la que encuentra la app. */
-    fun restableceLuna() { lunaMirada = false; lunaPrimera = false; otraLuna++; pon(edicion.copy(luna = null, lunaEn = null)) }
+    /** Los controles vuelven a donde empiezan y la luna, a la que encuentra la app. */
+    fun restableceLuna() { lunaMirada = false; lunaPrimera = false; otraLuna++; pon(edicion.sinLuna()) }
 
     /** Con una doble exposición la luna no se ajusta. */
     val conTomas get() = edicion.tomas.any { it.ve }
@@ -148,6 +150,9 @@ class Modelo(val foto: FotoGuardada) {
     fun deshace() { if (puedeDeshacer) { paso--; edicion = historia[paso]; pide() } }
     fun rehace() { if (puedeRehacer) { paso++; edicion = historia[paso]; pide() } }
     fun marca() = paso
+    /** Los pasos, del primero (como estaba al abrirla) al último, y volver a uno (Historial.kt). */
+    val pasos: List<Edicion> get() = historia
+    fun va(i: Int) { if (i in historia.indices && i != paso) { paso = i; edicion = historia[i]; pide() } }
     /** Vuelve a como estaba al abrir una herramienta. */
     fun vuelve(m: Int) { while (historia.size > m + 1) historia.removeAt(historia.size - 1); paso = m; edicion = historia[m]; pide() }
     fun recorta(si: Boolean) { recortando = si; vista = null; pide() }

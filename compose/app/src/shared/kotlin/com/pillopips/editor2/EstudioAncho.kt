@@ -61,8 +61,12 @@ class Mesa(val ambito: CoroutineScope) {
     val encima get() = if (lleva.isEmpty()) null else zonas.entries.firstOrNull { it.value.contains(punto) }?.key
     fun mueve(ids: Set<String>, a: String) { val n = if (a == "-") null else a.removePrefix("c:"); Estudio.mueve(ids, n); sel = emptySet(); aviso = "${cuantas(ids.size)} en «${n ?: "Sin carpeta"}»" }
     fun cuantas(n: Int) = if (n == 1) "1 foto" else "$n fotos"
-    /** Trabajo con varias fotos, una detrás de otra, contando por dónde va. */
-    fun porCada(l: List<FotoGuardada>, haciendo: String, hecho: (Int) -> String, f: (FotoGuardada) -> Unit) { ambito.launch { var ok = 0; l.forEachIndexed { i, x -> aviso = "$haciendo ${i + 1} de ${l.size}…"; if (withContext(Dispatchers.IO) { runCatching { f(x) }.isSuccess }) ok++ }; aviso = if (ok == l.size) hecho(ok) else "${hecho(ok)} · ${l.size - ok} han fallado" } }
+    /** Hay un trabajo con varias fotos en marcha; `para` lo deja en la foto por la que va. */
+    var trabajando by mutableStateOf(false); private set
+    private var parado = false; fun para() { parado = true }
+    /** Trabajo con varias fotos, una detrás de otra, contando por dónde va. `fin` = lo que se hace al acabar, si no se ha parado y ha salido alguna. */
+    fun porCada(l: List<FotoGuardada>, haciendo: String, hecho: (Int) -> String, fin: suspend () -> Unit = {}, f: (FotoGuardada) -> Unit) { if (trabajando || l.isEmpty()) return; trabajando = true; parado = false
+        ambito.launch { var ok = 0; var mal = 0; try { for ((i, x) in l.withIndex()) { if (parado) break; aviso = "$haciendo ${i + 1} de ${l.size}…"; if (withContext(Dispatchers.IO) { runCatching { f(x) }.isSuccess }) ok++ else mal++ }; aviso = listOfNotNull(hecho(ok), if (parado) "parado" else null, if (mal > 0) "$mal ${if (mal == 1) "ha" else "han"} fallado" else null).joinToString(" · "); if (!parado && ok > 0) fin() } finally { trabajando = false } } }
 }
 
 @Composable fun EstudioAncho(e: Mesa, entra: (List<Entrada>) -> Unit, abre: (FotoGuardada) -> Unit) {
@@ -76,7 +80,7 @@ class Mesa(val ambito: CoroutineScope) {
     LaunchedEffect(Unit) { Estudio.miraFechas() }
     LaunchedEffect(Estudio.orden, Estudio.tam) { delay(600); Estudio.guardaPrefs() }
     LaunchedEffect(e.aviso) { if (e.aviso.isNotEmpty()) { delay(if (e.aviso.endsWith("…")) 120_000 else 3500); e.aviso = "" } }
-    DisposableEffect(Unit) { val f: (String) -> Unit = { t -> if (hoja.isEmpty()) when (t) { "importar" -> elige(); "carpeta" -> crea(); "todas" -> e.sel = l.map { it.id }.toSet(); "borrar" -> if (e.sel.isNotEmpty()) hoja = "borrar"; "abrir" -> edita(); "buscar" -> foco.requestFocus(); "guardar" -> if (e.sel.isNotEmpty()) hoja = "guardar" } }; Sistema.teclas = f; onDispose { if (Sistema.teclas === f) Sistema.teclas = {} } }
+    DisposableEffect(Unit) { val f: (String) -> Unit = { t -> if (hoja.isEmpty()) when (t) { "importar" -> elige(); "carpeta" -> crea(); "todas" -> e.sel = l.map { it.id }.toSet(); "borrar" -> if (e.sel.isNotEmpty()) hoja = "borrar"; "abrir" -> edita(); "buscar" -> foco.requestFocus(); "guardar" -> if (e.sel.isNotEmpty() && !e.trabajando) hoja = "guardar" } }; Sistema.teclas = f; onDispose { if (Sistema.teclas === f) Sistema.teclas = {} } }
 
     Box(Modifier.fillMaxSize().background(D.fondo)) {
         Column {
@@ -154,8 +158,8 @@ class Mesa(val ambito: CoroutineScope) {
     Texto(if (fs.size == 1) fs[0].nombre else "${fs.size} fotos elegidas", 13f, D.texto, FontWeight.SemiBold, Modifier.widthIn(max = 190.dp).padding(end = 8.dp)); BotonBlanco("Editar", alto = 32.dp, f = edita)
     Texto("Mover a", 13f, D.apagado, m = Modifier.padding(start = 6.dp, end = 2.dp)); Desplegable("Elige carpeta", Estudio.carpetas.map { "c:$it" to it } + ("-" to "Sin carpeta") + ("+" to "Nueva carpeta…"), null, alto = 32.dp, base = D.puesto) { if (it == "+") nueva() else e.mueve(e.sel, it) }
     BotonTexto("Copiar edición", alto = 32.dp, si = fs.size == 1 && !fs[0].edicion.value.limpia) { Estudio.portapapeles = fs[0].edicion.value; e.aviso = "Edición copiada" }
-    BotonTexto("Pegar edición", alto = 32.dp, si = Estudio.portapapeles != null) { val c = Estudio.portapapeles; if (c != null) e.porCada(fs, "Aplicando", { "Edición pegada en ${e.cuantas(it)}" }) { Estudio.pega(it, c) } }
-    BotonTexto("Guardar", alto = 32.dp) { hoja("guardar") }; BotonTexto("Eliminar", color = D.rojo, alto = 32.dp) { hoja("borrar") }
+    BotonTexto("Pegar edición", alto = 32.dp, si = Estudio.portapapeles != null && !e.trabajando) { val c = Estudio.portapapeles; if (c != null) e.porCada(fs, "Aplicando", { "Edición pegada en ${e.cuantas(it)}" }) { Estudio.pega(it, c) } }
+    BotonTexto("Guardar", alto = 32.dp, si = !e.trabajando) { hoja("guardar") }; BotonTexto("Eliminar", color = D.rojo, alto = 32.dp) { hoja("borrar") }
     Spacer(Modifier.weight(1f)); BotonTexto("Quitar selección", color = D.suave, alto = 32.dp) { e.sel = emptySet() }
 }
 

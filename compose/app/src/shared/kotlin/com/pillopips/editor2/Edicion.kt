@@ -44,7 +44,9 @@ data class Edicion(
     /** El control «Luna» (0 a 12; sin tocar, nada: ver `valorLuna`) y dónde la ha señalado el usuario (fracción de la foto). */
     val luna: Float? = null, val lunaEn: Pair<Float, Float>? = null,
     /** Capas y tomas de la doble exposición, de abajo arriba; y la versión de lo pintado con el pincel (solo con la foto abierta: la máscara va en su archivo). */
-    val capas: List<Capa> = emptyList(), val mascara: Int = 0
+    val capas: List<Capa> = emptyList(), val mascara: Int = 0,
+    /** «Tamaño» de la zona de la luna (−6 a 6) y «Resplandor», la luz que se le deja o se le añade alrededor (0 a 12). */
+    val lunaTam: Float = 0f, val lunaLuz: Float = 0f
 ) {
     private val look get() = filtro?.let { Datos.todos[it] }?.d ?: emptyMap()
     /** Tu valor, sin lo que pone el look. */
@@ -61,7 +63,8 @@ data class Edicion(
     val limpia get() = this == Edicion()
     /** Lo que vale ahora el control «Luna». Sin tocarlo, solo actúa con los filtros de VSCO (son los que la queman). */
     val valorLuna get() = luna ?: if (filtro != null && Datos.filtros.any { it.id == filtro }) LUNA * minOf(1f, maxOf(0f, fuerza) * 4) else 0f
-    val conLuna get() = luna != null || lunaEn != null
+    val conLuna get() = luna != null || lunaEn != null || lunaTam != 0f || lunaLuz != 0f
+    fun sinLuna() = copy(luna = null, lunaEn = null, lunaTam = 0f, lunaLuz = 0f)
     /** Esta edición puesta en otra foto: el recorte, el sitio de la luna, las fotos de las capas, las tomas y lo pintado son de cada una. */
     fun para(otra: Edicion): Edicion { val suyas = otra.capas.filter { it.clase == "photo" }; val caben = Capa.MAX - suyas.count { it.encima }; return copy(geo = otra.geo, lunaEn = otra.lunaEn, mascara = otra.mascara, capas = suyas + capas.filter { it.clase != "photo" }.take(maxOf(0, caben))) }
     /** ¿Hace falta saber dónde está la persona? */
@@ -73,7 +76,7 @@ data class Edicion(
         if (motor && mascara != 0) put("maskVer", mascara); if (capas.isNotEmpty()) put("layers", JSONArray(capas.map { it.json() }))
         put("values", JSONObject().also { o -> v.forEach { (k, x) -> o.put(k, x.toDouble()) } }); filtro?.let { put("filterId", it) }
         put("strength", fuerza.toDouble()); put("fChar", caracter.toDouble()); put("fWarm", calidez.toDouble()); put("fxBlur", fxBlur.toDouble()); put("fxPal", fxPal); put("fxGrain", fxGrain.toDouble()); put("fxSharp", fxSharp.toDouble()); put("fxSil", fxSil.toDouble()); put("fGrain", fGrain.toDouble())
-        luna?.let { put("moon", it.toDouble()) }; lunaEn?.let { put("moonAt", JSONArray(listOf(it.first.toDouble(), it.second.toDouble()))) }
+        luna?.let { put("moon", it.toDouble()) }; if (lunaTam != 0f) put("moonSize", lunaTam.toDouble()); if (lunaLuz != 0f) put("moonGlow", lunaLuz.toDouble()); lunaEn?.let { put("moonAt", JSONArray(listOf(it.first.toDouble(), it.second.toDouble()))) }
         put("curves", JSONObject().also { o -> listOf("m", "r", "g", "b").forEachIndexed { i, k -> o.put(k, JSONArray(curvas[i].map { JSONArray(listOf(it.first.toDouble(), it.second.toDouble())) })) } })
         put("geo", JSONObject().apply { put("angle", geo.angulo.toDouble()); put("quarter", geo.cuarto); put("flip", geo.espejo); put("aspect", geo.aspecto); put("w", geo.w.toDouble()); put("h", geo.h.toDouble()); put("ox", geo.ox.toDouble()); put("oy", geo.oy.toDouble()) })
     }.toString()
@@ -88,7 +91,8 @@ data class Edicion(
                 listOf("m", "r", "g", "b").map { k -> c?.optJSONArray(k)?.mapa { val p = it as JSONArray; p.getDouble(0).toFloat() to p.getDouble(1).toFloat() }?.takeIf { it.size >= 2 } ?: RECTA },
                 Geo(f(g, "angle", 0f), g.optInt("quarter"), g.optBoolean("flip"), g.optString("aspect", "orig"), f(g, "w", 0f), f(g, "h", 0f), f(g, "ox", 0f), f(g, "oy", 0f)),
                 if (j.has("moon") && !j.isNull("moon")) f(j, "moon", 0f).coerceIn(0f, 12f) else null, j.optJSONArray("moonAt")?.takeIf { it.length() == 2 }?.let { it.getDouble(0).toFloat() to it.getDouble(1).toFloat() },
-                j.optJSONArray("layers")?.mapa { (it as? JSONObject)?.let { c -> Capa.de(c) } }?.filterNotNull() ?: emptyList())
+                j.optJSONArray("layers")?.mapa { (it as? JSONObject)?.let { c -> Capa.de(c) } }?.filterNotNull() ?: emptyList(),
+                lunaTam = f(j, "moonSize", 0f).coerceIn(-6f, 6f), lunaLuz = f(j, "moonGlow", 0f).coerceIn(0f, 12f))
         }.getOrDefault(Edicion())
     }
 }

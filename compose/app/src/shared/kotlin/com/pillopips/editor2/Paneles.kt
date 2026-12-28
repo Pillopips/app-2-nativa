@@ -37,7 +37,10 @@ import kotlin.random.Random
     Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(top = 8.dp)) {
         when (f.tipo) { "strength" -> Intensidad(m); "hsl" -> Hsl(m, idx) { idx = it }; "split" -> Dividido(m, idx) { idx = it }; "grain" -> PanelGrano(m); "borders" -> Bordes(m); "crop" -> Recorte(m); "curves" -> Curvas(m, idx) { idx = it }
             "capa" -> PanelCapa(m, f.capa ?: "") { f.capa?.let { m.pon(m.edicion.sinCapa(it)) }; si() }; "double" -> PanelDoble(m, idx) { idx = it }; "brush" -> PanelPincel(m, marca)
-            "luna" -> ControlLuna(m, true) { val x = m.edicion.valorLuna; Deslizador(null, x, 0f, 12f, LUNA, if (x < 0.05f) "0" else "%.1f".format(java.util.Locale.ROOT, x).replace('.', ','), null, { m.fija() }) { m.cambia(m.edicion.copy(luna = Math.round(it * 10) / 10f)) } }
+            "luna" -> ControlLuna(m, true) { mueve -> val e = m.edicion; fun n(x: Float) = if (kotlin.math.abs(x) < 0.05f) "0" else "%.1f".format(java.util.Locale.ROOT, kotlin.math.abs(x)).replace('.', ','); fun d(x: Float) = Math.round(x * 10) / 10f
+                Column { Deslizador("Intensidad", e.valorLuna, 0f, 12f, LUNA, n(e.valorLuna), null, { m.fija() }) { m.cambia(m.edicion.copy(luna = d(it))) }
+                    Deslizador("Resplandor", e.lunaLuz, 0f, 12f, 0f, n(e.lunaLuz), null, { m.fija() }) { m.cambia(m.edicion.copy(lunaLuz = d(it))) }
+                    Deslizador("Tamaño", e.lunaTam, -6f, 6f, 0f, (if (e.lunaTam > 0.05f) "+" else if (e.lunaTam < -0.05f) "−" else "") + n(e.lunaTam), null, { m.fija() }) { mueve(); m.cambia(m.edicion.copy(lunaTam = d(it))) } } }
             else -> Sueltos(m, f) }
     }
     val e = m.edicion; val on = when (f.tipo) { "strength" -> e.fuerza != 1f || e.caracter != 0f || e.calidez != 0f || e.fxBlur != 1f || e.fxPal != 0 || e.fxGrain != 1f || e.fxSharp != Datos.nitido(e.filtro) || e.fxSil != 0f; "crop" -> !e.geo.recta; "curves" -> e.curvas.any { it != RECTA }; "luna" -> e.conLuna; "capa" -> false; "double" -> e.tomas.isNotEmpty(); "brush" -> m.hayTrazos; else -> e.tocado(f.ids) }
@@ -154,7 +157,7 @@ object Medida {
     var texto by mutableStateOf("")
     fun empieza(m: Modelo) { texto = ""; m.tarea { s -> texto = runCatching { mide(s, m.ancho, m.alto) }.getOrElse { "Ha fallado: ${it.message}" } } }
     /** Desde el Estudio: abre la foto solo para medir. */
-    fun empieza(f: FotoGuardada) { texto = ""; kotlin.concurrent.thread(name = "medida") { texto = runCatching { val s = Motor.abre(Sistema.prepara(Estudio.original(f).readBytes()), Sistema.ladoVista); try { val m = Motor.medidas(s); mide(s, m[0].toInt(), m[1].toInt()) } finally { Motor.cierra(s) } }.getOrElse { "Ha fallado: ${it.message}" } } }
+    fun empieza(f: FotoGuardada) { texto = ""; kotlin.concurrent.thread(name = "medida") { texto = runCatching { val s = Estudio.sesion(f, Sistema.ladoVista); try { val m = Motor.medidas(s); mide(s, m[0].toInt(), m[1].toInt()) } finally { Motor.cierra(s) } }.getOrElse { "Ha fallado: ${it.message}" } } }
     /** Para las pruebas automáticas (sin tarjeta gráfica): colores y una vista previa. */
     fun corta(s: Long, w: Int, h: Int): String { val b = java.nio.ByteBuffer.allocateDirect(64 shl 20); val o = StringBuilder("Editor 2 ${Sistema.version} · ${Sistema.aparato}\n${Motor.nombre()}\nFoto $w × $h\n${Motor.comprueba()}\n"); val t0 = System.nanoTime(); Motor.vista(s, Edicion(filtro = "Agfa AU1").json(), false, 0, b); o.append("Vista con filtro: ${(System.nanoTime() - t0) / 1_000_000} ms\n${Motor.desglose(s, Edicion(filtro = "Agfa AU1").json())}\nExportar: ${Motor.exporta(s, Edicion(filtro = "Agfa AU1").json(), false, 95).size / 1024} KB\n"); return o.toString().also { println("EDITOR2-MEDIDA\n$it\nEDITOR2-FIN") } }
     fun mide(s: Long, w: Int, h: Int): String {

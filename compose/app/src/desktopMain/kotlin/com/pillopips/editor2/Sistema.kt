@@ -80,6 +80,10 @@ object Sistema {
     /** Qué hace Esc: lo último que se haya abierto. */
     private val pila = mutableListOf<() -> Unit>()
     @Composable fun Atras(si: Boolean, f: () -> Unit) { val cf by rememberUpdatedState(f); if (si) DisposableEffect(Unit) { val g: () -> Unit = { cf() }; pila.add(g); onDispose { pila.remove(g) } } }
+    @Composable fun Despierta(si: Boolean) {}
+    // compartir varias solo está en el móvil
+    fun paraCompartir() = File(carpeta(), "compartir").apply { mkdirs() }
+    fun comparte(fs: List<File>): String = ""
     fun atras() { pila.lastOrNull()?.invoke() }
 
     @OptIn(ExperimentalFoundationApi::class)

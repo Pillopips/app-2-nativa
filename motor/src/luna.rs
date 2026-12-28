@@ -253,6 +253,8 @@ impl Luna {
     /// Hasta dónde se corrige, en radios. El control «Tamaño» va de -6 (solo la luna) a 6 (casi el doble); a 0, lo que mide la app. Con
     /// resplandor, por debajo de 0 lo que baja es cuánto se quita: si se acortara la zona saldría un cerco.
     pub fn zona(&self, tam: f32) -> f32 { let z = 1.35 + 1.6 * self.halo; let f = if tam > 0. { (1.8 * z).max(3.) } else if self.halo > 0. { z } else { 1.2 }; (z * (f / z).powf(tam.abs().min(6.) / 6.)).min(8.) }
+    /// Lo que enseña el círculo al mover «Tamaño»: hasta dónde llega, en radios (a -6, el borde de la luna).
+    pub fn aro(&self, tam: f32) -> f32 { if tam < 0. { 1.05 + (self.zona(0.) - 1.05) * (1. + tam.max(-6.) / 6.) } else { self.zona(tam) } }
     /// El cielo que habría sin la luna: los números que mejor siguen al que hay en el borde de la zona, sin contar lo oscuro que asome (ramas, tejados).
     fn fondo(&self, zona: f32) -> [[f64; 3]; 5] {
         let z = zona.max(1.2) as f64; let mut c = [[0f64; 3]; 5]; c[0] = self.cielo.map(|v| v as f64); if self.mapa.len() < NA * ND { return c; } let mut v = vec![];

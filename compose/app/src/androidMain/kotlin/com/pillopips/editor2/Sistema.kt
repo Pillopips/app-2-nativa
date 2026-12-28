@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,6 +78,8 @@ object Sistema {
         return { l.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
     @Composable fun Atras(si: Boolean, f: () -> Unit) = BackHandler(si, f)
+    /** Que la pantalla no se apague mientras se guardan varias fotos. */
+    @Composable fun Despierta(si: Boolean) { val v = LocalView.current; DisposableEffect(si) { v.keepScreenOn = si; onDispose { v.keepScreenOn = false } } }
     var alCerrar: () -> Unit = {}
     // cosas de la ventana ancha del PC, que aquí no hay
     @Composable fun selectorCarpeta(f: (List<Entrada>) -> Unit): () -> Unit = {}
@@ -89,8 +93,16 @@ object Sistema {
         val r = app.contentResolver; val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, n); put(MediaStore.Images.Media.MIME_TYPE, mime(n)); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Editor 2"); put(MediaStore.Images.Media.IS_PENDING, 1) }
         val u = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!; r.openOutputStream(u)!!.use { it.write(b) }; r.update(u, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null); "Guardada en la galería (${"%.1f".format(b.size / 1048576f).replace('.', ',')} MB)"
     }.getOrElse { "No se pudo guardar: ${it.message}" }
+    /** La carpeta, vacía, donde se dejan las fotos que se van a compartir. */
+    fun paraCompartir() = File(app.cacheDir, "compartir").apply { deleteRecursively(); mkdirs() }
+    fun comparte(fs: List<File>): String = runCatching {
+        val us = ArrayList(fs.map { FileProvider.getUriForFile(app, "com.pillopips.editor2.archivos", it) }); val i = if (us.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, us[0]) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, us)
+        // el permiso para leerlas va también en `clipData`: sin él, algunas apps solo abren la primera
+        i.setType(mime(fs[0].name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i.clipData = android.content.ClipData.newRawUri(null, us[0]).also { c -> us.drop(1).forEach { c.addItem(android.content.ClipData.Item(it)) } }
+        app.startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); ""
+    }.getOrElse { "No se pudo compartir: ${it.message}" }
     fun comparte(b: ByteArray, n: String): String = runCatching {
-        val d = File(app.cacheDir, "compartir").apply { deleteRecursively(); mkdirs() }; val f = File(d, n); f.writeBytes(b); val u = FileProvider.getUriForFile(app, "com.pillopips.editor2.archivos", f)
+        val d = paraCompartir(); val f = File(d, n); f.writeBytes(b); val u = FileProvider.getUriForFile(app, "com.pillopips.editor2.archivos", f)
         app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime(n)).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); ""
     }.getOrElse { "No se pudo compartir: ${it.message}" }
 }

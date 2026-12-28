@@ -100,6 +100,8 @@ pub fn mini(b: &[u8], lado: u32) -> R<Vec<u8>> {
     if p3 { if let Ok(t) = ColorProfile::new_display_p3().create_transform_8bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default()) { let a = px.clone(); let _ = t.transform(&a, &mut px); } }
     let mut o = vec![]; jpeg_encoder::Encoder::new(&mut o, 84).encode(&px, w as u16, h as u16, jpeg_encoder::ColorType::Rgba).map_err(|e| e.to_string())?; Ok(o)
 }
+/// Lo que la foto dice de sí misma: cámara, fecha, exposición y objetivo.
+pub fn ficha(b: &[u8]) -> crate::texto::Ficha { std::panic::catch_unwind(|| if b.starts_with(CRUDO) { None } else { crudo::ficha(&exif_crudo(b)?) }).ok().flatten().unwrap_or_default() }
 /// Cuándo se hizo la foto según ella misma, como 20261224183000. 0 si no lo dice.
 pub fn fecha(b: &[u8]) -> u64 { (|| {
     let e = exif_crudo(b)?; let le = e.starts_with(b"II");

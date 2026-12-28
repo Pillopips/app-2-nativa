@@ -30,13 +30,17 @@ adb push compose/pruebas/luna.jpg /data/local/tmp/luna.jpg; adb shell chmod 644 
 adb logcat -d > /tmp/antes.txt; adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --es prueba luna.jpg
 for i in $(seq 1 60); do sleep 5; adb logcat -d -s System.out | grep -qE "EDITOR2-(FIN|FALLO)" && break; done
 sleep 25; T AGA2; sleep 6; T Herramientas; sleep 2; read X Y <<< "$(B Exposición)"; for i in 1 2 3 4; do [ -n "$(B Luna)" ] && break; adb shell input swipe 900 $Y 300 $Y 500; sleep 1; done; T Luna; C luna-control 4
-read X Y <<< "$(B Luna)"; adb shell input swipe 400 $((Y-230)) 900 $((Y-230)) 1500; C luna-al-12 5; adb shell input tap 540 1500; C luna-ahi-no 3; adb shell input tap 777 590 & C luna-tocada 1; C luna-tocada-2 0; wait
+read X Y <<< "$(B Resplandor)"; [ -n "$Y" ] || Y=1800; adb shell input swipe 600 $((Y-115)) 900 $((Y-115)) 1500; C luna-al-12 5; adb shell input swipe 420 $Y 700 $Y 1500; C luna-resplandor 5; adb shell input swipe 600 $((Y+115)) 800 $((Y+115)) 1500 & C luna-tamano 1; wait; sleep 3; adb shell input tap 540 1300; C luna-ahi-no 3; adb shell input tap 777 475 & C luna-tocada 1; C luna-tocada-2 0; wait
 # un RAW: la app lo abre, se le suben las sombras y se guarda; después, el botón de Archivos
 if [ -s raw.nef ]; then
 adb push raw.nef /data/local/tmp/raw.nef; adb shell chmod 644 /data/local/tmp/raw.nef; adb shell "run-as $P cp /data/local/tmp/raw.nef files/raw.nef"
 adb logcat -d >> /tmp/antes.txt; adb logcat -c; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --es prueba raw.nef
 for i in $(seq 1 60); do sleep 5; adb logcat -d -s System.out > /tmp/l.txt; grep -qE "EDITOR2-(FIN|FALLO)" /tmp/l.txt && break; done; sed -n '/EDITOR2/,$p' /tmp/l.txt >> sal/medida.txt
 C raw-editor 25; adb shell dumpsys meminfo $P | grep -E "TOTAL|Native Heap|Graphics" >> sal/medida.txt; T Herramientas; sleep 1; T Exposición; sleep 2; read X Y <<< "$(B Exposición)"; adb shell input swipe 540 $((Y-140)) 700 $((Y-140)) 1500; C raw-exposicion 8
-adb logcat -d >> /tmp/antes.txt; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; C raw-estudio 12; T "Archivos y RAW"; C raw-archivos 5
+adb logcat -d >> /tmp/antes.txt; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; C raw-estudio 12; T "Archivos y RAW"; C raw-archivos 5; at
 fi
+# elegir varias en el Estudio y guardarlas; historial y organizar
+adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; sleep 10; T Elegir; sleep 1; adb shell input tap 180 500; sleep 1; adb shell input tap 540 500; C varias-elegidas 2; T Guardar; C varias-hoja 3; T "Guardar en la galería"; C varias-guardando 2; sleep 40; C varias-guardadas 1; adb shell ls -la "/sdcard/Pictures/Editor\ 2/" >> sal/medida.txt
+T Elegir; sleep 1; adb shell input tap 180 500; sleep 1; adb shell input tap 540 500; sleep 1; T Guardar; sleep 2; T Compartir; C varias-compartir 45; at; at; at
+adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; sleep 8; adb shell input tap 180 500; sleep 25; T Más; C mas 3; T Historial; C historial 3; at; T Más; sleep 1; T "Organizar barra de herramientas"; C organizar 3; read X Y <<< "$(B Contraste)"; adb shell input swipe 985 $Y 985 $((Y-380)) 2500 & C organizando 2; wait; C organizado 2
 cat sal/medida.txt; (cat /tmp/antes.txt; adb logcat -d) | grep -vE 'androidemu' | grep -E "AndroidRuntime|FATAL|DEBUG  :|editor2|EDITOR2|GPU:" | tail -60

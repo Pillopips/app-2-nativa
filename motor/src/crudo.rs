@@ -60,6 +60,15 @@ pub fn jpg_de_camara(b: &[u8]) -> Option<&[u8]> { jpgs(b).into_iter().filter(|j|
 /// Cómo hay que girar la foto según el RAW (1 a 8, como en el EXIF).
 pub fn giro(b: &[u8]) -> u8 { exif(b).and_then(|e| { let t = Tiff::de(&e)?; let v = t.ifd(t.u32(4)); v.iter().find(|x| x.0 == 0x112).map(|x| t.num(x, 0) as u8) }).filter(|v| (1..=8).contains(v)).unwrap_or(1) }
 
+/// Lo que el EXIF dice de la foto (cámara, fecha, exposición y objetivo), para los marcos con texto. `e` empieza en «II» o «MM».
+pub fn ficha(e: &[u8]) -> Option<crate::texto::Ficha> {
+    // (un EXIF muy corto también vale)
+    let mut e = e.to_vec(); e.resize(e.len().max(64), 0); let t = Tiff::de(&e)?; let a = t.ifd(t.u32(4)); let x = a.iter().find(|q| q.0 == 0x8769).map_or(vec![], |q| t.ifd(t.num(q, 0) as usize)); let hay = |l: &[Etq], n: usize| l.iter().find(|q| q.0 == n).copied();
+    let texto = |q: Option<Etq>| q.map_or(String::new(), |q| String::from_utf8_lossy(t.datos(&q)).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string());
+    let entre = |n: usize, a: f64, b: f64| hay(&x, n).map(|q| t.num(&q, 0)).filter(|v| *v >= a && *v <= b).unwrap_or(0.);
+    let f = texto(hay(&x, 0x9003)); Some(crate::texto::Ficha { marca: texto(hay(&a, 0x10f)), modelo: texto(hay(&a, 0x110)), fecha: if f.is_empty() { texto(hay(&a, 0x132)) } else { f }, iso: entre(0x8827, 6., 3.2e6) as u32, exp: entre(0x829a, 1. / 20000., 3599.9), f: entre(0x829d, 0.7, 64.), focal: entre(0x920a, 1., 2000.), ..Default::default() })
+}
+
 /// El EXIF de un RAW, para pasarlo al JPG: solo lo que interesa (cámara, fecha, exposición, objetivo, sitio), sin los datos del sensor.
 pub fn exif(b: &[u8]) -> Option<Vec<u8>> {
     let base: &[u8] = if b.starts_with(b"FUJIFILMCCD-RAW") || &b[4..8] == b"ftyp" { let i = if b.starts_with(b"FUJI") { b.windows(6).take(4 << 20).position(|v| v == b"Exif\0\0")? + 6 } else { return exif_cr3(b) }; &b[i..] } else { b };
