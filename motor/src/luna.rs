@@ -318,8 +318,10 @@ impl Luna {
     /// tenía en la foto; de ahí a 12, más. Si no tenía, se añade desde el principio.
     fn resplandece(&self, t: f32, cielo: [f64; 3], g: &[f32; 6], brilla: f32) -> (f32, f32, f32) {
         let v = brilla.clamp(0., 12.) as f64; let g1 = if g[4] > 0. { (g[0] as f64 - 0.15 * (g[1] as f64).max(-1.2)).exp() } else { 0. };
-        let hueco = (0.75 * lin(t.min(1.) as f64) - luma64(cielo.map(|v| lin(v.clamp(0., 1.))))).max(0.);          // (junto al borde, nunca más clara que la luna)
+        let (l, c) = (lin(t.min(1.) as f64), luma64(cielo.map(|v| lin(v.clamp(0., 1.))))); let hueco = (0.75 * l - c).max(0.);          // (junto al borde, nunca más clara que la luna)
         let tenia = (g1 / 0.15).min(1.); let k = (v / 6.).min(1.).min(if g1 > 0. { hueco / g1 } else { 1. }); let s = v / 12. * (1. - tenia) + (v - 6.).max(0.) / 6. * tenia;
+        // si no tenía, la que se añade cuenta también con lo clara que era antes de bajarla: si no, apenas se vería
+        let nueva = (0.75 * (l + 0.25 * (lin(self.p50.min(1.) as f64) - l).max(0.)) - c).max(0.); let hueco = hueco + (nueva - hueco) * (1. - tenia);
         ((1. - k) as f32, (s.powf(1.3) * (hueco - k.max(0.12) * g1).max(0.5 * hueco)) as f32, (1. + s) as f32)
     }
 }

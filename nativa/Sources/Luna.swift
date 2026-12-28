@@ -630,9 +630,12 @@ struct Moon {
     /// tenía en la foto; de ahí a 12, más. Si no tenía, se añade desde el principio.
     private func shine(_ t: Float, _ sky: [Double], _ g: [Float], _ glow: Float) -> (out: Float, add: Float, wide: Float) {
         let v = Double(min(max(glow, 0), 12)), g1 = g[4] > 0 ? exp(Double(g[0]) - 0.15 * max(Double(g[1]), -1.2)) : 0
-        let room = max(0.75 * Self.lin(Double(min(t, 1))) - Self.luma(sky.map { Self.lin(min(max($0, 0), 1)) }), 0)          // (junto al borde, nunca más clara que la luna)
+        let l = Self.lin(Double(min(t, 1))), c = Self.luma(sky.map { Self.lin(min(max($0, 0), 1)) })
+        let room = max(0.75 * l - c, 0)          // (junto al borde, nunca más clara que la luna)
         let had = min(g1 / 0.15, 1), k = min(v / 6, 1, g1 > 0 ? room / g1 : 1), s = v / 12 * (1 - had) + max(v - 6, 0) / 6 * had
-        return (Float(1 - k), Float(pow(s, 1.3) * max(room - max(k, 0.12) * g1, 0.5 * room)), Float(1 + s))
+        // si no tenía, la que se añade cuenta también con lo clara que era antes de bajarla: si no, apenas se vería
+        let fresh = max(0.75 * (l + 0.25 * max(Self.lin(Double(min(p50, 1))) - l, 0)) - c, 0), room2 = room + (fresh - room) * (1 - had)
+        return (Float(1 - k), Float(pow(s, 1.3) * max(room2 - max(k, 0.12) * g1, 0.5 * room2)), Float(1 + s))
     }
 
     /// Cuántos números recibe el sombreador.

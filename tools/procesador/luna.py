@@ -153,8 +153,10 @@ def ajuste(o, T, I=1.):               # brillo medio (t) y contraste (k) que nec
     t = y5 - .01 * np.arange(76); k = .7 + .1 * np.arange(36); t, k = np.meshgrid(t[t > ring + .1 * (y5 - ring)], k, indexing='ij'); r = np.stack([F(np.minimum(z, 1)[..., None] * o['col']) for z in curva(o, t, k)])
     J = 3 * np.abs(r[1] - meta) + 2 * np.abs(r[2] - r[0] - rel) + 2 * np.maximum(fondo - t * (y2 / y5) ** k, 0) + .004 * np.abs(k - 1); i = np.unravel_index(J.argmin(), J.shape); return float(t[i]), float(k[i]), n5, float(r[1][i])
 def resplandece(o, t, f, g, glow):    # el control «Resplandor» (0 a 12): cuánta de su luz se quita, cuánta se añade y cómo de ancha. A 0 baja con la luna; hasta 6 vuelve la que tenía en la foto; de ahí a 12, más. Si no tenía, se añade desde el principio
-    v = min(max(glow, 0), 12); G1 = np.exp(g[0] - .15 * max(g[1], -1.2)) if g[4] > 0 else 0.; hueco = max(.75 * float(s2l(min(t, 1.))) - float(L(s2l(np.clip(f[:3], 0, 1)))), 0)          # (junto al borde, nunca más clara que la luna)
-    tenia = min(G1 / .15, 1); k = min(v / 6, 1, hueco / G1 if G1 > 0 else 1); s = (v / 12) * (1 - tenia) + max(v - 6, 0) / 6 * tenia; return float(1 - k), float(s ** 1.3 * max(hueco - max(k, .12) * G1, .5 * hueco)), 1 + float(s)
+    v = min(max(glow, 0), 12); G1 = np.exp(g[0] - .15 * max(g[1], -1.2)) if g[4] > 0 else 0.; l = float(s2l(min(t, 1.))); c = float(L(s2l(np.clip(f[:3], 0, 1)))); hueco = max(.75 * l - c, 0)          # (junto al borde, nunca más clara que la luna)
+    tenia = min(G1 / .15, 1); k = min(v / 6, 1, hueco / G1 if G1 > 0 else 1); s = (v / 12) * (1 - tenia) + max(v - 6, 0) / 6 * tenia
+    nueva = max(.75 * (l + .25 * max(float(s2l(min(o['p50'], 1.))) - l, 0)) - c, 0); hueco += (nueva - hueco) * (1 - tenia)      # si no tenía, la que se añade cuenta también con lo clara que era antes de bajarla: si no, apenas se vería
+    return float(1 - k), float(s ** 1.3 * max(hueco - max(k, .12) * G1, .5 * hueco)), 1 + float(s)
 def extra(o, T, s=EMPIEZA, I=1., tam=0., glow=0.):     # los números que recibe el sombreador con el control en s (0 a 12)
     if o is None or (s <= 0 and glow <= 0): return [0.] * 40
     s = min(s / 12, 1); F = sale(T, I); t, k, de, a = ajuste(o, T, I); y5 = o['p50']; u0, u1 = 0., 1.; meta = de + (a - de) * s
