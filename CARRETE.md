@@ -2,7 +2,9 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (26-12-2026):** probó la 0.1 en su iPhone 14 Pro: «divertida, pero falta mucho trabajo»: desenfoques rarísimos, colores mal o muy quemados, no quiere que la compacta falle (sí le gusta imitar las imperfecciones) y pidió zoom. **Hecha la 0.2** con todo eso, y tras probarla, la 0.3 (zoom variable, paisajes, versión a la vista) y **la 0.4** (el mismo resultado pellizcando que con los números). Se espera a que la pruebe.
+**Ahora (28-12-2026): la 0.5**, con el visto bueno del usuario («dale»). Se espera a que la pruebe. Lo que cambia, más abajo.
+
+**NORMA (la dio él, enfadado):** no tocar la app ni subir ni publicar una versión nueva sin que lo confirme. Mientras pregunta o comenta, seguir hablando.
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/carrete-latest/Carrete.ipa (se instala con Sideloadly; es otra app: `com.pillopips.carrete`)
 - Pruebas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP (14 fotos en grande, prueba a ciegas con Gold 200 real, microscopio)
@@ -17,10 +19,24 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - Cámaras listas: Fuji QuickSnap, Olympus mju II, Olympus Pen EE, Yashica T2, y además Olympus XA2, Nikon L35AF, Konica C35 y Ricoh GR1. El objetivo se calcula rayo a rayo con recetas de patentes.
 - 27 carretes más revelados y comparados con los 13 de la app.
 
-## Para la 0.5
-- [ ] Escribir también en el JPG la versión de la app, a qué distancia enfocó y la que midió el iPhone (`meta` en `Revelado.swift`). Hoy lleva película, cámara, mm, diafragma, tiempo, ISO y fecha; lo demás solo se ve en la ficha de la foto. El usuario va a mandar pruebas y preguntó si se puede leer de la imagen (27-12-2026).
-- Para leer una prueba suya: `exiftool` sobre el archivo, si el chat no le ha quitado los datos; si no, la captura de la pantalla de la foto, que lleva el texto debajo.
-- **Pendiente, no empezado (lo pidió el 27-12-2026, para después del estudio de cámaras y carretes):** ver si se puede pasar por la simulación una foto ya hecha (de la fototeca), no solo las que se hacen con la app.
+## Pendiente
+- Lo pidió el 27-12-2026, para después del estudio: pasar por la simulación una foto ya hecha de la fototeca sin gastar carrete. (Con un carrete puesto ya se puede, con el botón de añadir fotos.)
+- **Flash:** el arreglo solo se ha probado con flash simulado. Hay que verlo en su iPhone.
+- Para leer una prueba suya: `exiftool` sobre el archivo (el comentario lleva versión, enfoque, distancias, luz, flash, redondo y reflejos).
+
+## La 0.5 (28-12-2026)
+Salió de 28 fotos suyas y de sus comentarios carrete a carrete. Su favorito es el Tri-X: **no tocar Tri-X ni HP5**.
+- **Revelado corregido** en los 10 de color: blancos quemados, velo con poca luz, cielos morados, interiores muy naranjas. Todo en `carrete/motor7/LEEME.md`, con el control automático. Pidió hacerlo bien y no a ojo con cuatro fotos: antes de enseñar un cambio de revelado, pasar las 52 escenas y `control2.py`.
+- **Fuera el Fujifilm 400**: llevaba los mismos números que el UltraMax. Sigue en `Pelicula.retiradas` y en `peliculas.bin` para que se abran sus carretes viejos.
+- **Zoom** con botones 0,5 / 1 / 2 (13, 24 y 48 mm) y los milímetros debajo; pellizcando, hasta 70 mm. La compacta se abre a 24 y la réflex a 48. El **x3 del iPhone viene apagado** (a él le falla a veces) y se activa en Opciones: botón 77 y hasta 105 mm, 135 en la réflex.
+- **El 0,5 no es una cámara aparte** (lo dijo claro): es un punto más del zoom, normal o con el botón «Redondo» (ojo de pez en círculo, `carrete_pez` y `carrete_marco`; cámara `pez` en el motor). En redondo se usa el 4:3 entero, sin distancias.
+- **Reflejos** (los círculos de luz) a poco más de la mitad de antes, y en la foto ya revelada, «Quitar los reflejos»: la misma foto, con los mismos cristales, sin ellos. Solo sale si se notan (`Foto.reflejos` > 0,05). La copia vieja se queda hasta que sale la nueva (`Foto.rehacer`, `Foto.vez`).
+- **Guardar la original** a la vez que la copia: foto normal (de serie), RAW o no. `Guardar.original`.
+- **Flash**: no se fuerza el blanco del sol y `carrete_flash` separa por distancias su luz de la del sitio.
+- **Fotos ya hechas** (HEIC, JPG): `carrete_deshaz` con su mapa de luces, si lo trae, en lugar de `carrete_desmovil`.
+- **Opciones**: rueda dentada en Carretes.
+- **Disparar seguido** sin esperar a la prueba, que se asoma en pequeño.
+- **Sin comprobar** (el simulador no tiene cámara): el paso al 0,5 y al x3 de verdad, su distorsión en el RAW, la ráfaga real y el flash.
 
 ## La 0.4 (26-12-2026): en la réflex, pellizcar da lo mismo que tocar el número
 - En la 0.3, pellizcar en la réflex ponía un zoom 35-135 f/3,5-4,5, con menos luz y menos fondo borroso que los números. Era fiel a una cámara real, pero al usuario le pareció contraproducente, y con razón: a 84 y a 85 mm salían fotos distintas sin saber por qué. **No volver a ponerlo.**

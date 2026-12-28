@@ -54,7 +54,7 @@ enum Prueba {
             // PRUEBA_ROLLOS = "gold200:compacta,trix400:reflex": cada uno con todas las fotos
             for q in (env["PRUEBA_ROLLOS"] ?? "gold200:compacta").split(separator: ",") {
                 let c = q.split(separator: ":").map(String.init); a.pon(.de(c[0]), .de(c[1]), max(1, fotos.count))
-                if let r = a.puesto { for u in fotos { if let d = try? Data(contentsOf: u) { let n = u.lastPathComponent; var f = Traida.foto(d); if n.contains("redondo") { f.redondo = true; f.focal = 13 }; if n.contains("flash") { f.flash = true }; a.expon(f, original: d, en: r.id) } }; try? await Task.sleep(for: .seconds(1)); a.rebobina(r.id) }
+                if let r = a.puesto { for u in fotos { if let d = try? Data(contentsOf: u) { let n = u.lastPathComponent; var f = Traida.foto(d); if n.contains("redondo") { f.redondo = true; f.focal = 13 }; if n.contains("medio") { f.focal = 13 }; if n.contains("flash") { f.flash = true }; a.expon(f, original: d, en: r.id) } }; try? await Task.sleep(for: .seconds(1)); a.rebobina(r.id) }
             }
             carretes.wrappedValue = true; if let r = a.rollos.last { ruta.wrappedValue = [r.id] }
         }
@@ -72,6 +72,7 @@ enum Prueba {
         if modo == "reflejos" { // la foto con más círculos de luz: se pide la copia sin ellos
             let t = a.rollos.filter(\.listo).flatMap { r in r.fotos.map { (r.id, $0) } }; print("REFLEJOS", t.map { String(format: "%.3f", $0.1.reflejos ?? -1) })
             if let (r, f) = t.max(by: { ($0.1.reflejos ?? 0) < ($1.1.reflejos ?? 0) }) {
+                a.cambia(r, f.id) { $0.reflejos = 0.2 }                                  // para ver el botón aunque ninguna los tenga
                 abre = f.id; ruta.wrappedValue = [r]; carretes.wrappedValue = true; try? await Task.sleep(for: .seconds(12))
                 try? FileManager.default.copyItem(at: Almacen.archivo(r, f.id, "jpg"), to: Almacen.raiz.appendingPathComponent("con-reflejos.jpg"))
                 a.reflejos(r, f.id, quitar: true)

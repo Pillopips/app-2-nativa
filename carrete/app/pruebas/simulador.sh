@@ -7,8 +7,8 @@ for x in 3:jersey a-flash:jersey c-sol:palmeras; do sips -s format jpeg -s forma
 H=https://raw.githubusercontent.com/Seag011/ImageSharp.Heif/HEAD/tests/Heif.TestData.Sources/Zenodo      # un río lejano y una mosca a medio metro: el enfoque
 curl -sfL -o fotos/5.heic $H/Forest-23219291/Samples/iPhone-15-18.6.2.heic; curl -sfL -o fotos/6.heic $H/Butterfly-14227327/Samples/iPhone-14-Pro-17.5.1.heic
 curl -sfL -o fotos/7.dng https://raw.githubusercontent.com/volam22/EE513-Project-2/HEAD/repro_data/IMG_5488.DNG
-cp fotos/7.dng fotos/b-redondo.dng      # el nombre dice cómo se revela
-git log -1 --format=%s | grep -q '\[zoom\]' && rm -f fotos/3.* fotos/6.* fotos/7.* fotos/a-*      # si solo cambia la cámara, basta con revelar tres
+curl -sfL -o fotos/b-redondo.heic $H/Interior-16595027/Samples/iPhone-14-Pro-Max-18.2.1.heic; cp fotos/b-redondo.heic fotos/d-medio.heic      # hecha con el 0,5; el nombre dice cómo se revela
+git log -1 --format=%s | grep -q '\[zoom\]' && rm -f fotos/3.* fotos/7.* fotos/6.* fotos/c-*      # si solo cambia la cámara, basta con revelar tres
 N=$(ls fotos | wc -l | tr -d ' ')
 sips -s format jpeg -s formatOptions 95 libres/palmeras.png --out visor.jpg > /dev/null; ls -la fotos
 B=com.pillopips.carrete; ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
