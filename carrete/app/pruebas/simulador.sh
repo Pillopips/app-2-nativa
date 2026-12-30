@@ -15,6 +15,13 @@ B=com.pillopips.carrete; ID=$(xcrun simctl list devices available | grep -E "iPh
 xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b > /dev/null; xcrun simctl spawn $ID defaults write "Apple Global Domain" AppleLanguages -array es; xcrun simctl spawn $ID defaults write "Apple Global Domain" AppleLocale es_ES; xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/Carrete.app; xcrun simctl privacy $ID grant camera $B || true
 foto() { xcrun simctl io $ID screenshot /tmp/$1.png > /dev/null 2>&1; sips -s format jpeg -s formatOptions 82 --resampleWidth 780 /tmp/$1.png --out sal/$1.jpg > /dev/null; }
 abre() { xcrun simctl terminate $ID $B 2>/dev/null; SIMCTL_CHILD_PRUEBA_FOTOS=$PWD/fotos SIMCTL_CHILD_PRUEBA_VISOR=$PWD/visor.jpg SIMCTL_CHILD_PRUEBA_MODO=$1 SIMCTL_CHILD_PRUEBA_ROLLOS=$2 SIMCTL_CHILD_PRUEBA_FOCAL=$3 SIMCTL_CHILD_PRUEBA_BLANCO=$4 SIMCTL_CHILD_PRUEBA_REDONDO=$5 SIMCTL_CHILD_PRUEBA_OPCIONES=${OPC:--} SIMCTL_CHILD_PRUEBA_VISTA=$VISTA SIMCTL_CHILD_PRUEBA_PAPEL=$PAPEL SIMCTL_CHILD_PRUEBA_PELI=$PELI xcrun simctl launch --stdout=$PWD/sal/$1.log --stderr=$PWD/sal/$1.err $ID $B; }
+# «[repite testX]» en el mensaje: solo esa prueba, muchas veces, con el vigilante de Xcode y sin él, para saber de quién es un cierre
+R=$(git log -1 --format=%s | sed -n 's/.*\[repite \([A-Za-z0-9]*\)\].*/\1/p')
+if [ -n "$R" ]; then
+  export TEST_RUNNER_SALIDA=$PWD/sal TEST_RUNNER_PRUEBA_VISOR=$PWD/visor.jpg TEST_RUNNER_PRUEBA_FOTOS=$PWD/fotos; E=carrete/app/Carrete.xcodeproj/xcshareddata/xcschemes/Carrete.xcscheme
+  repite() { rm -f ~/Library/Logs/DiagnosticReports/Carrete*; perl -e 'alarm 1500; exec @ARGV' xcodebuild test -project carrete/app/Carrete.xcodeproj -scheme Carrete -configuration Debug -destination "platform=iOS Simulator,id=$ID" -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -only-testing:CarreteUI/Zoom/$R -test-iterations $2 > rep.log 2>&1; { echo "== $1"; grep -E "passed|failed|error: " rep.log | cut -c1-200; } >> sal/repite.txt; for c in ~/Library/Logs/DiagnosticReports/Carrete*; do [ -f "$c" ] && python3 carrete/app/pruebas/cierre.py "$c" >> sal/repite.txt; done; }
+  repite "con el vigilante de Xcode" 8; sed -i '' 's/<TestAction/<TestAction disablePerformanceAntipatternChecker = "YES"/' $E; grep -c disablePerformance $E >> sal/repite.txt; repite "sin el vigilante" 14; exit 0
+fi
 abre nada; sleep 8; foto 0-sin-carrete
 abre nuevo; sleep 6; foto 1-nuevo
 abre gasta "portra400:reflex"; for i in $(seq 1 120); do sleep 10; if [ $i = 13 ]; then foto 4-revelando; fi; tail -1 sal/gasta.log | grep -q "$N/$N" && break; done; foto 4-final
