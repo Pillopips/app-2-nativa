@@ -36,6 +36,8 @@ Motor y pruebas: `carrete/motor8/LEEME.md`. Página con las maquetas que aprobó
 - **Lista de 11**, con LomoChrome Purple y Turquoise al final. HP5, Kodak 800 y Ektachrome, retiradas: sus carretes se siguen abriendo.
 - **Velvia** ya no se quema ni pierde los rosas (filtro degradado y tinte propio).
 - **Créditos** en Opciones: obligatorios por la licencia CC BY-SA 4.0. No quitarlos.
+- **Un cierre sin explicar del todo:** en el iPhone simulado, la app se cerró una vez al revelar fotos sueltas (commit ab52887, Xcode 26.3). En el informe no sale nada de la app: es código de Apple, y parece del vigilante de hilos que Xcode añade en las pruebas. Repetido 22 veces (Xcode 26.6), ninguna. Si le pasa en su iPhone, mirar primero ahí. Para repetir una prueba: «[solo prueba] [repite testSuelta]» en el mensaje.
+- Publicada desde ab52887. Lo de después son solo pruebas y notas.
 - **Sin comprobar** (necesita su iPhone): el visor con la cámara de verdad, cuánto calienta, y lo que quedaba de la 0.5 (flash, 0,5, x3 y fotos seguidas).
 
 ## La 0.5 (28-12-2026)
