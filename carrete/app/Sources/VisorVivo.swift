@@ -86,7 +86,7 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
     func captureOutput(_ o: AVCaptureOutput, didOutput s: CMSampleBuffer, from c: AVCaptureConnection) { if let b = CMSampleBufferGetImageBuffer(s) { cuadro(b, mide()) } }
 
     /// El trozo de la imagen que se ve y se revela, en el sensor, que está tumbado: lo mismo que recorta la foto a 3:2.
-    static func zona(_ parte: Double) -> [Float] { let w = min(1, parte), h = min(1, parte) * 8 / 9; return [Float((1 - w) / 2), Float((1 - h) / 2), Float(w), Float(h)] }
+    static func zona(_ parte: Double) -> [Float] { let w = Float(min(1, parte)), h: Float = w * 8 / 9; return [(1 - w) / 2, (1 - h) / 2, w, h] }
     private static func muestra(_ b: CVPixelBuffer, _ a: Ajuste, _ p3: Bool, _ lado: Int) -> (rgb: [Float], w: Int, h: Int)? {
         guard let p = CVPixelBufferGetBaseAddress(b) else { return nil }
         let w = a.angulo == 90 ? lado * 2 / 3 : lado, h = a.angulo == 90 ? lado : lado * 2 / 3
@@ -130,7 +130,7 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
         #if targetEnvironment(simulator)
         cuantas += 1; if cuantas % 20 == 1 { print("VISOR tabla en \(Int((CACurrentMediaTime() - reloj0) * 1000)) ms", a.pelicula); fflush(stdout) }
         #endif
-        guard bien == 1, let x = cubo(t1), let y = cubo(t2), let z = plano(mapa.map { UInt16(min(max(($0 + 6) / 12, 0), 1) * 65535) }, s.w, s.h) else { return }
+        guard bien == 1, let x = cubo(t1), let y = cubo(t2), let z = plano(mapa.map { (v: Float) -> UInt16 in let u: Float = (v + 6) / 12; return UInt16(min(max(u, 0), 1) * 65535) }, s.w, s.h) else { return }
         llave.lock()
         if a.pelicula == _ajuste.pelicula, a.camara == _ajuste.camara { antes = ahora; ahora = Tabla(luz: x, color: y, mapa: z, angulo: Float(a.angulo)); desde = CACurrentMediaTime() }
         llave.unlock()
@@ -204,7 +204,7 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
             guard let b = hueco, CVPixelBufferLockBaseAddress(b, []) == kCVReturnSuccess, let p = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return }
             let fila = CVPixelBufferGetBytesPerRow(b), ancho = min(Double(q.w), Double(q.h) * 0.75), alto = ancho / 0.75, x0 = (Double(q.w) - ancho) / 2, y0 = (Double(q.h) - alto) / 2
             for y in 0..<H { for x in 0..<W { // de pie: u = 1 - y, v = x
-                let i = Int(x0 + (1 - (Double(y) + 0.5) / Double(H)) * ancho), j = Int(y0 + (Double(x) + 0.5) / Double(W) * alto), s = (min(max(j, 0), q.h - 1) * q.w + min(max(i, 0), q.w - 1)) * 3, d = y * fila + x * 4
+                let u: Double = 1 - (Double(y) + 0.5) / Double(H), v: Double = (Double(x) + 0.5) / Double(W), i = min(max(Int(x0 + u * ancho), 0), q.w - 1), j = min(max(Int(y0 + v * alto), 0), q.h - 1), s = (j * q.w + i) * 3, d = y * fila + x * 4
                 p[d] = q.b[s + 2]; p[d + 1] = q.b[s + 1]; p[d + 2] = q.b[s]; p[d + 3] = 255
             } }
             CVPixelBufferUnlockBaseAddress(b, []); self.falsa = b

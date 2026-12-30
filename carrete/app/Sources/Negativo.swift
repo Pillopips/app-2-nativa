@@ -66,12 +66,14 @@ enum CuartoOscuro {
 
     static func colores(_ peli: String, _ k: [Float] = [0.45, 0.45, 0.45]) -> [UIColor] {
         var s = [UInt8](repeating: 0, count: 18); _ = carrete_bordes(peli, k, &s)
-        return (0..<6).map { UIColor(red: CGFloat(s[$0 * 3]) / 255, green: CGFloat(s[$0 * 3 + 1]) / 255, blue: CGFloat(s[$0 * 3 + 2]) / 255, alpha: 1) }
+        let v: [CGFloat] = s.map { CGFloat($0) / 255 }
+        return stride(from: 0, to: 18, by: 3).map { (i: Int) -> UIColor in UIColor(red: v[i], green: v[i + 1], blue: v[i + 2], alpha: 1) }
     }
 
     /// La hoja de contactos: todas las tiras en el mismo papel y con la misma luz de ampliadora, la que pide la foto de en medio.
     static func hoja(_ r: Rollo) -> URL? {
-        let d = Almacen.raiz.appendingPathComponent(r.id.uuidString), marca = r.fotos.map { "\($0.id)\($0.vez ?? 0)\($0.revelada)" }.joined().utf8.reduce(UInt64(5381)) { $0 &* 33 &+ UInt64($1) }
+        let d = Almacen.raiz.appendingPathComponent(r.id.uuidString), firma: String = r.fotos.map { "\($0.id)\($0.vez ?? 0)\($0.revelada)" }.joined()
+        var marca: UInt64 = 5381; for x in firma.utf8 { marca = marca &* 33 &+ UInt64(x) }
         let u = d.appendingPathComponent("hoja-\(marca).jpg")
         if hay(u) { return u }
         for v in (try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] where v.lastPathComponent.hasPrefix("hoja-") { try? FileManager.default.removeItem(at: v) }
@@ -84,14 +86,15 @@ enum CuartoOscuro {
             }
         }
         guard !ks.isEmpty else { return nil }
-        let k = (0..<3).map { c -> Float in ks.map { $0[c] }.sorted()[ks.count / 2] }, col = colores(r.pelicula, k)
+        var k: [Float] = [0, 0, 0]; for c in 0..<3 { let v: [Float] = ks.map { $0[c] }.sorted(); k[c] = v[v.count / 2] }
+        let col = colores(r.pelicula, k)
         let cuadros = r.fotos.map { f -> Tira.Cuadro in
             guard let q = t[f.id] else { return Tira.Cuadro(im: nil, alta: f.alta) }
             var s = [UInt8](repeating: 0, count: q.b.count)
             let bien = carrete_hoja_foto(q.b, Int32(q.w), Int32(q.h), r.pelicula, k, &s) == 1
             return Tira.Cuadro(im: bien ? Luz.imagen(s, q.w, q.h).map { UIImage(cgImage: $0) } : nil, alta: q.h > q.w)
         }
-        let n = Tira.cuantas(cuadros.count), e: CGFloat = 16, m: CGFloat = 6, w = Tira.largo + 2 * m, h = CGFloat(n) * 36 - 1 + 2 * m      // 16 puntos por milímetro
+        let n = Tira.cuantas(cuadros.count), e: CGFloat = 16, m: CGFloat = 6; let w: CGFloat = Tira.largo + 2 * m, h: CGFloat = CGFloat(n) * 36 - 1 + 2 * m      // 16 puntos por milímetro
         let fm = UIGraphicsImageRendererFormat(); fm.scale = 1; fm.opaque = true
         let im = UIGraphicsImageRenderer(size: CGSize(width: w * e, height: h * e), format: fm).image { c in
             let g = c.cgContext

@@ -70,7 +70,8 @@ struct Tiras: View {
         .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { v in
             quieta = true
             let a = agarre ?? CGSize(width: lupa.x, height: lupa.y); agarre = a
-            lupa = CGPoint(x: min(max(a.width + v.translation.width / s, 0), Tira.largo), y: min(max(a.height + v.translation.height / s, 0), alto))
+            let x: CGFloat = a.width + v.translation.width / s, y: CGFloat = a.height + v.translation.height / s
+            lupa = CGPoint(x: min(max(x, 0), Tira.largo), y: min(max(y, 0), alto))
         }.onEnded { v in
             agarre = nil; quieta = false
             if hypot(v.translation.width, v.translation.height) < 5, let f = foto(en: lupa), f.revelada { abre(f) }
@@ -88,7 +89,7 @@ struct Tiras: View {
         withAnimation(.easeOut(duration: 0.2)) { lupa = CGPoint(x: Tira.sitio(k % 3).midX, y: CGFloat(k / 3) * Tira.paso + Tira.alto / 2) }
     }
     private var debajo: [Foto] {
-        var v: [Foto] = []; for (x, y) in [(0.0, 0.0), (-7, 0), (7, 0), (0, -7), (0, 7)] { if let f = foto(en: CGPoint(x: lupa.x + x, y: lupa.y + y)), !v.contains(f) { v.append(f) } }; return v
+        var v: [Foto] = []; let vecinos: [(CGFloat, CGFloat)] = [(0, 0), (-7, 0), (7, 0), (0, -7), (0, 7)]; for (x, y) in vecinos { if let f = foto(en: CGPoint(x: lupa.x + x, y: lupa.y + y)), !v.contains(f) { v.append(f) } }; return v
     }
     private func pinta(_ q: CGContext, _ t: Int, positivo: Bool, _ col: [UIColor]) {
         let fs = Array(r.fotos[(t * 3)..<min(t * 3 + 3, r.fotos.count)]), dia = r.peli.diapositiva
