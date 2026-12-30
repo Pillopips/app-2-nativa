@@ -27,6 +27,8 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
     private let salida = AVCapturePhotoOutput()
     private let cola = DispatchQueue(label: "camara")
     private var disp: AVCaptureDevice?
+    let vivo = Vivo()                             // el carrete en el visor, si se activa en Opciones
+    private var paraVisor: (d: AVCaptureDevice, lente: String, raw: Bool)?      // con la llave: lo lee la cola del visor
     private var tomas: [Int64: Toma] = [:]
     private let llave = NSLock()                  // las tomas se tocan desde la cola de la cámara y desde la de las fotos
     private var portero: AVCapturePhotoOutputReadinessCoordinator?      // dice cuándo cabe otra foto
@@ -51,6 +53,18 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
     @Published var lista = true                   // cabe otra foto ya
     @Published var ocupada = false                // procesando: tardará un poco en admitir otra
     @Published var base = 24.0                    // focal equivalente del iPhone, por el ancho
+
+    override init() { super.init(); vivo.mide = { [weak self] in self?.medida() } }
+    /// Lo que la cámara mide ahora: la luz, y de qué color es el blanco que ha elegido.
+    private func medida() -> Vivo.Medida? {
+        llave.lock(); let q = paraVisor; llave.unlock()
+        guard let (d, lente, raw) = q else { return nil }
+        let t = d.exposureDuration.seconds, i = Double(d.iso), N = Double(d.lensAperture)
+        guard t > 0, i > 0, N > 0 else { return nil }
+        var xy: (Float, Float)?; let g = d.deviceWhiteBalanceGains, m = d.maxWhiteBalanceGain, k = { (v: Float) in min(max(1, v), m) }
+        _ = intenta { let c = d.chromaticityValues(for: .init(redGain: k(g.redGain), greenGain: k(g.greenGain), blueGain: k(g.blueGain))); if c.x > 0.1, c.y > 0.1 { xy = (c.x, c.y) } }
+        return .init(ev: log2(N * N / t) - log2(i / 100) - (d.exposureMode == .custom ? 1 : 0), blanco: xy, p3: d.activeColorSpace == .P3_D65, raw: raw, lente: lente)
+    }
 
     func arranca(focal f: Double) {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -120,7 +134,10 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
             salida.maxPhotoQualityPrioritization = .quality
             seguidas()
         }
+        // la imagen para el visor con carrete: solo si se ha activado. Apagado, todo como siempre
+        if Opciones.visor, vivo.puede { if !sesion.outputs.contains(vivo.salida), sesion.canAddOutput(vivo.salida) { sesion.addOutput(vivo.salida) } } else if sesion.outputs.contains(vivo.salida) { sesion.removeOutput(vivo.salida) }
         sesion.commitConfiguration()
+        llave.lock(); paraVisor = (d, d === ultra ? "ultra" : d === tele ? "tele" : "ancha", !salida.availableRawPhotoPixelFormatTypes.isEmpty); llave.unlock()
         prepara()
         if (try? d.lockForConfiguration()) != nil {
             if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }

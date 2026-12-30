@@ -49,6 +49,7 @@ enum Prueba {
     static var visor: URL? { env["PRUEBA_VISOR"].map { URL(fileURLWithPath: $0) } }
     @MainActor static func monta(carretes: Binding<Bool>, nuevo: Binding<Bool>, ruta: Binding<[UUID]>) async {
         let a = Almacen.shared, modo = env["PRUEBA_MODO"] ?? ""
+        if let o = env["PRUEBA_OPCIONES"] { for k in ["visor", "completo", "soloPapel"] { UserDefaults.standard.set(o.contains(k), forKey: k) } }
         if modo == "gasta" {
             a.rollos.forEach { a.borra($0.id) }
             // PRUEBA_ROLLOS = "gold200:compacta,trix400:reflex": cada uno con todas las fotos
@@ -58,8 +59,8 @@ enum Prueba {
             }
             carretes.wrappedValue = true; if let r = a.rollos.last { ruta.wrappedValue = [r.id] }
         }
-        if modo == "camara" || modo == "carretes" { if a.puesto == nil { a.pon(.de("gold200"), .de("compacta"), 24); if let r = a.puesto { for u in fotos.prefix(3) { if let d = try? Data(contentsOf: u) { a.expon(Traida.foto(d), original: d, en: r.id) } } } } }
-        if modo == "objetivos" { if let r = a.puesto { a.borra(r.id) }; a.pon(.de("cinestill800t"), .de(env["PRUEBA_CAM"] ?? "reflex"), 12) }
+        if modo == "camara" || modo == "carretes" || modo == "suelta" { if a.puesto == nil { a.pon(.de("gold200"), .de("compacta"), 24); if let r = a.puesto { for u in fotos.prefix(3) { if let d = try? Data(contentsOf: u) { a.expon(Traida.foto(d), original: d, en: r.id) } } } } }
+        if modo == "objetivos" { if let r = a.puesto { a.borra(r.id) }; a.pon(.de(env["PRUEBA_PELI"].flatMap { $0.isEmpty ? nil : $0 } ?? "cinestill800t"), .de(env["PRUEBA_CAM"] ?? "reflex"), 12) }
         if modo == "blancos" { // el mismo RAW con el blanco de la foto, el de antes y el del sol
             for u in fotos where u.pathExtension == "dng" { var f = Foto(); f.raw = true
                 if let e = Luz.abre(u, f, lado: 900), let d = Luz.digital(e, lado: 900) { _ = Luz.guarda(d, Almacen.raiz.appendingPathComponent("blanco-\(env["PRUEBA_BLANCO"] ?? "sol")-\(u.deletingPathExtension().lastPathComponent).jpg"), calidad: 0.9) }
@@ -67,7 +68,7 @@ enum Prueba {
             print("BLANCOS LISTOS"); fflush(stdout)
         }
         if modo == "nuevo" { nuevo.wrappedValue = true }
-        if modo == "carretes" { carretes.wrappedValue = true }
+        if modo == "carretes" || modo == "suelta" { carretes.wrappedValue = true }
         if modo == "copias", let r = a.rollos.last(where: \.listo) { ruta.wrappedValue = [r.id]; carretes.wrappedValue = true }
         if modo == "reflejos" { // la foto con más círculos de luz: se pide la copia sin ellos
             let t = a.rollos.filter(\.listo).flatMap { r in r.fotos.map { (r.id, $0) } }; print("REFLEJOS", t.map { String(format: "%.3f", $0.1.reflejos ?? -1) })
@@ -79,6 +80,15 @@ enum Prueba {
                 while a.rollo(r)?.fotos.first(where: { $0.id == f.id })?.rehacer == true { try? await Task.sleep(for: .seconds(1)) }
                 try? FileManager.default.copyItem(at: Almacen.archivo(r, f.id, "jpg"), to: Almacen.raiz.appendingPathComponent("sin-reflejos.jpg")); print("REFLEJOS QUITADOS"); fflush(stdout)
             }
+        }
+        if modo == "luz", let r = a.rollos.last(where: \.listo), let f = r.fotos.first(where: \.revelada) { // otra copia con más luz, y en papel
+            a.cambia(r.id, f.id) { $0.papel = r.peli.papeles.first?.id }; a.luz(r.id, f.id, 1.5); abre = f.id; ruta.wrappedValue = [r.id]; carretes.wrappedValue = true
+            while a.rollo(r.id)?.fotos.first(where: { $0.id == f.id })?.rehacer == true { try? await Task.sleep(for: .seconds(1)) }
+            print("LUZ HECHA", a.rollo(r.id)?.fotos.first { $0.id == f.id }.map { "\($0.luz ?? 0) papel \($0.papel ?? "-") existe \(FileManager.default.fileExists(atPath: Almacen.visible(r.id, $0).path)) \(Almacen.visible(r.id, $0).lastPathComponent.suffix(20))" } ?? "?"); fflush(stdout)
+        }
+        if modo == "cuarto", let r = a.rollos.last(where: \.listo) { // todos los papeles, negativos y la hoja, con su tiempo
+            for f in r.fotos.prefix(3) { for p in r.peli.papeles { let h = Date(); let b = await CuartoOscuro.hazlo { CuartoOscuro.papel(r, f, p.id) }; print("PAPEL", p.id, b, String(format: "%.2f s", Date().timeIntervalSince(h))) }; let h = Date(); print("NEGATIVO", await CuartoOscuro.hazlo { CuartoOscuro.negativo(r, f) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h)), "tintes", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "tintes.jpg")).count) ?? 0, "copia", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "jpg")).count) ?? 0) }
+            let h = Date(); print("HOJA", await CuartoOscuro.hazlo { CuartoOscuro.hoja(r) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h))); print("CUARTO LISTO"); fflush(stdout)
         }
         if modo == "original", let r = a.rollos.last(where: \.listo) { // la original que iría a Fotos
             for f in r.fotos { let t = Almacen.raiz.appendingPathComponent("original-\(f.id).jpg"), h = Date(); print("ORIGINAL", Luz.original(Almacen.archivo(r.id, f.id, "orig"), f, a: t), Date().timeIntervalSince(h), (try? Data(contentsOf: t).count) ?? 0) }; print("ORIGINALES LISTAS"); fflush(stdout)

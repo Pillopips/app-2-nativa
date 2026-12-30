@@ -17,6 +17,7 @@ struct PantallaCamara: View {
     @State private var focal = 24.0
     @State private var redondo = false           // el 0,5 en círculo, de ojo de pez
     @AppStorage("x3") private var conX3 = false
+    @AppStorage("visor") private var conCarrete = false      // ver el carrete antes de disparar
     @State private var pinza: Double?            // focal al empezar a mover el zoom
     @GestureState private var pellizco = false
     @GestureState private var arrastre = false
@@ -114,6 +115,7 @@ struct PantallaCamara: View {
                 let k = min(1, ojo.base / focal), s = 1.125 * t.width / k
                 Color.clear.frame(width: t.width, height: t.height).overlay { Previa(sesion: ojo.sesion, boton: dispara).frame(width: s, height: s * 4 / 3) }.allowsHitTesting(false)
                     .opacity(ojo.sinCamara ? 0 : 1)
+                if conCarrete { conElCarrete(r, t, k) }
                 if redondo { circulo(t) } else { marcas(t) }
                 if let foco { RoundedRectangle(cornerRadius: 2).stroke(.white, lineWidth: 1.5).frame(width: 62, height: 62).position(foco) }
                 if ojo.denegado { Text("Carrete no puede usar la cámara. Dale permiso en Ajustes, Carrete, Cámara.").font(.system(size: 16)).multilineTextAlignment(.center).padding(28) }
@@ -127,6 +129,10 @@ struct PantallaCamara: View {
         .foregroundStyle(.white)
         .frame(width: t.width, height: t.height).clipShape(RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
         .onTapGesture { p in toca(p, t) }
+    }
+    private func conElCarrete(_ r: Rollo, _ t: CGSize, _ parte: Double) -> some View {
+        let a = Vivo.Ajuste(pelicula: r.pelicula, camara: r.camara, focal: focal, comp: r.cam.enfoca ? comp : 0, angulo: post.angulo, parte: parte, redondo: redondo)
+        return VisorConCarrete(vivo: ojo.vivo, ajuste: a).frame(width: t.width, height: t.height).allowsHitTesting(false)
     }
     /// Zoom a cualquier milímetro, pellizcando o arrastrando por los botones. Da la misma foto que tocar el número.
     private func varia(_ veces: Double) {
@@ -263,6 +269,7 @@ struct PantallaCamara: View {
         UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
         withAnimation(.linear(duration: 0.03)) { tapado = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { withAnimation(.linear(duration: 0.05)) { tapado = false } }
+        if conCarrete, !redondo { ojo.vivo.apunta(f.id) }
         ojo.dispara(flash: flash && r.cam.flash, foto: f, angulo: post.angulo) { d, g in
             alm.expon(aparte: g, original: d, en: r.id) { bien in
                 withAnimation { ojo.llego() }
@@ -283,6 +290,13 @@ struct PantallaCamara: View {
         }
         if let r = alm.puesto, r.quedan == 0 { acabado = r.id }
     }
+}
+
+/// El visor con el carrete puesto, encima del de siempre: si algo falla, se ve el de debajo.
+private struct VisorConCarrete: View {
+    @ObservedObject var vivo: Vivo
+    let ajuste: Vivo.Ajuste
+    var body: some View { VistaViva(vivo: vivo, ajuste: ajuste).opacity(vivo.listo ? 1 : 0).animation(.easeOut(duration: 0.15), value: vivo.listo).accessibilityElement().accessibilityLabel("Visor con el carrete").accessibilityIdentifier(vivo.listo ? "vivo" : "vivo-espera") }
 }
 
 /// Una foto que ya existía: se lee de ella la luz que había y si es RAW.

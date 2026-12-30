@@ -12,21 +12,45 @@ struct Pelicula: Identifiable, Hashable {
         .init(id: "gold200", nombre: "Kodak Gold 200", corto: "Gold", iso: 200, dice: "Cálida y de verano. Para sol y tardes largas.", fondo: .hex(0xE3A72F), franja: .hex(0x9A3B1E), letra: .hex(0x2A1708)),
         .init(id: "portra400", nombre: "Kodak Portra 400", corto: "Portra", iso: 400, dice: "Suave, con la piel natural. Para retratos y para casi todo.", fondo: .hex(0xCDB9A6), franja: .hex(0x6C4B6E), letra: .hex(0x2B1D2C)),
         .init(id: "ultramax400", nombre: "Kodak UltraMax 400", corto: "UltraMax", iso: 400, dice: "Color vivo y grano a la vista. La de los viajes y las fiestas.", fondo: .hex(0x2F6FA8), franja: .hex(0xF0B93A), letra: .white),
-        .init(id: "ektar100", nombre: "Kodak Ektar 100", corto: "Ektar", iso: 100, dice: "La de grano más fino en color. Rojos y azules fuertes; pide mucha luz.", fondo: .hex(0xC2412A), franja: .hex(0xF3E3CC), letra: .white),
         .init(id: "superia400", nombre: "Fujifilm Superia 400", corto: "Superia", iso: 400, dice: "Verdes marcados y sombras frescas.", fondo: .hex(0x2E7D55), franja: .hex(0xE9E4D4), letra: .white),
+        .init(id: "ektar100", nombre: "Kodak Ektar 100", corto: "Ektar", iso: 100, dice: "La de grano más fino en color. Rojos y azules fuertes; pide mucha luz.", fondo: .hex(0xC2412A), franja: .hex(0xF3E3CC), letra: .white),
         .init(id: "cinestill800t", nombre: "CineStill 800T", corto: "800T", iso: 800, dice: "Para la noche. Las luces sacan un halo rojo; de día sale azul.", fondo: .hex(0x1D2D4A), franja: .hex(0xD4362B), letra: .white),
         .init(id: "trix400", nombre: "Kodak Tri-X 400", corto: "Tri-X", iso: 400, dice: "Blanco y negro de reportaje, con grano y carácter.", fondo: .hex(0x2B2B2A), franja: .hex(0xB9B08A), letra: .white),
-        .init(id: "hp5plus400", nombre: "Ilford HP5 Plus", corto: "HP5", iso: 400, dice: "Blanco y negro más suave, con muchos grises.", fondo: .hex(0xE8E8E4), franja: .hex(0x4A4A48), letra: .hex(0x161616)),
         .init(id: "kodachrome64", nombre: "Kodak Kodachrome 64", corto: "Kodachrome", iso: 64, dice: "La diapositiva clásica de revista. Rojos profundos, sombras duras.", fondo: .hex(0x8E2A22), franja: .hex(0xE8C27A), letra: .white),
         .init(id: "velvia50", nombre: "Fujifilm Velvia 50", corto: "Velvia", iso: 50, dice: "Diapositiva de paisaje, muy saturada. Perdona poco.", fondo: .hex(0x4B2E6B), franja: .hex(0x7FBF8E), letra: .white),
-        .init(id: "ektachromee100", nombre: "Kodak Ektachrome E100", corto: "E100", iso: 100, dice: "Diapositiva limpia y fresca, con blancos blancos.", fondo: .hex(0x7FA7C9), franja: .hex(0x1C3A5E), letra: .hex(0x0E2136)),
-        .init(id: "kodak800", nombre: "Kodak 800 de desechable", corto: "800", iso: 800, dice: "La que venía dentro de las cámaras de usar y tirar.", fondo: .hex(0xEFC53B), franja: .hex(0x1B1B1B), letra: .hex(0x1B1B1B)),
+        .init(id: "lomochromepurple", nombre: "LomoChrome Purple", corto: "Purple", iso: 400, dice: "Experimental. Los verdes salen morados y el cielo, verde agua.", fondo: .hex(0x6A3C8C), franja: .hex(0xF2C14E), letra: .white),
+        .init(id: "lomochrometurquoise", nombre: "LomoChrome Turquoise", corto: "Turquoise", iso: 400, dice: "Experimental. El cielo sale naranja y la piel, azul.", fondo: .hex(0x1F9AA0), franja: .hex(0xF07E3A), letra: .white),
     ]
     /// Ya no se pueden poner, pero los carretes que se hicieron con ellas siguen abriéndose y revelándose.
     static let retiradas: [Pelicula] = [
         .init(id: "fuji400", nombre: "Fujifilm 400", corto: "Fuji", iso: 400, dice: "", fondo: .hex(0x8DB596), franja: .hex(0x1F4D3A), letra: .hex(0x10291E)),
+        .init(id: "hp5plus400", nombre: "Ilford HP5 Plus", corto: "HP5", iso: 400, dice: "Blanco y negro más suave, con muchos grises.", fondo: .hex(0xE8E8E4), franja: .hex(0x4A4A48), letra: .hex(0x161616)),
+        .init(id: "ektachromee100", nombre: "Kodak Ektachrome E100", corto: "E100", iso: 100, dice: "Diapositiva limpia y fresca, con blancos blancos.", fondo: .hex(0x7FA7C9), franja: .hex(0x1C3A5E), letra: .hex(0x0E2136)),
+        .init(id: "kodak800", nombre: "Kodak 800 de desechable", corto: "800", iso: 800, dice: "La que venía dentro de las cámaras de usar y tirar.", fondo: .hex(0xEFC53B), franja: .hex(0x1B1B1B), letra: .hex(0x1B1B1B)),
     ]
+    /// Diapositiva: no hay negativo, así que tampoco copia en papel.
+    var diapositiva: Bool { ["kodachrome64", "velvia50", "ektachromee100"].contains(id) }
+    var papeles: [Papel] { diapositiva ? [] : ["trix400", "hp5plus400"].contains(id) ? Papel.grises : Papel.color }
     static func de(_ id: String) -> Pelicula { (todas + retiradas).first { $0.id == id } ?? todas[0] }
+}
+
+// MARK: - Papeles
+
+struct Papel: Identifiable, Hashable {
+    let id: String, arriba: String, abajo: String, dice: String
+    var nombre: String { arriba + " " + abajo }
+    static let color: [Papel] = [
+        .init(id: "kodak_portra", arriba: "Kodak", abajo: "Portra", dice: "El más suave: menos contraste y piel más suave."),
+        .init(id: "fuji_crystal", arriba: "Fuji", abajo: "Crystal", dice: "Algo más de contraste que el Kodak Portra."),
+        .init(id: "kodak_premier", arriba: "Kodak", abajo: "Premier", dice: "Cielos hacia el turquesa y tonos cálidos más intensos."),
+        .init(id: "kodak_2393", arriba: "Kodak", abajo: "2393", dice: "El de las copias de cine: rojos anaranjados y blancos algo cremosos."),
+    ]
+    static let grises: [Papel] = [
+        .init(id: "ilford_suave", arriba: "Ilford", abajo: "suave", dice: "Muchos grises y negros flojos."),
+        .init(id: "ilford_normal", arriba: "Ilford", abajo: "normal", dice: "Algo más de contraste que el suave."),
+        .init(id: "ilford_duro", arriba: "Ilford", abajo: "duro", dice: "El de más contraste de los tres."),
+    ]
+    static func de(_ id: String?) -> Papel? { (color + grises).first { $0.id == id } }
 }
 
 // MARK: - Lo que se elige en Opciones
@@ -34,6 +58,9 @@ struct Pelicula: Identifiable, Hashable {
 enum Original: String, CaseIterable { case foto, raw, no }
 enum Opciones {
     static var x3: Bool { UserDefaults.standard.bool(forKey: "x3") }
+    static var visor: Bool { UserDefaults.standard.bool(forKey: "visor") }              // ver el carrete antes de disparar
+    static var completo: Bool { UserDefaults.standard.bool(forKey: "completo") }        // el carrete terminado: copias, negativos y hoja
+    static var soloPapel: Bool { UserDefaults.standard.bool(forKey: "soloPapel") }      // a Fotos, solo la del papel. De serie van las dos
     static var original: Original { Original(rawValue: UserDefaults.standard.string(forKey: "original") ?? "") ?? .foto }
 }
 
@@ -91,6 +118,11 @@ struct Foto: Codable, Identifiable, Hashable {
     var intentos = 0
     var enFotos = false
     var ficha = ""
+    var luz: Double?                // más o menos luz pedida al revelar, de -2 a +2
+    var papel: String?              // el papel elegido. La copia sin papel no se toca nunca
+    var papelEnFotos: String?       // el papel de la copia que ya está en Fotos
+    /// Ya está en Fotos todo lo que tiene que estar.
+    var guardada: Bool { guard let papel else { return enFotos }; return papelEnFotos == papel && (Opciones.soloPapel || enFotos) }
 }
 
 struct Rollo: Codable, Identifiable, Hashable {
@@ -99,6 +131,7 @@ struct Rollo: Codable, Identifiable, Hashable {
     var fecha = Date()
     var fotos: [Foto] = []
     var cerrado = false             // rebobinado: a revelar
+    var suelto: Bool?               // no es un carrete: fotos de la galería reveladas aparte
     var peli: Pelicula { .de(pelicula) }
     var cam: Camara { .de(camara) }
     var quedan: Int { max(0, total - fotos.count) }
@@ -128,6 +161,17 @@ final class Almacen: ObservableObject {
     func rollo(_ id: UUID) -> Rollo? { rollos.first { $0.id == id } }
     nonisolated static func archivo(_ r: UUID, _ f: UUID, _ que: String) -> URL { raiz.appendingPathComponent(r.uuidString).appendingPathComponent(f.uuidString + "." + que) }
 
+    /// Lo que se enseña y se guarda: la copia en su papel o, si no tiene, la de siempre.
+    nonisolated static func visible(_ r: UUID, _ f: Foto) -> URL { if let p = f.papel { let u = archivo(r, f.id, p + ".jpg"); if FileManager.default.fileExists(atPath: u.path) { return u } }; return archivo(r, f.id, "jpg") }
+
+    /// Fotos de la galería, reveladas aparte: no gastan el carrete que haya puesto.
+    func sueltas(_ p: Pelicula, _ c: Camara, _ fs: [(Foto, URL)]) -> UUID? {
+        var r = Rollo(pelicula: p.id, camara: c.id, total: fs.count); r.suelto = true; r.cerrado = true
+        let d = Self.raiz.appendingPathComponent(r.id.uuidString); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        for (f, u) in fs { var g = f; g.id = UUID(); g.semilla = Int.random(in: 1...999_999); if (try? FileManager.default.copyItem(at: u, to: Self.archivo(r.id, g.id, "orig"))) != nil { r.fotos.append(g) } }
+        guard !r.fotos.isEmpty else { try? FileManager.default.removeItem(at: d); return nil }
+        rollos.insert(r, at: 0); guarda(); Laboratorio.shared.sigue(); return r.id
+    }
     func pon(_ p: Pelicula, _ c: Camara, _ n: Int) {
         guard puesto == nil else { return }
         let r = Rollo(pelicula: p.id, camara: c.id, total: n)
@@ -170,6 +214,8 @@ final class Almacen: ObservableObject {
     }
     /// Hace otra copia del mismo negativo, con los mismos cristales, con o sin los círculos de luz. La que hay se queda hasta que salga la nueva.
     func reflejos(_ r: UUID, _ f: UUID, quitar: Bool) { cambia(r, f) { $0.sinReflejos = quitar; $0.rehacer = true; $0.intentos = 0 }; Laboratorio.shared.sigue() }
+    /// Otra copia del mismo negativo con más o menos luz.
+    func luz(_ r: UUID, _ f: UUID, _ x: Double) { cambia(r, f) { $0.luz = x == 0 ? nil : x; $0.rehacer = true; $0.intentos = 0 }; Laboratorio.shared.sigue() }
     func hayOriginal(_ r: UUID, _ f: UUID) -> Bool { FileManager.default.fileExists(atPath: Self.archivo(r, f, "orig").path) }
     func hayNueva() { vuelta += 1 }
     func borra(_ id: UUID) {
@@ -183,7 +229,7 @@ final class Almacen: ObservableObject {
     func borraOriginales(_ r: Rollo) { for f in r.fotos { try? FileManager.default.removeItem(at: Self.archivo(r.id, f.id, "orig")) }; vuelta += 1 }
     func otraVez(_ id: UUID) {
         guard let i = rollos.firstIndex(where: { $0.id == id }) else { return }
-        for j in rollos[i].fotos.indices { rollos[i].fotos[j].rehacer = nil; rollos[i].fotos[j].revelada = false; rollos[i].fotos[j].fallo = false; rollos[i].fotos[j].intentos = 0; rollos[i].fotos[j].enFotos = false }
+        for j in rollos[i].fotos.indices { rollos[i].fotos[j].rehacer = nil; rollos[i].fotos[j].revelada = false; rollos[i].fotos[j].fallo = false; rollos[i].fotos[j].intentos = 0; rollos[i].fotos[j].enFotos = false; rollos[i].fotos[j].papelEnFotos = nil }
         guarda(); Laboratorio.shared.sigue()
     }
 }
