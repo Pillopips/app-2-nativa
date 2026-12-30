@@ -84,7 +84,7 @@ final class Zoom: XCTestCase {
         let l = a.descendants(matching: .any)["lupa"]; XCTAssert(l.exists); let antes = l.frame.midX, y = l.frame.midY; print("ZOOM lupa", l.label)
         let q = l.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); q.press(forDuration: 0.1, thenDragTo: q.withOffset(CGVector(dx: -90, dy: 60))); sleep(2)
         print("ZOOM lupa, de", Int(antes), Int(y), "a", Int(l.frame.midX), Int(l.frame.midY), l.label); XCTAssertGreaterThan(hypot(l.frame.midX - antes, l.frame.midY - y), 20, "la lupa no se mueve"); captura("21-lupa-movida"); let donde = l.label
-        l.tap(); sleep(2); XCTAssert(a.buttons["Sin papel"].exists, "la lupa no abre la foto"); let n = donde.split(separator: " ").last ?? "?"; XCTAssert(a.staticTexts["\(n) de 9"].exists, "abre otra foto que no es la \(n)"); a.buttons["Cerrar"].firstMatch.tap(); sleep(1)
+        l.tap(); sleep(2); XCTAssert(a.buttons["Sin papel"].exists, "la lupa no abre la foto"); let cual = donde.split(separator: " ").last.map(String.init) ?? "?"; XCTAssert(a.staticTexts["\(cual) de 9"].exists, "abre otra foto que no es la \(cual)"); a.buttons["Cerrar"].firstMatch.tap(); sleep(1)
         a.buttons["Hoja"].tap(); XCTAssert(a.buttons["Guardar la hoja en Fotos"].waitForExistence(timeout: 90), "no sale la hoja"); sleep(2); captura("21-hoja"); print("ZOOM terminado: bien")
     }
     /// Papeles y luz en una foto.
