@@ -41,6 +41,7 @@ jobs:
         if: "!contains(github.event.head_commit.message, '[solo prueba]')"
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
+          grep -q 'TEST SUCCEEDED' sal/zoom.txt || { echo 'Las pruebas no pasan: no se publica' | tee -a sal/compila.txt; exit 1; }
           V=$(grep -m1 MARKETING_VERSION carrete/app/project.yml | sed 's/.*"\(.*\)".*/\1/')
           gh release delete carrete-latest -y --cleanup-tag || true; sleep 3
           gh release create carrete-latest Carrete.ipa --target "$GITHUB_SHA" --prerelease --latest=false -t "Carrete $V (de prueba)" -n "Cámara de película virtual. Compilada desde $(git rev-parse --short HEAD). Se instala con Sideloadly." && echo "IPA $V publicada" >> sal/compila.txt

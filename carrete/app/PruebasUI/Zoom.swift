@@ -97,7 +97,7 @@ final class Zoom: XCTestCase {
     /// Una foto de la galería, sin gastar carrete.
     func testSuelta() {
         let a = lanza(["PRUEBA_MODO": "suelta", "PRUEBA_OPCIONES": "-"]); XCTAssert(a.images["boceto"].waitForExistence(timeout: 90), "no sale la prueba"); sleep(20); captura("23-suelta")
-        let tri = a.buttons["Kodak Tri-X 400"].firstMatch; for _ in 0..<4 where !tri.isHittable { let q = a.buttons["Compacta"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: -1.6)); q.press(forDuration: 0.05, thenDragTo: q.withOffset(CGVector(dx: -110, dy: 0))); sleep(1) }; tri.tap(); a.buttons["Réflex"].tap(); sleep(6); captura("23-suelta-trix"); a.buttons["Revelar con Tri-X"].tap(); sleep(6); captura("23-suelta-revelando"); XCTAssert(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Revelando'")).firstMatch.waitForExistence(timeout: 20), "no se revela")
+        let tri = a.buttons["Kodak Tri-X 400"].firstMatch; for _ in 0..<6 where tri.frame.maxX > a.frame.width - 10 { let q = a.buttons["Compacta"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: -1.6)); q.press(forDuration: 0.05, thenDragTo: q.withOffset(CGVector(dx: -110, dy: 0))); sleep(1) }; tri.tap(); a.buttons["Réflex"].tap(); sleep(6); captura("23-suelta-trix"); a.buttons["Revelar con Tri-X"].tap(); sleep(6); captura("23-suelta-revelando"); XCTAssert(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Revelando'")).firstMatch.waitForExistence(timeout: 20), "no se revela")
         a.buttons["Carretes"].firstMatch.tap(); sleep(1); captura("23-carretes-suelta"); XCTAssert(a.staticTexts["Fotos sueltas"].exists); print("ZOOM suelta: bien")
     }
 }
