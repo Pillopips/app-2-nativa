@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   app:
-    # a veces GitHub no tiene Macs libres de un tipo: se pide en los dos y basta con que salga uno
+    # a veces GitHub no tiene Macs libres de un tipo: se pide en los dos y basta con que salga uno. Si a los 15 minutos no hay ninguno, los cancela él: volver a subir
     strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-15] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
