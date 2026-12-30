@@ -2,7 +2,7 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (28-12-2026): la 0.5**, con el visto bueno del usuario («dale»). Se espera a que la pruebe. Lo que cambia, más abajo.
+**Ahora (30-12-2026): la 0.6**, con el visto bueno del usuario. Se espera a que la pruebe. Lo que cambia, más abajo.
 
 **NORMA (la dio él, enfadado):** no tocar la app ni subir ni publicar una versión nueva sin que lo confirme. Mientras pregunta o comenta, seguir hablando.
 
@@ -20,9 +20,23 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - 27 carretes más revelados y comparados con los 13 de la app.
 
 ## Pendiente
-- Lo pidió el 27-12-2026, para después del estudio: pasar por la simulación una foto ya hecha de la fototeca sin gastar carrete. (Con un carrete puesto ya se puede, con el botón de añadir fotos.)
+- El desenfoque más abierto de la réflex, la Phoenix y cambiar la Superia: probados y descartados por él. No volver a proponerlos.
 - **Flash:** el arreglo solo se ha probado con flash simulado. Hay que verlo en su iPhone.
 - Para leer una prueba suya: `exiftool` sobre el archivo (el comentario lleva versión, enfoque, distancias, luz, flash, redondo y reflejos).
+
+## La 0.6 (30-12-2026)
+Motor y pruebas: `carrete/motor8/LEEME.md`. Página con las maquetas que aprobó: https://claude.ai/artifact/Rn6r7AormCPybhgg1KViJt
+- **El carrete en el visor** (`VisorVivo.swift`, `visor.hpp`), en Opciones y apagado de serie. Va encima del visor de siempre: si algo falla, se ve el de debajo. Cuatro veces por segundo se revela un fotograma de 180 puntos y sale una tabla de color y un mapa de luz; la gráfica los aplica a cada imagen.
+  - Se afina solo (`Afinado`): el fotograma del disparo contra la luz del RAW. Se guarda en el teléfono, una medida por lente, y se puede borrar en Opciones. **Hay que verlo en su iPhone**: aquí se midió con la foto de Apple, no con vídeo.
+- **Papel** (`papel.hpp`, `Negativo.swift`): Kodak Portra, Fuji Crystal, Kodak Premier y Kodak 2393; en blanco y negro, Ilford suave, normal y duro. Se elige debajo de la foto. La copia sin papel no se toca nunca. A Fotos van las dos (se cambia en Opciones). En diapositivas no sale.
+- **Carrete terminado** (`PantallaTiras.swift`): solo copias o completo (copias, negativos con lupa y hoja), en Opciones. En diapositivas, tiras en positivo y sin hoja.
+- Al revelar se guarda el negativo (`tintes.jpg`, 1 MB). Los carretes de antes no lo tienen: se saca de la copia.
+- **Luz de +2 a −2 al revelar** (`Foto.luz`): en la foto, con prueba rápida, y luego se hace la copia. Necesita la original.
+- **Revelar fotos de la galería** sin gastar carrete (`PantallaSuelta.swift`): salen en «Fotos sueltas» (`Rollo.suelto`).
+- **Lista de 11**, con LomoChrome Purple y Turquoise al final. HP5, Kodak 800 y Ektachrome, retiradas: sus carretes se siguen abriendo.
+- **Velvia** ya no se quema ni pierde los rosas (filtro degradado y tinte propio).
+- **Créditos** en Opciones: obligatorios por la licencia CC BY-SA 4.0. No quitarlos.
+- **Sin comprobar** (necesita su iPhone): el visor con la cámara de verdad, cuánto calienta, y lo que quedaba de la 0.5 (flash, 0,5, x3 y fotos seguidas).
 
 ## La 0.5 (28-12-2026)
 Salió de 28 fotos suyas y de sus comentarios carrete a carrete. Su favorito es el Tri-X: **no tocar Tri-X ni HP5**.

@@ -117,11 +117,11 @@ struct PantallaFoto: View {
     private func mandoLuz(_ r: Rollo, _ f: Foto) -> some View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
-                Button { luz = max(-2, luz - 0.5) } label: { Image(systemName: "minus").frame(width: 48, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Menos luz")
+                Button { luz = max(-2, luz - 0.5) } label: { Image(systemName: "minus").frame(width: 48, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Menos luz").accessibilityIdentifier("luz-menos")
                 HStack(spacing: 0) { ForEach(-4...4, id: \.self) { i in
                     Capsule().fill(Double(i) / 2 == luz ? Color.white : .white.opacity(0.35)).frame(width: Double(i) / 2 == luz ? 3 : 1.5, height: i % 2 == 0 ? 18 : 10).frame(maxWidth: .infinity)
                 } }
-                Button { luz = min(2, luz + 0.5) } label: { Image(systemName: "plus").frame(width: 48, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Más luz")
+                Button { luz = min(2, luz + 0.5) } label: { Image(systemName: "plus").frame(width: 48, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Más luz").accessibilityIdentifier("luz-mas")
                 Text(Self.pasos(luz)).font(.system(size: 17, weight: .semibold)).monospacedDigit().frame(width: 44, alignment: .trailing).accessibilityIdentifier("pasos")
             }.buttonStyle(.plain).font(.system(size: 17, weight: .medium))
             HStack(spacing: 10) {

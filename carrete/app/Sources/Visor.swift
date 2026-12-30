@@ -135,7 +135,7 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
             seguidas()
         }
         // la imagen para el visor con carrete: solo si se ha activado. Apagado, todo como siempre
-        if Opciones.visor, vivo.puede { if !sesion.outputs.contains(vivo.salida), sesion.canAddOutput(vivo.salida) { sesion.addOutput(vivo.salida) } } else if sesion.outputs.contains(vivo.salida) { sesion.removeOutput(vivo.salida) }
+        if Opciones.visor, vivo.enciende() { if !sesion.outputs.contains(vivo.salida), sesion.canAddOutput(vivo.salida) { sesion.addOutput(vivo.salida) } } else if sesion.outputs.contains(vivo.salida) { sesion.removeOutput(vivo.salida) }
         sesion.commitConfiguration()
         llave.lock(); paraVisor = (d, d === ultra ? "ultra" : d === tele ? "tele" : "ancha", !salida.availableRawPhotoPixelFormatTypes.isEmpty); llave.unlock()
         prepara()

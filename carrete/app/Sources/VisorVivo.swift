@@ -53,9 +53,9 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
     private var pedidos: MTLCommandQueue?, pinta: MTLRenderPipelineState?, cacheT: CVMetalTextureCache?, propia: MTLTexture?
     private static let N = 33
 
-    override init() {
-        super.init()
-        guard let gpu else { return }
+    /// La gráfica y sus tablas se preparan la primera vez que hacen falta: con el visor apagado no cuesta nada.
+    func enciende() -> Bool {
+        guard pinta == nil, let gpu else { return pinta != nil }
         capa.device = gpu; capa.pixelFormat = .bgra8Unorm; capa.framebufferOnly = true; capa.colorspace = CGColorSpace(name: CGColorSpace.sRGB); capa.isOpaque = true; capa.maximumDrawableCount = 3
         pedidos = gpu.makeCommandQueue(); CVMetalTextureCacheCreate(nil, nil, gpu, nil, &cacheT)
         do {
@@ -68,8 +68,8 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
         // fotogramas del tamaño de la pantalla, no los de 12 MP de la foto
         if let e = intenta({ self.salida.automaticallyConfiguresOutputBufferDimensions = false; self.salida.deliversPreviewSizedOutputBuffers = true }) { print("VISOR", e) }
         salida.setSampleBufferDelegate(self, queue: cola)
+        return pinta != nil
     }
-    var puede: Bool { pinta != nil }
 
     var ajuste: Ajuste {
         get { llave.lock(); defer { llave.unlock() }; return _ajuste }
@@ -118,7 +118,7 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
     }
 
     private func calcula(_ s: (rgb: [Float], w: Int, h: Int), _ cara: (rgb: [Float], w: Int, h: Int)?, _ m: Medida, _ a: Ajuste) {
-        _ = Laboratorio.shared
+        _ = Laboratorio.shared; let reloj0 = CACurrentMediaTime(); _ = reloj0
         defer { llave.lock(); haciendo = false; llave.unlock() }
         if let q = cara { caras = Luz.digital(Luz.Escena(rgb: q.rgb, w: q.w, h: q.h), lado: max(q.w, q.h)).flatMap { Gente.busca($0, recorte: false).peso(alta: q.h > q.w) } }      // la copia también se hace para la cara
         let N = Self.N, bl = Self.blanco(m); var c = Afinado.cocina(m.lente), luz = s.rgb
@@ -127,6 +127,9 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
         carrete_tabla_luz(&c, bl, medio, m.p3 ? 1 : 0, Int32(N), &t1)
         var k = CarreteAjustes(ev: Float(m.ev), comp: Float(a.comp), claro: 0, foco_x: 0.5, foco_y: 0.5, semilla: 3, noche: !m.raw && m.ev < 8 ? 1 : 0, liso: 1, lado: 180, polvo: 0, focal: a.redondo ? 0 : Float(max(24, a.focal)), foco_q: 0, sin_azar: 1, sin_reflejos: 0, con_tintes: 0)
         let bien = con(caras?.m) { carrete_tabla(luz, Int32(s.w), Int32(s.h), $0, Int32(caras?.w ?? 0), Int32(caras?.h ?? 0), a.redondo ? "pez" : a.camara, a.pelicula, &k, Int32(N), &t2, &mapa) }
+        #if targetEnvironment(simulator)
+        cuantas += 1; if cuantas % 20 == 1 { print("VISOR tabla en \(Int((CACurrentMediaTime() - reloj0) * 1000)) ms", a.pelicula); fflush(stdout) }
+        #endif
         guard bien == 1, let x = cubo(t1), let y = cubo(t2), let z = plano(mapa.map { UInt16(min(max(($0 + 6) / 12, 0), 1) * 65535) }, s.w, s.h) else { return }
         llave.lock()
         if a.pelicula == _ajuste.pelicula, a.camara == _ajuste.camara { antes = ahora; ahora = Tabla(luz: x, color: y, mapa: z, angulo: Float(a.angulo)); desde = CACurrentMediaTime() }
@@ -191,11 +194,11 @@ final class Vivo: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuff
 
     #if targetEnvironment(simulator)
     // el simulador no tiene cámara: una foto hace de imagen, tumbada como el sensor
-    private var reloj: DispatchSourceTimer?, falsa: CVPixelBuffer?
+    private var reloj: DispatchSourceTimer?, falsa: CVPixelBuffer?, cuantas = 0
     func finge(_ u: URL) {
         guard reloj == nil else { return }
         cola.async {
-            guard let q = CuartoOscuro.lee(u, lado: 1400) else { return }
+            guard self.enciende(), let q = CuartoOscuro.lee(u, lado: 1400) else { return }
             let W = 960, H = 720; var hueco: CVPixelBuffer?
             CVPixelBufferCreate(nil, W, H, kCVPixelFormatType_32BGRA, [kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]] as [CFString: Any] as CFDictionary, &hueco)
             guard let b = hueco, CVPixelBufferLockBaseAddress(b, []) == kCVReturnSuccess, let p = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return }

@@ -82,22 +82,22 @@ final class Zoom: XCTestCase {
     func testTerminado() {
         let a = lanza(["PRUEBA_MODO": "copias", "PRUEBA_OPCIONES": "completo"]); let n = a.buttons["Negativos"]; XCTAssert(n.waitForExistence(timeout: 15)); n.tap(); sleep(6); captura("21-negativos")
         let l = a.descendants(matching: .any)["lupa"]; XCTAssert(l.exists); let antes = l.frame.midX, y = l.frame.midY; print("ZOOM lupa", l.label)
-        l.press(forDuration: 0.1, thenDragTo: a.otherElements["tiras"].firstMatch); sleep(1); let q = l.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); q.press(forDuration: 0.1, thenDragTo: q.withOffset(CGVector(dx: -90, dy: 60))); sleep(2)
-        print("ZOOM lupa, de", Int(antes), Int(y), "a", Int(l.frame.midX), Int(l.frame.midY), l.label); XCTAssertGreaterThan(hypot(l.frame.midX - antes, l.frame.midY - y), 20, "la lupa no se mueve"); captura("21-lupa-movida")
-        l.tap(); sleep(2); XCTAssert(a.buttons["Sin papel"].exists, "la lupa no abre la foto"); a.buttons["Cerrar"].firstMatch.tap(); sleep(1)
+        let q = l.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); q.press(forDuration: 0.1, thenDragTo: q.withOffset(CGVector(dx: -90, dy: 60))); sleep(2)
+        print("ZOOM lupa, de", Int(antes), Int(y), "a", Int(l.frame.midX), Int(l.frame.midY), l.label); XCTAssertGreaterThan(hypot(l.frame.midX - antes, l.frame.midY - y), 20, "la lupa no se mueve"); captura("21-lupa-movida"); let donde = l.label
+        l.tap(); sleep(2); XCTAssert(a.buttons["Sin papel"].exists, "la lupa no abre la foto"); let n = donde.split(separator: " ").last ?? "?"; XCTAssert(a.staticTexts["\(n) de 9"].exists, "abre otra foto que no es la \(n)"); a.buttons["Cerrar"].firstMatch.tap(); sleep(1)
         a.buttons["Hoja"].tap(); XCTAssert(a.buttons["Guardar la hoja en Fotos"].waitForExistence(timeout: 90), "no sale la hoja"); sleep(2); captura("21-hoja"); print("ZOOM terminado: bien")
     }
     /// Papeles y luz en una foto.
     func testPapel() {
-        let a = lanza(["PRUEBA_MODO": "foto", "PRUEBA_OPCIONES": "-"]); let sin = a.buttons["Sin papel"], fuji = a.buttons["Papel Fuji Crystal"]; XCTAssert(sin.waitForExistence(timeout: 15)); XCTAssert(sin.isSelected); sleep(2); captura("22-sin-papel")
+        let a = lanza(["PRUEBA_MODO": "foto", "PRUEBA_OPCIONES": "-"]); let sin = a.buttons["Sin papel"], fuji = a.buttons["Papel Fuji Crystal"]; XCTAssert(sin.waitForExistence(timeout: 15)); sin.tap(); sleep(2); XCTAssert(sin.isSelected); captura("22-sin-papel")
         fuji.tap(); sleep(8); XCTAssert(fuji.isSelected, "no se pone el papel"); captura("22-fuji"); a.buttons["Papel Kodak 2393"].tap(); sleep(8); captura("22-2393"); sin.tap(); sleep(2); XCTAssert(sin.isSelected); captura("22-vuelta")
-        a.buttons["luz"].tap(); XCTAssert(a.images["prueba-luz"].waitForExistence(timeout: 60), "no sale la prueba de luz"); captura("22-luz-0"); let mas = a.buttons["Más luz"]; for _ in 0..<5 { mas.tap() }; XCTAssertEqual(a.staticTexts["pasos"].label, "+2"); sleep(5); captura("22-luz-mas")
-        let menos = a.buttons["Menos luz"]; for _ in 0..<9 { menos.tap() }; XCTAssertEqual(a.staticTexts["pasos"].label, "−2"); sleep(5); captura("22-luz-menos"); a.buttons["Dejarla como está"].tap(); sleep(1); XCTAssert(sin.exists); print("ZOOM papel: bien")
+        a.buttons["luz"].tap(); XCTAssert(a.images["prueba-luz"].waitForExistence(timeout: 60), "no sale la prueba de luz"); captura("22-luz-0"); let mas = a.buttons["luz-mas"]; for _ in 0..<5 { mas.tap() }; XCTAssertEqual(a.staticTexts["pasos"].label, "+2"); sleep(5); captura("22-luz-mas")
+        let menos = a.buttons["luz-menos"]; for _ in 0..<9 { menos.tap() }; XCTAssertEqual(a.staticTexts["pasos"].label, "−2"); sleep(5); captura("22-luz-menos"); a.buttons["Dejarla como está"].tap(); sleep(1); XCTAssert(sin.exists); print("ZOOM papel: bien")
     }
     /// Una foto de la galería, sin gastar carrete.
     func testSuelta() {
         let a = lanza(["PRUEBA_MODO": "suelta", "PRUEBA_OPCIONES": "-"]); XCTAssert(a.images["boceto"].waitForExistence(timeout: 90), "no sale la prueba"); sleep(20); captura("23-suelta")
-        a.buttons["Kodak Tri-X 400"].firstMatch.tap(); a.buttons["Réflex"].tap(); sleep(6); captura("23-suelta-trix"); a.buttons["Revelar con Tri-X"].tap(); sleep(6); captura("23-suelta-revelando"); XCTAssert(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Revelando'")).firstMatch.waitForExistence(timeout: 20), "no se revela")
+        let tri = a.buttons["Kodak Tri-X 400"].firstMatch; for _ in 0..<4 where !tri.isHittable { let q = a.buttons["Compacta"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: -1.6)); q.press(forDuration: 0.05, thenDragTo: q.withOffset(CGVector(dx: -110, dy: 0))); sleep(1) }; tri.tap(); a.buttons["Réflex"].tap(); sleep(6); captura("23-suelta-trix"); a.buttons["Revelar con Tri-X"].tap(); sleep(6); captura("23-suelta-revelando"); XCTAssert(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Revelando'")).firstMatch.waitForExistence(timeout: 20), "no se revela")
         a.buttons["Carretes"].firstMatch.tap(); sleep(1); captura("23-carretes-suelta"); XCTAssert(a.staticTexts["Fotos sueltas"].exists); print("ZOOM suelta: bien")
     }
 }

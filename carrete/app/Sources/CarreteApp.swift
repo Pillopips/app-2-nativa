@@ -88,7 +88,19 @@ enum Prueba {
         }
         if modo == "cuarto", let r = a.rollos.last(where: \.listo) { // todos los papeles, negativos y la hoja, con su tiempo
             for f in r.fotos.prefix(3) { for p in r.peli.papeles { let h = Date(); let b = await CuartoOscuro.hazlo { CuartoOscuro.papel(r, f, p.id) }; print("PAPEL", p.id, b, String(format: "%.2f s", Date().timeIntervalSince(h))) }; let h = Date(); print("NEGATIVO", await CuartoOscuro.hazlo { CuartoOscuro.negativo(r, f) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h)), "tintes", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "tintes.jpg")).count) ?? 0, "copia", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "jpg")).count) ?? 0) }
-            let h = Date(); print("HOJA", await CuartoOscuro.hazlo { CuartoOscuro.hoja(r) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h))); print("CUARTO LISTO"); fflush(stdout)
+            let h = Date(); print("HOJA", await CuartoOscuro.hazlo { CuartoOscuro.hoja(r) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h))); 
+            // el afinado del visor, con un RAW y la imagen que Apple saca de él
+            if let f = r.fotos.first(where: \.raw), let im = Luz.normal(Almacen.archivo(r.id, f.id, "orig"), f, lado: 360), let e = Luz.abre(Almacen.archivo(r.id, f.id, "orig"), f, lado: 1200, deprisa: true) {
+                let t = Almacen.raiz.appendingPathComponent("visor-prueba.jpg"); _ = Luz.guarda(im, t, calidad: 0.95)
+                if let q = CuartoOscuro.lee(t) {
+                    var b = [UInt8](repeating: 255, count: q.w * q.h * 4), s = [Float](repeating: 0, count: q.w * q.h * 3); for i in 0..<(q.w * q.h) { b[i * 4] = q.b[i * 3 + 2]; b[i * 4 + 1] = q.b[i * 3 + 1]; b[i * 4 + 2] = q.b[i * 3] }
+                    carrete_muestra(b, Int32(q.w * 4), Int32(q.w), Int32(q.h), [0, 0, 1, 1], 0, 0, &s, Int32(q.w), Int32(q.h)); Afinado.deCero()
+                    for _ in 0..<2 { Afinado.guarda(f.id, .init(rgb: s, w: q.w, h: q.h, blanco: [1, 0, 0, 0, 1, 0, 0, 0, 1], lente: "ancha")); Afinado.aprende(f, e) }
+                    print("AFINADO", Afinado.fotos, Afinado.cocina("ancha").color); Afinado.deCero(); print("AFINADO BORRADO", Afinado.fotos, Afinado.cocina("ancha").color)
+                }
+                try? FileManager.default.removeItem(at: t)
+            }
+            print("CUARTO LISTO"); fflush(stdout)
         }
         if modo == "original", let r = a.rollos.last(where: \.listo) { // la original que iría a Fotos
             for f in r.fotos { let t = Almacen.raiz.appendingPathComponent("original-\(f.id).jpg"), h = Date(); print("ORIGINAL", Luz.original(Almacen.archivo(r.id, f.id, "orig"), f, a: t), Date().timeIntervalSince(h), (try? Data(contentsOf: t).count) ?? 0) }; print("ORIGINALES LISTAS"); fflush(stdout)
