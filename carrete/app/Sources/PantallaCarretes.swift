@@ -100,7 +100,10 @@ struct PantallaOpciones: View {
     @AppStorage("visor") private var visor = false
     @AppStorage("completo") private var completo = false
     @AppStorage("soloPapel") private var soloPapel = false
+    @AppStorage("album") private var album = Album.uno
     @State private var afinado = Afinado.fotos
+    @State private var sinAcceso = Albumes.sinAcceso
+    @Environment(\.openURL) private var abreURL
 
     var body: some View {
         VStack(spacing: 0) {
@@ -120,8 +123,20 @@ struct PantallaOpciones: View {
                     VStack(spacing: 0) {
                         fila(!completo, "Solo las copias", "Las fotos en dos columnas.") { completo = false }
                         Divider().padding(.leading, 50)
-                        fila(completo, "Completo", "Copias, negativos con lupa y hoja de contactos.") { completo = true }
+                        fila(completo, "Completo", "Copias, negativos y hoja de contactos.") { completo = true }
                     }.background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    Text("Álbum en Fotos").font(.titulo(22)).padding(.top, 26).padding(.bottom, 6)
+                    VStack(spacing: 0) {
+                        fila(album == .uno, "Uno para todo", "Las copias van al álbum «Carrete».") { album = .uno }
+                        Divider().padding(.leading, 50)
+                        fila(album == .rollo, "Uno por carrete", "Cada carrete en su álbum, dentro de la carpeta «Carrete».") { album = .rollo }
+                        Divider().padding(.leading, 50)
+                        fila(album == .no, "Sin álbum", "Solo en la galería, con las demás fotos.") { album = .no }
+                    }.background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    if sinAcceso, album != .no {
+                        nota("Ahora mismo se guardan sin álbum: para usarlo, iOS pide acceso completo a Fotos.")
+                        Button("Abrir Ajustes") { if let u = URL(string: UIApplication.openSettingsURLString) { abreURL(u) } }.font(.system(size: 16, weight: .semibold)).frame(minHeight: 44)
+                    } else if album != .no { nota("Lo que ya guardaste antes no se mueve. Las originales van a la galería, sin álbum.") }
                     Text("Fotos con papel").font(.titulo(22)).padding(.top, 26).padding(.bottom, 6)
                     VStack(spacing: 0) {
                         fila(!soloPapel, "Guardar las dos", "A Fotos van la del papel y la de sin papel.") { soloPapel = false }
@@ -239,7 +254,6 @@ struct PantallaRollo: View {
     @State private var borrar = false
     @State private var guardando = false
     @State private var vista = Vista.copias
-    @State private var quieta = false
     @State private var otro: Sueltas?
     @AppStorage("completo") private var completo = false
 
@@ -256,6 +270,7 @@ struct PantallaRollo: View {
                                 Button("Borrar los originales (\(ByteCountFormatter.string(fromByteCount: alm.pesoOriginales(r), countStyle: .file)))", systemImage: "externaldrive.badge.minus") { alm.borraOriginales(r) }
                             }
                             Button("Borrar el carrete", systemImage: "trash", role: .destructive) { borrar = true }
+                            if r.listo, !sinOriginal(r).isEmpty { Button("Guardar las originales en Fotos", systemImage: "square.and.arrow.down") { let v = sinOriginal(r); guardando = true; Task { aviso = await Guardar.originales(r, v, Opciones.original == .raw ? .raw : .foto); guardando = false } }.disabled(guardando) }
                         } label: { Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Más opciones")
                     }
                     Text(r.peli.nombre).font(.titulo(34))
@@ -263,7 +278,6 @@ struct PantallaRollo: View {
                     if !r.listo { revelando(r) } else if completo, r.suelto != true { terminado(r) } else { copias(r) }
                 }.padding(.horizontal, 20).padding(.bottom, 40)
             }
-            .scrollDisabled(quieta)
             .background(Color.mesa.ignoresSafeArea()).foregroundStyle(Color.tinta).toolbar(.hidden, for: .navigationBar)
             .fullScreenCover(item: $ver) { f in PantallaFoto(rollo: id, foto: f.id, cierra: { ver = nil }, otro: r.suelto == true && !r.fotos.filter({ alm.hayOriginal(id, $0.id) }).isEmpty ? { ver = nil; pruebaOtro(r) } : nil) }
             .fullScreenCover(item: $otro) { s in PantallaSuelta(fotos: s.fotos) { n in otro = nil; if let n { ruta = [n] } } }
@@ -310,6 +324,8 @@ struct PantallaRollo: View {
         }.aspectRatio(3 * 1.5 * 0.68, contentMode: .fit)
     }
 
+    /// Las que tienen original y aún no la han mandado a Fotos.
+    private func sinOriginal(_ r: Rollo) -> [Foto] { r.fotos.filter { $0.revelada && $0.propia && $0.originalEnFotos != true && alm.hayOriginal(id, $0.id) } }
     /// Con la pantalla de la foto aún cerrándose no se puede abrir otra.
     private func pruebaOtro(_ r: Rollo) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { let v = Suelta.de(r); if !v.isEmpty { otro = Sueltas(fotos: v) } } }
 
@@ -321,7 +337,7 @@ struct PantallaRollo: View {
             } }.padding(3).background(Color.hex(0xDCDCD9), in: RoundedRectangle(cornerRadius: 10))
             switch vista {
             case .copias: copias(r)
-            case .tiras: Tiras(r: r, quieta: $quieta) { ver = $0 }
+            case .tiras: Tiras(r: r) { ver = $0 }.padding(.horizontal, -20)        // de borde a borde
             case .hoja: if r.peli.diapositiva { copias(r) } else { Hoja(r: r) }
             }
         }
@@ -349,21 +365,28 @@ struct PantallaRollo: View {
 }
 
 enum Guardar {
-    static func en(_ r: Rollo, _ fs: [Foto]) async -> String? {
+    static let sinPermiso = "Carrete no puede guardar en Fotos. Dale permiso en Ajustes, Carrete, Fotos."
+    /// Para meterlas en un álbum hace falta acceso completo. Si no lo da, se guardan igual, sin álbum.
+    static func permiso(album: Bool) async -> Bool {
+        if album { let p = await PHPhotoLibrary.requestAuthorization(for: .readWrite); if p == .authorized || p == .limited { return true } }
         let p = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard p == .authorized || p == .limited else { return "Carrete no puede guardar en Fotos. Dale permiso en Ajustes, Carrete, Fotos." }
+        return p == .authorized || p == .limited
+    }
+    static func en(_ r: Rollo, _ fs: [Foto]) async -> String? {
+        guard await permiso(album: Opciones.album != .no) else { return sinPermiso }
+        let album = await Albumes.para(r)
         var bien = 0, sinOriginal = 0
         for f in fs {
-            let n = "Carrete \(r.peli.corto) \((r.fotos.firstIndex { $0.id == f.id } ?? 0) + 1)"
+            let n = nombre(r, f)
             // la original primero: si se enseñan por orden de llegada, la copia queda la última
             if Opciones.original != .no, f.propia, f.originalEnFotos != true, await Almacen.shared.hayOriginal(r.id, f.id) {
-                if await original(r, f, n) { await Almacen.shared.cambia(r.id, f.id) { $0.originalEnFotos = true } } else { sinOriginal += 1 }
+                if await original(r, f, n, Opciones.original) { await Almacen.shared.cambia(r.id, f.id) { $0.originalEnFotos = true } } else { sinOriginal += 1 }
             }
             var ok = true
-            if !f.enFotos, f.papel == nil || !Opciones.soloPapel { ok = await mete(Almacen.archivo(r.id, f.id, "jpg"), n + ".jpg", f.fecha); if ok { await Almacen.shared.cambia(r.id, f.id) { $0.enFotos = true } } }
+            if !f.enFotos, f.papel == nil || !Opciones.soloPapel { ok = await mete(Almacen.archivo(r.id, f.id, "jpg"), n + ".jpg", f.fecha, album); if ok { await Almacen.shared.cambia(r.id, f.id) { $0.enFotos = true } } }
             if ok, let p = f.papel, f.papelEnFotos != p { // la del papel, después: queda la última
                 ok = await CuartoOscuro.hazlo { CuartoOscuro.papel(r, f, p) }
-                if ok { ok = await mete(Almacen.archivo(r.id, f.id, p + ".jpg"), "\(n) \(Papel.de(p)?.nombre ?? p).jpg", f.fecha) }
+                if ok { ok = await mete(Almacen.archivo(r.id, f.id, p + ".jpg"), "\(n) \(Papel.de(p)?.nombre ?? p).jpg", f.fecha, album) }
                 if ok { await Almacen.shared.cambia(r.id, f.id) { $0.papelEnFotos = p } }
             }
             if ok { bien += 1 }
@@ -371,22 +394,76 @@ enum Guardar {
         if bien < fs.count { return "Se han guardado \(bien) de \(fs.count). Mira si queda sitio en el iPhone y vuelve a intentarlo." }
         return sinOriginal == 0 ? nil : sinOriginal == 1 ? "La copia está guardada, pero la original no se ha podido guardar." : "Las copias están guardadas, pero \(sinOriginal) originales no se han podido guardar."
     }
-    static func hoja(_ u: URL, _ r: Rollo) async -> String? {
-        let p = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard p == .authorized || p == .limited else { return "Carrete no puede guardar en Fotos. Dale permiso en Ajustes, Carrete, Fotos." }
-        return await mete(u, "Carrete \(r.peli.corto) hoja.jpg", Date()) ? "La hoja está en Fotos." : "No se ha podido guardar. Mira si queda sitio en el iPhone."
+    /// Solo las originales, cuando se piden a mano.
+    static func originales(_ r: Rollo, _ fs: [Foto], _ que: Original) async -> String? {
+        guard await permiso(album: false) else { return sinPermiso }
+        var bien = 0
+        for f in fs { if await original(r, f, nombre(r, f), que) { bien += 1; await Almacen.shared.cambia(r.id, f.id) { $0.originalEnFotos = true } } }
+        if bien < fs.count { return fs.count == 1 ? "No se ha podido guardar la original. Mira si queda sitio en el iPhone." : "Se han guardado \(bien) de \(fs.count) originales. Mira si queda sitio en el iPhone y vuelve a intentarlo." }
+        return fs.count == 1 ? "La original está en Fotos." : "Las \(fs.count) originales están en Fotos."
     }
-    private static func mete(_ u: URL, _ nombre: String, _ fecha: Date) async -> Bool {
+    static func hoja(_ u: URL, _ r: Rollo) async -> String? {
+        guard await permiso(album: Opciones.album != .no) else { return sinPermiso }
+        return await mete(u, "Carrete \(r.peli.corto) hoja.jpg", Date(), await Albumes.para(r)) ? "La hoja está en Fotos." : "No se ha podido guardar. Mira si queda sitio en el iPhone."
+    }
+    private static func nombre(_ r: Rollo, _ f: Foto) -> String { "Carrete \(r.peli.corto) \((r.fotos.firstIndex { $0.id == f.id } ?? 0) + 1)" }
+    private static func mete(_ u: URL, _ nombre: String, _ fecha: Date, _ album: PHAssetCollection? = nil) async -> Bool {
         do {
-            try await PHPhotoLibrary.shared().performChanges { let q = PHAssetCreationRequest.forAsset(); let o = PHAssetResourceCreationOptions(); o.originalFilename = nombre; q.addResource(with: .photo, fileURL: u, options: o); q.creationDate = fecha }
+            try await PHPhotoLibrary.shared().performChanges {
+                let q = PHAssetCreationRequest.forAsset(); let o = PHAssetResourceCreationOptions(); o.originalFilename = nombre; q.addResource(with: .photo, fileURL: u, options: o); q.creationDate = fecha
+                if let album, let p = q.placeholderForCreatedAsset { PHAssetCollectionChangeRequest(for: album)?.addAssets([p] as NSArray) }
+            }
             return true
-        } catch { print("NO SE GUARDA", nombre, error.localizedDescription); return false }
+        } catch {
+            print("NO SE GUARDA", nombre, error.localizedDescription)
+            return album == nil ? false : await mete(u, nombre, fecha)         // que un álbum que falla no deje la foto sin guardar
+        }
     }
     /// La foto que hizo el iPhone: revelada por él, o el RAW tal cual.
-    private static func original(_ r: Rollo, _ f: Foto, _ nombre: String) async -> Bool {
-        let u = Almacen.archivo(r.id, f.id, "orig"), cruda = Opciones.original == .raw && f.raw, t = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + (cruda ? ".dng" : ".jpg"))
+    private static func original(_ r: Rollo, _ f: Foto, _ nombre: String, _ que: Original) async -> Bool {
+        let u = Almacen.archivo(r.id, f.id, "orig"), cruda = que == .raw && f.raw, t = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + (cruda ? ".dng" : ".jpg"))
         defer { try? FileManager.default.removeItem(at: t) }
         let lista = await Task.detached(priority: .userInitiated) { autoreleasepool { cruda ? (try? FileManager.default.copyItem(at: u, to: t)) != nil : Luz.original(u, f, a: t) } }.value
         return lista ? await mete(t, nombre + (cruda ? " original.dng" : " original.jpg"), f.fecha) : false
+    }
+}
+
+// MARK: - El álbum de Carrete en Fotos
+
+/// iOS solo deja crear álbumes con acceso completo a Fotos. Carrete no mira las demás fotos: busca su álbum, y si no está, lo hace.
+enum Albumes {
+    static var sinAcceso: Bool { [.denied, .restricted, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite)) }
+    private static let clave = "albumes"
+    private final class Apunte { var id: String? }
+    private static var sitios: [String: String] { get { UserDefaults.standard.dictionary(forKey: clave) as? [String: String] ?? [:] } set { UserDefaults.standard.set(newValue, forKey: clave) } }
+
+    static func para(_ r: Rollo) async -> PHAssetCollection? {
+        guard Opciones.album != .no, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return nil }
+        if Opciones.album == .uno { return await album("uno", "Carrete", dentro: nil) }
+        let c = await carpeta()
+        return r.suelto == true ? await album("sueltas", "Fotos sueltas", dentro: c) : await album(r.id.uuidString, "\(r.peli.nombre), \(r.fecha.dia)", dentro: c, unico: false)
+    }
+    /// `unico`: si no se sabe cuál es (la app se instaló de nuevo), vale uno que ya se llame igual.
+    private static func album(_ k: String, _ titulo: String, dentro: PHCollectionList?, unico: Bool = true) async -> PHAssetCollection? {
+        if let i = sitios[k], let a = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [i], options: nil).firstObject { return a }
+        if unico { let o = PHFetchOptions(); o.predicate = NSPredicate(format: "title = %@", titulo); if let a = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: o).firstObject { sitios[k] = a.localIdentifier; return a } }
+        let i = Apunte()
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let q = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: titulo), p = q.placeholderForCreatedAssetCollection; i.id = p.localIdentifier
+                if let dentro { PHCollectionListChangeRequest(for: dentro)?.addChildCollections([p] as NSArray) }
+            }
+        } catch { print("SIN ÁLBUM", titulo, error.localizedDescription); return nil }
+        guard let i = i.id else { return nil }
+        sitios[k] = i; return PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [i], options: nil).firstObject
+    }
+    private static func carpeta() async -> PHCollectionList? {
+        if let i = sitios["carpeta"], let c = PHCollectionList.fetchCollectionLists(withLocalIdentifiers: [i], options: nil).firstObject { return c }
+        let o = PHFetchOptions(); o.predicate = NSPredicate(format: "title = %@", "Carrete")
+        if let c = PHCollectionList.fetchCollectionLists(with: .folder, subtype: .regularFolder, options: o).firstObject { sitios["carpeta"] = c.localIdentifier; return c }
+        let i = Apunte()
+        do { try await PHPhotoLibrary.shared().performChanges { i.id = PHCollectionListChangeRequest.creationRequestForCollectionList(withTitle: "Carrete").placeholderForCreatedCollectionList.localIdentifier } } catch { print("SIN CARPETA", error.localizedDescription); return nil }
+        guard let i = i.id else { return nil }
+        sitios["carpeta"] = i; return PHCollectionList.fetchCollectionLists(withLocalIdentifiers: [i], options: nil).firstObject
     }
 }

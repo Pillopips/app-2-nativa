@@ -15,9 +15,10 @@ struct Pelicula: Identifiable, Hashable {
         .init(id: "superia400", nombre: "Fujifilm Superia 400", corto: "Superia", iso: 400, dice: "Verdes marcados y sombras frescas.", fondo: .hex(0x2E7D55), franja: .hex(0xE9E4D4), letra: .white),
         .init(id: "ektar100", nombre: "Kodak Ektar 100", corto: "Ektar", iso: 100, dice: "La de grano más fino en color. Rojos y azules fuertes; pide mucha luz.", fondo: .hex(0xC2412A), franja: .hex(0xF3E3CC), letra: .white),
         .init(id: "cinestill800t", nombre: "CineStill 800T", corto: "800T", iso: 800, dice: "Para la noche. Las luces sacan un halo rojo; de día sale azul.", fondo: .hex(0x1D2D4A), franja: .hex(0xD4362B), letra: .white),
+        .init(id: "kodak800", nombre: "Kodak 800 de desechable", corto: "800", iso: 800, dice: "La de las cámaras de usar y tirar. De noche y con flash.", fondo: .hex(0xEFC53B), franja: .hex(0x1B1B1B), letra: .hex(0x1B1B1B)),
         .init(id: "trix400", nombre: "Kodak Tri-X 400", corto: "Tri-X", iso: 400, dice: "Blanco y negro de reportaje, con grano y carácter.", fondo: .hex(0x2B2B2A), franja: .hex(0xB9B08A), letra: .white),
         .init(id: "kodachrome64", nombre: "Kodak Kodachrome 64", corto: "Kodachrome", iso: 64, dice: "La diapositiva clásica de revista. Rojos profundos, sombras duras.", fondo: .hex(0x8E2A22), franja: .hex(0xE8C27A), letra: .white),
-        .init(id: "velvia50", nombre: "Fujifilm Velvia 50", corto: "Velvia", iso: 50, dice: "Diapositiva de paisaje, muy saturada. Perdona poco.", fondo: .hex(0x4B2E6B), franja: .hex(0x7FBF8E), letra: .white),
+        .init(id: "velvia50", nombre: "Fujifilm Velvia 50", corto: "Velvia", iso: 50, dice: "Para paisaje, con colores muy fuertes. Con mucha luz se quema antes que las demás.", fondo: .hex(0x4B2E6B), franja: .hex(0x7FBF8E), letra: .white),
         .init(id: "lomochromepurple", nombre: "LomoChrome Purple", corto: "Purple", iso: 400, dice: "Experimental. Los verdes salen morados y el cielo, verde agua.", fondo: .hex(0x6A3C8C), franja: .hex(0xF2C14E), letra: .white),
         .init(id: "lomochrometurquoise", nombre: "LomoChrome Turquoise", corto: "Turquoise", iso: 400, dice: "Experimental. El cielo sale naranja y la piel, azul.", fondo: .hex(0x1F9AA0), franja: .hex(0xF07E3A), letra: .white),
     ]
@@ -26,7 +27,6 @@ struct Pelicula: Identifiable, Hashable {
         .init(id: "fuji400", nombre: "Fujifilm 400", corto: "Fuji", iso: 400, dice: "", fondo: .hex(0x8DB596), franja: .hex(0x1F4D3A), letra: .hex(0x10291E)),
         .init(id: "hp5plus400", nombre: "Ilford HP5 Plus", corto: "HP5", iso: 400, dice: "Blanco y negro más suave, con muchos grises.", fondo: .hex(0xE8E8E4), franja: .hex(0x4A4A48), letra: .hex(0x161616)),
         .init(id: "ektachromee100", nombre: "Kodak Ektachrome E100", corto: "E100", iso: 100, dice: "Diapositiva limpia y fresca, con blancos blancos.", fondo: .hex(0x7FA7C9), franja: .hex(0x1C3A5E), letra: .hex(0x0E2136)),
-        .init(id: "kodak800", nombre: "Kodak 800 de desechable", corto: "800", iso: 800, dice: "La que venía dentro de las cámaras de usar y tirar.", fondo: .hex(0xEFC53B), franja: .hex(0x1B1B1B), letra: .hex(0x1B1B1B)),
     ]
     /// Diapositiva: no hay negativo, así que tampoco copia en papel.
     var diapositiva: Bool { ["kodachrome64", "velvia50", "ektachromee100"].contains(id) }
@@ -56,11 +56,13 @@ struct Papel: Identifiable, Hashable {
 // MARK: - Lo que se elige en Opciones
 
 enum Original: String, CaseIterable { case foto, raw, no }
+enum Album: String { case uno, rollo, no }           // en Fotos: todas en «Carrete», un álbum por carrete o ninguno
 enum Opciones {
     static var x3: Bool { UserDefaults.standard.bool(forKey: "x3") }
     static var visor: Bool { UserDefaults.standard.bool(forKey: "visor") }              // ver el carrete antes de disparar
     static var completo: Bool { UserDefaults.standard.bool(forKey: "completo") }        // el carrete terminado: copias, negativos y hoja
     static var soloPapel: Bool { UserDefaults.standard.bool(forKey: "soloPapel") }      // a Fotos, solo la del papel. De serie van las dos
+    static var album: Album { Album(rawValue: UserDefaults.standard.string(forKey: "album") ?? "") ?? .uno }
     static var original: Original { Original(rawValue: UserDefaults.standard.string(forKey: "original") ?? "") ?? .foto }
 }
 

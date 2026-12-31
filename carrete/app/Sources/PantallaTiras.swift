@@ -1,102 +1,107 @@
 import SwiftUI
 
-// MARK: - El carrete terminado, al completo: copias, negativos con lupa y hoja de contactos
+// MARK: - El carrete terminado, al completo: copias, negativos en grande y hoja de contactos
 
 enum Vista: String { case copias, tiras, hoja }
 
-/// Las imágenes de un carrete para sus tiras: pequeñas todas, y en grande las que están bajo la lupa.
-@MainActor final class Cuadros: ObservableObject {
-    @Published private(set) var negativos: [UUID: UIImage] = [:]
-    @Published private(set) var copias: [UUID: UIImage] = [:]
-    @Published private(set) var grandes: [UUID: UIImage] = [:]
-    func carga(_ r: Rollo) async {
-        for f in r.fotos where f.revelada {
-            if copias[f.id] == nil, let i = await Miniaturas.lee(Almacen.archivo(r.id, f.id, "jpg"), 420, f.vez ?? 0) { copias[f.id] = i }
-            if Task.isCancelled { return }
+/// La película sobre la caja de luz, un fotograma por pantalla y de borde a borde: se pasa con el dedo, como si se tirara de ella.
+struct Tiras: View {
+    let r: Rollo
+    var abre: (Foto) -> Void
+    @State private var actual: UUID?
+    @GestureState private var aprieta = false       // con GestureState: si la pantalla se lleva el dedo, se suelta solo
+    @State private var fijo = false
+    private var alDerecho: Bool { aprieta || fijo }  // en positivo y, si se hizo de pie, de pie
+    static let caja = Color.hex(0xF8F8F5), hueco = UIColor(red: 0.973, green: 0.973, blue: 0.961, alpha: 1)
+
+    private var cual: Int { r.fotos.firstIndex { $0.id == actual } ?? 0 }
+    var body: some View {
+        let col = CuartoOscuro.colores(r.pelicula), dia = r.peli.diapositiva
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) { ForEach(Array(r.fotos.enumerated()), id: \.element.id) { k, f in
+                    Fotograma(r: r, f: f, k: k, col: col, alDerecho: alDerecho && k == cual, cerca: abs(k - cual) < 2).containerRelativeFrame(.horizontal)
+                } }.scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging).scrollPosition(id: $actual).scrollDisabled(alDerecho)
+            .aspectRatio(38 / Tira.alto, contentMode: .fit).padding(.vertical, 16).background(Self.caja)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("pelicula")
+            VStack(alignment: .leading, spacing: 14) {
+                Text("\(cual + 1) de \(r.fotos.count)").font(.titulo(24)).monospacedDigit().accessibilityIdentifier("cual")
+                HStack(spacing: 10) {
+                    let f = r.fotos.indices.contains(cual) ? r.fotos[cual] : nil, hay = f?.revelada == true
+                    if !dia || f?.alta == true {
+                        Text(dia ? "Mantén: de pie" : "Mantén: positivo").font(.system(size: 17, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 52).background(alDerecho ? Color.tinta.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.tinta.opacity(0.35), lineWidth: 1)).contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0).updating($aprieta) { _, x, _ in x = hay }).accessibilityAddTraits(.isButton).accessibilityAction { fijo.toggle() }.opacity(hay ? 1 : 0.4)
+                    }
+                    Button("Abrir la foto") { if let f { abre(f) } }.buttonStyle(BotonLleno()).disabled(!hay).opacity(hay ? 1 : 0.4)
+                }
+            }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 20)
+            indice(dia)
         }
-        guard !r.peli.diapositiva else { return }
-        for f in r.fotos where f.revelada && negativos[f.id] == nil {
-            if let u = await CuartoOscuro.hazlo({ CuartoOscuro.negativo(r, f) }), let i = await Miniaturas.lee(u, 420, f.vez ?? 0) { negativos[f.id] = i }
-            if Task.isCancelled { return }
-        }
+        .onAppear { if actual == nil { actual = r.fotos.first?.id } }
+        #if targetEnvironment(simulator)
+        .task { if let x = Prueba.env["PRUEBA_FOTOGRAMA"].flatMap(Int.init), r.fotos.indices.contains(x) { try? await Task.sleep(for: .seconds(1)); actual = r.fotos[x].id }; if Prueba.env["PRUEBA_POSITIVO"] == "1" { try? await Task.sleep(for: .seconds(2)); fijo = true } }
+        #endif
     }
-    func acerca(_ r: Rollo, _ fs: [Foto]) async {
-        for f in fs where f.revelada && grandes[f.id] == nil { if let i = await Miniaturas.lee(Almacen.archivo(r.id, f.id, "jpg"), 1200, f.vez ?? 0) { if grandes.count > 8 { grandes = [:] }; grandes[f.id] = i }; if Task.isCancelled { return } }
+    /// Todo el carrete, para saltar a cualquiera.
+    private func indice(_ dia: Bool) -> some View {
+        ScrollViewReader { lector in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 5) { ForEach(Array(r.fotos.enumerated()), id: \.element.id) { k, f in
+                    Button { withAnimation(abs(k - cual) < 4 ? .easeOut(duration: 0.3) : nil) { actual = f.id } } label: {
+                        Mini(r: r, f: f, dia: dia).frame(width: 90, height: 60).clipShape(RoundedRectangle(cornerRadius: 3)).padding(4).overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.tinta, lineWidth: k == cual ? 2.5 : 0))
+                    }.buttonStyle(.plain).id(f.id).accessibilityLabel("Ir a la foto \(k + 1)").accessibilityAddTraits(k == cual ? .isSelected : [])
+                } }.padding(.horizontal, 16)
+            }.frame(height: 68)
+            .onChange(of: actual) { _, x in if let x { withAnimation(.easeOut(duration: 0.25)) { lector.scrollTo(x, anchor: .center) } } }
+        }
     }
 }
 
-struct Tiras: View {
-    let r: Rollo
-    @Binding var quieta: Bool            // mientras se mueve la lupa, la pantalla no se desliza
-    var abre: (Foto) -> Void
-    @StateObject private var cuadros = Cuadros()
-    @State private var lupa = CGPoint(x: 58, y: 17.5)       // en milímetros sobre las tiras
-    @State private var agarre: CGSize?
-    private static let aumento: CGFloat = 3.6, caja = Color.hex(0xF8F8F5), hueco = UIColor(red: 0.973, green: 0.973, blue: 0.961, alpha: 1)
-
-    private var n: Int { Tira.cuantas(r.fotos.count) }
-    private var alto: CGFloat { CGFloat(n) * Tira.paso - (Tira.paso - Tira.alto) }
-
+/// Un trozo de película del ancho de la pantalla. Las hechas de pie van tumbadas, como en un carrete de verdad.
+private struct Fotograma: View {
+    let r: Rollo, f: Foto, k: Int, col: [UIColor], alDerecho: Bool, cerca: Bool
+    @State private var im: UIImage?
+    @State private var positivo: UIImage?
     var body: some View {
-        let col = CuartoOscuro.colores(r.pelicula)
-        VStack(alignment: .leading, spacing: 12) {
-            Self.caja.clipShape(RoundedRectangle(cornerRadius: 4)).aspectRatio(Tira.largo / alto, contentMode: .fit).overlay { GeometryReader { g in
-                let s = g.size.width / Tira.largo
-                ZStack(alignment: .topLeading) {
-                    ForEach(0..<n, id: \.self) { t in
-                        Canvas { c, _ in c.withCGContext { q in q.scaleBy(x: s, y: s); pinta(q, t, positivo: false, col) } }
-                            .frame(width: g.size.width, height: Tira.alto * s).offset(y: CGFloat(t) * Tira.paso * s)
-                    }
-                    Color.clear.contentShape(Rectangle()).gesture(SpatialTapGesture().onEnded { ve(a: CGPoint(x: $0.location.x / s, y: $0.location.y / s)) })
-                    laLupa(s, col)
-                }
-            } }
-            .accessibilityElement(children: .contain).accessibilityIdentifier("tiras")
-            Text("Arrastra la lupa por la película o toca un fotograma. Toca la lupa para abrir esa foto.").font(.system(size: 15)).foregroundStyle(Color.tenue)
+        let dia = r.peli.diapositiva, vuelta = alDerecho && !dia
+        GeometryReader { g in
+            let s = g.size.width / 38
+            ZStack {
+                // en positivo, el borde claro del negativo también se le da la vuelta
+                Canvas { c, _ in c.withCGContext { q in
+                    q.scaleBy(x: s, y: s); q.translateBy(x: -1, y: 0)
+                    Tira.dibuja(q, [.init(im: dia || (vuelta && !f.alta) ? positivo : vuelta ? nil : im, alta: f.alta)], desde: k, nombre: r.peli.nombre, borde: vuelta ? UIColor(red: 0.09, green: 0.075, blue: 0.06, alpha: 1) : col[0], letra: vuelta ? UIColor(red: 0.95, green: 0.905, blue: 0.84, alpha: 1) : col[1], hueco: Tiras.hueco, sigue: true)
+                } }
+                if alDerecho, f.alta, let positivo { Color.cuerpo; Image(uiImage: positivo).resizable().aspectRatio(contentMode: .fit) }
+                if f.revelada, !dia, im == nil, !alDerecho { ProgressView() }
+            }
         }
-        .onAppear { if n > 1 { lupa.y = Tira.paso + Tira.alto / 2 } }
-        .task(id: r.fotos.map { $0.vez ?? 0 }) { await cuadros.carga(r) }
-        .task(id: debajo.map(\.id)) { await cuadros.acerca(r, debajo) }
+        .aspectRatio(38 / Tira.alto, contentMode: .fit).accessibilityElement().accessibilityLabel(f.revelada ? "Fotograma \(k + 1)" : "Fotograma \(k + 1), velado")
+        // las de lejos se sueltan: 36 en grande no caben
+        .task(id: "\(cerca) \(f.vez ?? 0) \(f.revelada)") {
+            guard f.revelada else { return }
+            guard cerca else { im = nil; positivo = nil; return }
+            let r = self.r, f = self.f
+            if !r.peli.diapositiva, let u = await CuartoOscuro.yaMismo({ CuartoOscuro.negativo(r, f) }), !Task.isCancelled { im = await Miniaturas.lee(u, 1300, f.vez ?? 0) }
+            if !Task.isCancelled { positivo = await Miniaturas.lee(Almacen.archivo(r.id, f.id, "jpg"), 1300, f.vez ?? 0) }
+        }
     }
-    private func laLupa(_ s: CGFloat, _ col: [UIColor]) -> some View {
-        let d: CGFloat = 164, e = s * Self.aumento, m = CGPoint(x: (d - 16) / 2, y: (d - 16) / 2), radio = m.x / e
-        return Canvas { c, _ in c.withCGContext { q in
-            q.setFillColor(Self.hueco.cgColor); q.fill(CGRect(x: 0, y: 0, width: d, height: d))
-            q.translateBy(x: m.x, y: m.y); q.scaleBy(x: e, y: e); q.translateBy(x: -lupa.x, y: -lupa.y)
-            for t in 0..<n where CGFloat(t) * Tira.paso < lupa.y + radio && CGFloat(t) * Tira.paso + Tira.alto > lupa.y - radio { q.saveGState(); q.translateBy(x: 0, y: CGFloat(t) * Tira.paso); pinta(q, t, positivo: true, col); q.restoreGState() }
-        } }
-        .frame(width: d - 16, height: d - 16).clipShape(Circle()).padding(8).background(Circle().fill(Color.hex(0x161616))).overlay(Circle().stroke(Color.hex(0x555555), lineWidth: 1.5)).shadow(color: .black.opacity(0.4), radius: 10, y: 8)
-        .contentShape(Circle())
-        .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { v in
-            quieta = true
-            let a = agarre ?? CGSize(width: lupa.x, height: lupa.y); agarre = a
-            let x: CGFloat = a.width + v.translation.width / s, y: CGFloat = a.height + v.translation.height / s
-            lupa = CGPoint(x: min(max(x, 0), Tira.largo), y: min(max(y, 0), alto))
-        }.onEnded { v in
-            agarre = nil; quieta = false
-            if hypot(v.translation.width, v.translation.height) < 5, let f = foto(en: lupa), f.revelada { abre(f) }
-        })
-        .accessibilityElement().accessibilityLabel(foto(en: lupa).flatMap { f in r.fotos.firstIndex(of: f) }.map { "Lupa sobre la foto \($0 + 1)" } ?? "Lupa").accessibilityIdentifier("lupa").accessibilityAddTraits(.isButton)
-        .position(x: lupa.x * s, y: lupa.y * s)
-    }
-    /// Lo que hay en ese punto de la película.
-    private func foto(en p: CGPoint) -> Foto? {
-        let t = Int(p.y / Tira.paso), i = min(2, max(0, Int((p.x - 1) / 38))), k = t * 3 + i
-        return t >= 0 && k >= 0 && k < r.fotos.count ? r.fotos[k] : nil
-    }
-    private func ve(a p: CGPoint) {
-        guard let f = foto(en: p), let k = r.fotos.firstIndex(of: f) else { return }
-        withAnimation(.easeOut(duration: 0.2)) { lupa = CGPoint(x: Tira.sitio(k % 3).midX, y: CGFloat(k / 3) * Tira.paso + Tira.alto / 2) }
-    }
-    private var debajo: [Foto] {
-        var v: [Foto] = []; let vecinos: [(CGFloat, CGFloat)] = [(0, 0), (-7, 0), (7, 0), (0, -7), (0, 7)]; for (x, y) in vecinos { if let f = foto(en: CGPoint(x: lupa.x + x, y: lupa.y + y)), !v.contains(f) { v.append(f) } }; return v
-    }
-    private func pinta(_ q: CGContext, _ t: Int, positivo: Bool, _ col: [UIColor]) {
-        let fs = Array(r.fotos[(t * 3)..<min(t * 3 + 3, r.fotos.count)]), dia = r.peli.diapositiva
-        let cs = fs.map { f in Tira.Cuadro(im: positivo ? cuadros.grandes[f.id] ?? cuadros.copias[f.id] : dia ? cuadros.copias[f.id] : cuadros.negativos[f.id], alta: f.alta) }
-        // bajo la lupa se ve en positivo, así que el borde claro del negativo también se le da la vuelta
-        let vuelta = positivo && !dia
-        Tira.dibuja(q, cs, desde: t * 3, nombre: r.peli.nombre, borde: vuelta ? UIColor(red: 0.09, green: 0.075, blue: 0.06, alpha: 1) : col[0], letra: vuelta ? UIColor(red: 0.95, green: 0.905, blue: 0.84, alpha: 1) : col[1], hueco: Self.hueco)
+}
+
+private struct Mini: View {
+    let r: Rollo, f: Foto, dia: Bool
+    @State private var im: UIImage?
+    var body: some View {
+        Color.hex(0xCDCDC9).overlay { if let im { Image(uiImage: im).resizable().aspectRatio(contentMode: .fill) } }
+            .task(id: "\(f.vez ?? 0) \(f.revelada)") {
+                guard f.revelada else { return }
+                let r = self.r, f = self.f; var u: URL? = Almacen.archivo(r.id, f.id, "jpg")
+                if !dia { u = await CuartoOscuro.hazlo { CuartoOscuro.negativo(r, f) } }
+                guard let u, !Task.isCancelled, let i = await Miniaturas.lee(u, 280, f.vez ?? 0) else { return }
+                im = f.alta ? i.cgImage.map { UIImage(cgImage: $0, scale: 1, orientation: .left) } ?? i : i          // tumbada, como en la tira
+            }
     }
 }
 

@@ -54,14 +54,14 @@ struct Pelicula35: Shape {
 // MARK: - Imágenes en disco, a su tamaño
 
 final class Miniaturas {
-    static let caja = NSCache<NSString, UIImage>()
+    static let caja: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 160_000_000; return c }()
     static func lee(_ u: URL, _ lado: Int, _ marca: Int) async -> UIImage? {
         let k = "\(u.path)|\(lado)|\(marca)" as NSString
         if let i = caja.object(forKey: k) { return i }
         return await Task.detached(priority: .userInitiated) {
             guard let s = CGImageSourceCreateWithURL(u as CFURL, nil),
                   let c = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: lado, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true] as [CFString: Any] as CFDictionary) else { return nil }
-            let i = UIImage(cgImage: c); caja.setObject(i, forKey: k); return i
+            let i = UIImage(cgImage: c); caja.setObject(i, forKey: k, cost: c.bytesPerRow * c.height); return i
         }.value
     }
 }

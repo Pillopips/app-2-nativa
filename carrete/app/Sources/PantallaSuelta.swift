@@ -96,7 +96,7 @@ struct PantallaSuelta: View {
     private func prueba() async {
         guard let g = grande else { return }
         let f = fotos[cual].foto, p = peli, c = cam
-        let i = await CuartoOscuro.hazlo { Laboratorio.boceto(g, f, pelicula: p, camara: c, lado: 1000).map { UIImage(cgImage: $0) } }
+        let i = await CuartoOscuro.yaMismo { Laboratorio.boceto(g, f, pelicula: p, camara: c, lado: 1000).map { UIImage(cgImage: $0) } }
         if !Task.isCancelled, let i { vista = i }
     }
     private func tira() async {

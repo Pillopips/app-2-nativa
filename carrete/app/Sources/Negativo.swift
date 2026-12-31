@@ -8,10 +8,19 @@ struct Puntos { var b: [UInt8]; var w: Int; var h: Int }
 /// Al revelar se guarda el negativo de cada foto (lo que tiñe cada capa, 1 MB). De ahí sale todo esto en un segundo, sin volver a revelar.
 enum CuartoOscuro {
     private static let cola = DispatchQueue(label: "cuarto oscuro", qos: .userInitiated)
+    private static let mostrador = DispatchQueue(label: "mostrador", qos: .userInteractive)
+    /// Lo que puede esperar: las miniaturas de los negativos, la hoja, lo que se guarda en Fotos.
     static func hazlo<T>(_ f: @escaping () -> T) async -> T {
         _ = Laboratorio.shared            // es quien abre las tablas del motor
         return await withCheckedContinuation { k in cola.async { k.resume(returning: autoreleasepool { f() }) } }
     }
+    /// Lo que alguien está mirando y espera (un papel, la luz, el negativo de la pantalla): no hace cola con lo demás, y el revelado se aparta mientras tanto.
+    static func yaMismo<T>(_ f: @escaping () -> T) async -> T {
+        _ = Laboratorio.shared
+        return await withCheckedContinuation { k in mostrador.async { Turno.entra(); let x = autoreleasepool { f() }; Turno.sale(); k.resume(returning: x) } }
+    }
+    // dos colas pueden querer el mismo archivo a la vez: lo hace una, y la otra se lo encuentra hecho
+    private static let unPapel = NSLock(), unNegativo = NSLock()
 
     /// Una imagen guardada, en números. `lado` 0: entera.
     static func lee(_ u: URL, lado: Int = 0) -> Puntos? {
@@ -40,6 +49,7 @@ enum CuartoOscuro {
 
     /// Hace la copia en un papel. La de sin papel no se toca.
     static func papel(_ r: Rollo, _ f: Foto, _ p: String) -> Bool {
+        unPapel.lock(); defer { unPapel.unlock() }
         let u = Almacen.archivo(r.id, f.id, p + ".jpg"), copia = Almacen.archivo(r.id, f.id, "jpg")
         if hay(u) { return true }
         guard let t = tintes(r.id, f, r.pelicula), let c = lee(copia, lado: 600) else { return false }
@@ -52,8 +62,17 @@ enum CuartoOscuro {
         }
         return Luz.guarda(im, u, calidad: 0.95, meta)
     }
+    static func hayPapel(_ r: UUID, _ f: UUID, _ p: String) -> Bool { hay(Almacen.archivo(r, f, p + ".jpg")) }
+    /// La misma copia en pequeño, para verla al momento mientras se hace la buena.
+    static func papelRapido(_ r: Rollo, _ f: Foto, _ p: String) -> UIImage? {
+        guard let t = tintes(r.id, f, r.pelicula, lado: 1200), let c = lee(Almacen.archivo(r.id, f.id, "jpg"), lado: 600) else { return nil }
+        var s = [UInt8](repeating: 0, count: t.b.count)
+        guard carrete_papel(t.b, Int32(t.w), Int32(t.h), c.b, Int32(c.w), Int32(c.h), r.pelicula, p, &s) == 1 else { return nil }
+        return Luz.imagen(s, t.w, t.h).map { UIImage(cgImage: $0) }
+    }
     /// El negativo como se ve sobre la caja de luz.
     static func negativo(_ r: Rollo, _ f: Foto) -> URL? {
+        unNegativo.lock(); defer { unNegativo.unlock() }
         let u = Almacen.archivo(r.id, f.id, "negativo.jpg")
         if hay(u) { return u }
         guard let t = tintes(r.id, f, r.pelicula, lado: 1800) else { return nil }
@@ -115,9 +134,9 @@ enum Tira {
     static func cuantas(_ n: Int) -> Int { (n + 2) / 3 }
     static func sitio(_ i: Int) -> CGRect { CGRect(x: 2 + CGFloat(i) * 38, y: 5.5, width: 36, height: 24) }
 
-    /// `g` viene ya a escala: una unidad es un milímetro.
-    static func dibuja(_ g: CGContext, _ cs: [Cuadro], desde: Int, nombre: String, borde: UIColor, letra: UIColor, hueco: UIColor) {
-        let L = CGFloat(cs.count) * 38 + 2
+    /// `g` viene ya a escala: una unidad es un milímetro. `sigue`: la película continúa por los dos lados, sin corte.
+    static func dibuja(_ g: CGContext, _ cs: [Cuadro], desde: Int, nombre: String, borde: UIColor, letra: UIColor, hueco: UIColor, sigue: Bool = false) {
+        let L = CGFloat(cs.count) * 38 + (sigue ? 4 : 2)
         g.setFillColor(borde.cgColor); g.fill(CGRect(x: 0, y: 0, width: L, height: alto))
         g.setFillColor(hueco.cgColor)
         for k in 0...(cs.count * 8) { let x = 0.45 + CGFloat(k) * 4.75; if x + 2 > L { break }; for y in [2.0, 30.2] as [CGFloat] { g.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: 1.98, height: 2.79), cornerWidth: 0.5, cornerHeight: 0.5, transform: nil)) } }

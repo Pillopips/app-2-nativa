@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.6"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "0.7"
+    CURRENT_PROJECT_VERSION: "8"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_LANGUAGE: es
     CLANG_CXX_LANGUAGE_STANDARD: c++17
@@ -48,5 +48,6 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSCameraUsageDescription: Para hacer las fotos del carrete.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Para guardar en Fotos las copias reveladas.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Para meter las copias en su propio álbum, «Carrete». La app no mira ni manda a ningún sitio tus otras fotos."
         INFOPLIST_KEY_NSMotionUsageDescription: Para saber si tienes el móvil de pie o tumbado.
         INFOPLIST_KEY_UIRequiresFullScreen: YES

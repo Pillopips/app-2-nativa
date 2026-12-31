@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 @main
@@ -87,7 +88,7 @@ enum Prueba {
             print("LUZ HECHA", a.rollo(r.id)?.fotos.first { $0.id == f.id }.map { "\($0.luz ?? 0) papel \($0.papel ?? "-") existe \(FileManager.default.fileExists(atPath: Almacen.visible(r.id, $0).path)) \(Almacen.visible(r.id, $0).lastPathComponent.suffix(20))" } ?? "?"); fflush(stdout)
         }
         if modo == "cuarto", let r = a.rollos.last(where: \.listo) { // todos los papeles, negativos y la hoja, con su tiempo
-            for f in r.fotos.prefix(3) { for p in r.peli.papeles { let h = Date(); let b = await CuartoOscuro.hazlo { CuartoOscuro.papel(r, f, p.id) }; print("PAPEL", p.id, b, String(format: "%.2f s", Date().timeIntervalSince(h))) }; let h = Date(); print("NEGATIVO", await CuartoOscuro.hazlo { CuartoOscuro.negativo(r, f) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h)), "tintes", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "tintes.jpg")).count) ?? 0, "copia", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "jpg")).count) ?? 0) }
+            for f in r.fotos.prefix(3) { for p in r.peli.papeles { let q = Date(); _ = await CuartoOscuro.yaMismo { CuartoOscuro.papelRapido(r, f, p.id) }; let h = Date(); let b = await CuartoOscuro.yaMismo { CuartoOscuro.papel(r, f, p.id) }; print("PAPEL", p.id, b, String(format: "prueba %.2f s, copia %.2f s", h.timeIntervalSince(q), Date().timeIntervalSince(h))) }; let h = Date(); print("NEGATIVO", await CuartoOscuro.hazlo { CuartoOscuro.negativo(r, f) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h)), "tintes", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "tintes.jpg")).count) ?? 0, "copia", (try? Data(contentsOf: Almacen.archivo(r.id, f.id, "jpg")).count) ?? 0) }
             let h = Date(); print("HOJA", await CuartoOscuro.hazlo { CuartoOscuro.hoja(r) } != nil, String(format: "%.2f s", Date().timeIntervalSince(h))); 
             // el afinado del visor, con un RAW y la imagen que Apple saca de él
             if let f = r.fotos.first(where: \.raw), let im = Luz.normal(Almacen.archivo(r.id, f.id, "orig"), f, lado: 360), let e = Luz.abre(Almacen.archivo(r.id, f.id, "orig"), f, lado: 1200, deprisa: true) {
@@ -102,11 +103,19 @@ enum Prueba {
             }
             print("CUARTO LISTO"); fflush(stdout)
         }
+        if modo == "album", let r = a.rollos.last(where: \.listo), r.fotos.count > 2 { // de verdad, en las Fotos del simulado: un álbum para todo y uno por carrete
+            func hay(_ t: String) -> String { let o = PHFetchOptions(); o.predicate = NSPredicate(format: "title = %@", t); let q = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: o); return "\(q.count) álbumes «\(t)» con " + (0..<q.count).map { "\(PHAsset.fetchAssets(in: q.object(at: $0), options: nil).count)" }.joined(separator: ", ") }
+            for f in r.fotos { a.cambia(r.id, f.id) { $0.propia = true } }; let c = a.rollo(r.id) ?? r
+            let antes = Opciones.original; UserDefaults.standard.set("no", forKey: "original"); print("ÁLBUM permiso", PHPhotoLibrary.authorizationStatus(for: .readWrite).rawValue, "sin acceso", Albumes.sinAcceso)
+            for (m, fs) in [("uno", [c.fotos[0]]), ("uno", [c.fotos[1]]), ("rollo", [c.fotos[2]])] { UserDefaults.standard.set(m, forKey: "album"); print("ÁLBUM", m, await Guardar.en(c, fs) ?? "bien", hay("Carrete"), "/", hay("\(r.peli.nombre), \(r.fecha.dia)")) }
+            UserDefaults.standard.removeObject(forKey: "album"); print("ÁLBUM original", await Guardar.originales(c, [c.fotos[0]], .foto) ?? "-", await Guardar.originales(c, [c.fotos[0]], .raw) ?? "-", "en Fotos hay", PHAsset.fetchAssets(with: nil).count); UserDefaults.standard.set(antes.rawValue, forKey: "original")
+            for f in r.fotos.prefix(3) { a.cambia(r.id, f.id) { $0.enFotos = false; $0.originalEnFotos = nil } }; print("ÁLBUM LISTO"); fflush(stdout)
+        }
         if modo == "original", let r = a.rollos.last(where: \.listo) { // la original que iría a Fotos
             for f in r.fotos { let t = Almacen.raiz.appendingPathComponent("original-\(f.id).jpg"), h = Date(); print("ORIGINAL", Luz.original(Almacen.archivo(r.id, f.id, "orig"), f, a: t), Date().timeIntervalSince(h), (try? Data(contentsOf: t).count) ?? 0) }; print("ORIGINALES LISTAS"); fflush(stdout)
         }
         if modo == "opciones" { carretes.wrappedValue = true }
-        if modo == "foto", let r = a.rollos.last(where: \.listo) { abre = r.fotos.first?.id; ruta.wrappedValue = [r.id]; carretes.wrappedValue = true }
+        if modo == "foto", let r = a.rollos.last(where: \.listo) { for f in r.fotos { a.cambia(r.id, f.id) { $0.propia = true; $0.originalEnFotos = nil } }; abre = r.fotos.first?.id; ruta.wrappedValue = [r.id]; carretes.wrappedValue = true }
         while true { try? await Task.sleep(for: .seconds(3)); print("ESTADO", a.rollos.map { "\($0.pelicula) \($0.hechas)/\($0.fotos.count) fallos \($0.fotos.filter(\.fallo).count)" }, Laboratorio.shared.marcha.map { "\($0.fase) \(Int($0.hecho * 100))" } ?? "-"); fflush(stdout) }
     }
     @MainActor static var abre: UUID?
