@@ -1,6 +1,6 @@
 # Editor 2 — lista de pendientes
 
-Al día el 28-12-2026, con la 0.45 de iPhone y la 0.9 de Android y PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
+Al día el 31-12-2026, con la 0.45 de iPhone, la 0.9 de Android y la 0.10 de PC. Orden decidido por el usuario: primero las Mejoras; los fallos y filtros de siempre van al baúl de secundarias.
 
 Los detalles técnicos están en `ESTADO.md`. Hay un documento más largo, `claude/PENDIENTES.md`, en los archivos del proyecto de Claude (no en GitHub): puede tener algún detalle que falte aquí.
 
@@ -28,8 +28,8 @@ Aprobadas por el usuario el 23-12-2026 (hechas en la 0.39; falta verlas en el iP
 Pedidas por el usuario (hechas en la 0.45 de iPhone y la 0.9 de Android y PC; falta que las vea):
 - **Luna:** quitar el cerco gris de alrededor, control «Tamaño» y control «Resplandor» (conservar o añadir la luz de alrededor aunque se baje el brillo).
 
-A la espera de su sí:
-- **Windows, el aviso de seguridad en cada versión:** gratis se evita si Editor 2 se actualiza solo desde dentro (lo descarga la app, sin la marca de «viene de internet»). Firmarlo cuesta dinero o pide código abierto, y aun así puede avisar. Falta comprobar que así de verdad no avisa.
+Hecho en la 0.10 de PC (pedido por el usuario el 31-12-2026):
+- **Windows, el aviso de seguridad en cada versión:** Editor 2 se actualiza solo desde dentro. Firmarlo cuesta dinero: descartado.
 
 Sin hacer nada más:
 - Curvas HDR: ya se compararon sin filtro, P5 y F2. No hace falta que el usuario mande nada.
@@ -47,6 +47,7 @@ Sin hacer nada más:
 - Si el grano se mantiene al cambiar de filtro.
 
 ## Por comprobar en el Redmi y en el PC
+- 0.10 (PC): cuando salga la siguiente versión, que el aviso aparezca, que se actualice sola en su Windows 10 y que no salga el aviso de seguridad ni se queje su antivirus.
 - 0.9: la luna (igual que en el iPhone); el texto de los marcos Escáner y Tira 35 mm en fotos suyas; el historial; en el Redmi, guardar y compartir muchas de una vez (cuánto tarda y si aguanta); y organizar las herramientas.
 - 0.8: abrir RAW suyos (del Redmi y ProRAW del iPhone, también de 48 MP): si se parecen a los del iPhone, cuánto tardan en abrir y en guardar, y si el móvil aguanta los de 48 MP. En Android, el botón «Archivos y RAW».
 - 0.7: Capas (otro filtro, otra foto, fuga y polvo), Doble exposición y Pincel en fotos suyas; que pintar y mover capas vaya fluido; y volver a medir la velocidad en el Redmi para compararla con la tabla de la 0.6 de `ESTADO.md`.
@@ -56,7 +57,7 @@ Sin hacer nada más:
 - 0.4: el HUD nuevo de Windows con carpetas.
 
 ## Funciones grandes
-- **Android y PC:** publicada la 0.9. Los detalles están en `ESTADO.md`. Falta, por orden:
+- **Android y PC:** publicadas la 0.9 de Android y la 0.10 de PC. Los detalles están en `ESTADO.md`. Falta, por orden:
   1. ~~Medir en el Redmi.~~ Medido con la 0.6 el 24-12-2026; la tabla, en «Velocidad» de `ESTADO.md`. Editar con filtros ya va fluido. Dream e Impreso, afinados en la 0.7 (falta medirlos en el Redmi). Lo que más cuesta todavía es mover la Exposición, pintar o mover una toma con uno de esos looks puesto, porque cambia la foto de debajo.
   2. ~~Sujeto nítido, Silueta e Impreso rosa y arcoíris.~~ Hecho en la 0.3.
   3. ~~Capas, Doble exposición y Pincel.~~ Hecho en la 0.7. Sin la cámara: las tomas se eligen de la galería o de una carpeta.

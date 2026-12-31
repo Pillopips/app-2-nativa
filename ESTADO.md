@@ -1,6 +1,6 @@
 # Editor 2 — estado para el siguiente chat
 
-Última versión publicada en iPhone: **0.45** (28-12-2026; ver `nativa/project.yml`). **Hay que reinstalar.** En Android y PC: **0.9** (28-12-2026).
+Última versión publicada en iPhone: **0.45** (28-12-2026; ver `nativa/project.yml`). **Hay que reinstalar.** En Android: **0.9** (28-12-2026). En PC: **0.10** (31-12-2026).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/ipa-nativa-latest/Editor2.ipa
 - Se instala con Sideloadly desde el PC por cable.
@@ -19,9 +19,19 @@
 - Sin reinstalar solo llega lo que está en `AppContent.files` (Content.swift), por ejemplo `stylefx.metal`, y solo si el código Swift no ha cambiado.
 - Looks nuevos: estudiar a fondo las referencias y probar y enseñar siempre con FOTOS DE VERDAD libres (`tools/looks/fotos_reales.py`), no con dibujos ni con fotos del usuario.
 
-**Lo siguiente:** que el usuario pruebe la luna (los tres) y la 0.9 en el Redmi y en el PC; sigue faltando la medida de velocidad del Redmi. Idea a la espera de su sí: que Editor 2 para Windows se actualice solo desde dentro (así no sale el aviso de seguridad cada vez). El HDR de Android y PC está aparcado (decidido el 25-12-2026). Los detalles, en `PENDIENTES.md`.
+**Lo siguiente:** que el usuario pruebe la luna (los tres) y la 0.9 en el Redmi y en el PC; sigue faltando la medida de velocidad del Redmi. En el PC, la 0.10 se instala a mano una última vez; con la siguiente se verá en su Windows 10 si entra sola y sin aviso. El HDR de Android y PC está aparcado (decidido el 25-12-2026). Los detalles, en `PENDIENTES.md`.
 
 **Aparte:** «Carrete» (cámara de película virtual) va en otro chat y en la rama `carrete`. No mezclarlo con esto hasta que el usuario lo diga.
+
+## 0.10 de PC (se actualiza sola)
+Solo Windows. iPhone y Android no cambian; en la publicación, el APK sigue siendo el mismo archivo de la 0.9.
+
+- **Dos números de versión** en `compose/app/build.gradle.kts`: `ver` (PC) y `verAndroid`. **Para que la app del PC avise hay que subir `ver`.** Si `verAndroid` no cambia, al publicar se vuelve a poner el APK que había.
+- **`Editor2-Windows.json`** (en `android-pc-latest`, lo hace el trabajo «publicar»): versión, tamaño y huella SHA-256 del instalador. La app lo lee al abrirse; no usa claves ni envía nada (se presenta como «Editor2»).
+- **`Actualiza.kt`** (solo escritorio): el aviso abajo a la derecha, la descarga, la comprobación y «Buscar actualizaciones» en la información de la app (`masAcerca`). `Raiz` es la app con el aviso encima. Si se están guardando o importando varias fotos (`Mesa.enMarcha`), espera.
+- **`editor2.iss`**: la versión nueva se prepara en `{app}\nueva` con la app abierta; solo al final la cierra como con la ✕ (lo que haya a medias queda como borrador), cambia una por otra y la abre. Si algo no se deja mover, vuelve a poner la de antes. La app está cerrada unos 2 segundos.
+- **El aviso de Windows:** sale por la marca de «viene de internet» que pone el navegador (`Zone.Identifier`). Comprobado en el Windows Server 2025 de GitHub con SmartScreen encendido: el mismo instalador, con marca, da el aviso azul; sin marca, se abre. Lo que descarga la app no la lleva. **Sin comprobar en Windows 10 ni con el antivirus del usuario.**
+- **Pruebas:** `compose/pruebas/actualizar.ps1` pulsa el botón con el ratón: sin internet, huella mala, descarga cortada, archivos cogidos por otro programa, instalador parado a la mitad, la buena con una foto abierta, descarga desde GitHub y desinstalar. Con `-Publicada` (trabajo «comprobar», después de publicar), una 0.0.1 de mentira se actualiza a la publicada.
 
 ## 0.45 de iPhone y 0.9 de Android y PC (la luna sin cerco, «Resplandor» y «Tamaño»)
 Lo vio el usuario en un atardecer con nubes: un cerco gris alrededor de la luna.

@@ -163,11 +163,6 @@ jobs:
         if: always()
         shell: pwsh
         run: ./compose/pruebas/arrastrar.ps1
-      - name: TEMPORAL el aviso de Windows
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        run: ./compose/pruebas/temporal-aviso.ps1
       - name: Actualizarse desde dentro
         if: always()
         shell: pwsh
