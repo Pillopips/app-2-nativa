@@ -93,7 +93,7 @@ final class Zoom: XCTestCase {
         if si.waitForExistence(timeout: 40) { captura("27-permiso"); si.tap() } else { print("ZOOM álbum: iOS no pregunta") }
         let u = (e["SALIDA"] ?? "") + "/dedos.txt"; var t = ""; for _ in 0..<60 { sleep(2); t = (try? String(contentsOfFile: u, encoding: .utf8)) ?? ""; if t.contains("ÁLBUM LISTO") { break } }
         for l in t.split(separator: "\n") where l.contains("ÁLBUM") { print("ZOOM", l) }
-        XCTAssert(t.contains("1 álbumes «Carrete» con 2"), "las dos fotos no están en el álbum"); XCTAssert(t.contains(" / 1 álbumes «") && t.contains("» con 1"), "no sale el álbum de ese carrete"); _ = a.exists
+        XCTAssert(t.contains("1 álbumes «Carrete» con 2"), "las dos fotos no están en el álbum"); XCTAssert(t.contains(" / 1 álbumes «") && t.contains("» con 1"), "no sale el álbum de ese carrete"); XCTAssert(t.contains("copias nuevas: 1\n"), "dos toques seguidos guardan la foto dos veces"); _ = a.exists
         let f = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow"); f.launch(); sleep(4); for _ in 0..<3 where f.buttons["Continuar"].exists { f.buttons["Continuar"].tap(); sleep(3) }; captura("27-fotos"); f.swipeUp(); sleep(2); captura("27-fotos-2"); f.terminate()
     }
     /// Papeles y luz en una foto.

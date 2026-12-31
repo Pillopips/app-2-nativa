@@ -183,6 +183,10 @@ static void dia(const Peli &F, I3 &D, float e) { // diapositiva: la luz atravies
 // Lo que decide el laboratorio con una copia, apuntado: con eso el visor imita la copia sin tener que hacerla. Cada hilo, su libreta
 struct Cinta { float k = 1, E = 0, ne = 9, t1 = 0, sob = 0, t0 = 0, t2 = 0, n[3] = {0, 0, 0}, mm = 0; P off, offk; float eg = 1, er = 0; P gan; };
 static thread_local Cinta *LIBRETA = nullptr;
+// una película que en papel nunca llega ni al blanco ni al negro (Kodak 2475, medido en fotos hechas con ella): negro, blanco y cuánto pesan los grises. Las demás no traen esta tabla
+// y con muy poca luz, su base sin exponer sigue siendo el negro de la copia: si no, aclarar la copia la dejaba toda gris (como se hace con las de color)
+static void hondo_bn(const Peli &F, I3 &S, float k, float E) { if (!F.mono || tb(F.id + "/copia").size() < 3) return; float Sb = tb(F.id + "/o")[0] * k + E - .02f, velo = Sb + .60f; if (velo <= 0) return; const float baja = std::min(velo * .12f, .12f), t1 = -baja; velo -= baja; Sb -= baja; for (auto &s : S) por(s, [=](float v) { const float q = v - baja, z = cl((t1 - q) / std::max(t1 - Sb, .15f), 0, 1.15f); return v - baja - velo * std::pow(z, 1.7f); }); }
+static void grises(const Peli &F, I3 &S) { const V &q = tb(F.id + "/copia"); if (q.size() < 3) return; const float a = q[0], b = q[1] - q[0], g = q[2]; for (auto &s : S) por(s, [=](float v) { return a + b * std::pow(cl(v, 0, 1), g); }); }
 static void noritsu(const Peli &F, I3 &D, float claro, const P *cara, float lab = .26f, float ev = 15) {
   if (F.rev) { dia(F, D, claro); return; }
   Cinta *const R = LIBRETA;      // se coge aquí: dentro de los bucles trabajan otros hilos
@@ -209,6 +213,7 @@ static void noritsu(const Peli &F, I3 &D, float claro, const P *cara, float lab 
       else if (md < -.42f) { if (F.mono) e += std::min((-.42f - md) * .7f, .45f); else { // una cara a oscuras se aclara, pero sin quemar lo de alrededor; y una piel oscura es oscura
         float su = std::min((-.42f - md) * .55f, .30f) * cl((float)T / Mc.n() / .02f, .4f, 1); su = std::min({su, std::max(-.10f - (p[2] * k + e), .05f), std::max(.42f - (p[3] * k + e), .04f)}); e += su; } } } }
   float E = cl(e, -1.7f, 1.7f) + claro; if (R) R->k = k, R->E = E; for (auto &s : S) por(s, [k, E](float v) { return v * k + E; });
+  hondo_bn(F, S, k, E);
   if (!F.mono) {
     // la película sin luz es el negro de la copia: si falta luz, subir la copia no puede convertirla en un gris
     float Sb = (o[0] + o[1] + o[2]) / 3 * k + E - .02f, velo = Sb + 1.0f; if (velo > 0) { float baja = std::min(velo * .12f, .12f), t1 = -baja; velo -= baja; Sb -= baja; filas(h, [&](int j) { for (int x = 0; x < w; x++) { float q = (S[0][j][x] + S[1][j][x] + S[2][j][x]) / 3 - baja, z = cl((t1 - q) / std::max(t1 - Sb, .15f), 0, 1.15f), r = baja + velo * std::pow(z, 1.7f); for (auto &s : S) s[j][x] -= r; } }); }
@@ -229,6 +234,7 @@ static void noritsu(const Peli &F, I3 &D, float claro, const P *cara, float lab 
     float n[3] = {0, 0, 0}, mm; { I3 s = area3(S, 192, 192); P z = suma(s, T3); V v = orden(z); float q = pct(v, 3); int c = 0; double a[3] = {0, 0, 0}; for (int i = 0; i < 192 * 192; i++) if (z.d.get()[i] <= q) { c++; for (int j = 0; j < 3; j++) a[j] += s[j].d.get()[i]; } for (int j = 0; j < 3; j++) n[j] = (float)(a[j] / std::max(c, 1)); mm = (n[0] + n[1] + n[2]) / 3; if (R) R->n[0] = n[0], R->n[1] = n[1], R->n[2] = n[2], R->mm = mm; }
     filas(h, [&](int j) { for (int x = 0; x < w; x++) { float s[3] = {S[0][j][x], S[1][j][x], S[2][j][x]}, q = (s[0] + s[1] + s[2]) / 3, W = cl((-.12f - q) / std::max(-.12f - mm, .25f), 0, 1.2f); for (int c = 0; c < 3; c++) S[c][j][x] = s[c] - W * (n[c] - mm) * .6f; } }); }
   const float *T = tb("TT4").data(); for (int c = 0; c < 3; c++) { por(S[c], [T](float v) { float u = cl((v + 1.9f) * (2400 / 4.5f), 0, 2399.99f); int i = (int)u; float f = u - i; return T[i] * (1 - f) + T[i + 1] * f; }); D[c] = S[c]; }
+  grises(F, D);
   if (!F.mono) filas(h, [&](int j) { float *a = D[0][j], *b = D[1][j], *c = D[2][j]; for (int x = 0; x < w; x++) { if (c[x] < .12f || c[x] <= b[x] * 1.08f || c[x] <= a[x] * 1.25f) continue; float r = s2l(a[x]), g = s2l(b[x]), z = s2l(c[x]); azul(r, g, z, .125f, .205f); a[x] = l2s(r); b[x] = l2s(g); c[x] = l2s(z); } }); }
 static void nitida(I3 &D, int lado) { const float Lu[3] = {.2126f, .7152f, .0722f}; P y = suma(D, Lu), hp = G(y, 1.0 * lado / 3130 + .05); hp = con(y, hp, [](float a, float b) { return a + .95f * cl(a - b, -.10f, .10f); }); for (auto &d : D) { P c = G(con(d, y, [](float a, float b) { return a - b; }), .75); d = con(hp, c, [](float a, float b) { return cl(a + b, 0, 1); }); } }
 static uint8_t *guarda_tintes(const Peli &F, const I3 &D);
@@ -251,8 +257,9 @@ int carrete_revela(const float *rgb, int w, int h, const float *cerca, const flo
   Camara c = camara(cam, A.focal); Azar z(A.semilla), z2(A.semilla * 7919ull + 5); float um = 36000.f / std::max(w, h); I3 l = lee(rgb, w, h); if (F.luz < 5000 && !A.noche) matriz(l, tb(F.id + "/luz").data(), true);
   float e = std::exp2(mediov(l)); if (F.rev) { // la diapositiva no perdona las luces: con mucho cielo claro se mide para él, como haría cualquiera que las use
     P y = suma(area3(l, w >= h ? 120 : 80, w >= h ? 80 : 120), LUM); V v = orden(y); float sob = std::log2(std::max(pct(v, 82) * e / .18f, 1e-4f)) - 1.35f; double cp = 0; if (cara) for (int i = 0; i < cw * ch; i++) cp += cara[i]; float ba = cl(.95f * sob, 0, 1.6f); if (cp > .01 * cw * ch) ba *= .4f; e *= std::exp2(-ba); }
-  luces(l); for (auto &p : l) por(p, [e](float v) { return v * e; }); Cinta *const R = LIBRETA; P y0; if (R) y0 = suma(l, LUM); if (F.id == "velvia50") degradado(l); P q; if (cerca) { q = P(w, h); memcpy(q.d.get(), cerca, q.n() * 4); }
-  float er = cl(dispara(l, c, A.ev, F.iso, cerca ? &q : nullptr, A, z, fic), -3, 3.6f); q.suelta(); if (R) { R->eg = e; R->er = er; P y1 = suma(l, LUM); R->gan = con(G(y1, 3), G(y0, 3), [](float a, float b) { return std::log2(std::max(a, 1e-5f) / std::max(b, 1e-5f)); }); } if (!va(1, 0)) return 0;
+  luces(l); for (auto &p : l) por(p, [e](float v) { return v * e; }); Cinta *const R = LIBRETA; P y0; if (R) y0 = suma(l, LUM); if (F.id == "velvia50" || (F.rev && F.id != "kodachrome64" && F.iso > 700)) degradado(l); P q; if (cerca) { q = P(w, h); memcpy(q.d.get(), cerca, q.n() * 4); }
+  // una diapositiva de ISO 1000 o 1600 al sol en la desechable, que no puede cerrar, saldría en blanco: lleva puesto un filtro gris
+  float er = cl(dispara(l, c, A.ev, F.iso, cerca ? &q : nullptr, A, z, fic), -3, 3.6f); if (F.rev && F.iso > 700 && c.fijo && er > 0) er = 1.2f * (1 - std::exp(-er / 1.2f)); q.suelta(); if (R) { R->eg = e; R->er = er; P y1 = suma(l, LUM); R->gan = con(G(y1, 3), G(y0, 3), [](float a, float b) { return std::log2(std::max(a, 1e-5f) / std::max(b, 1e-5f)); }); } if (!va(1, 0)) return 0;
   expone(F, l, er + A.comp, um, .45f); frena(F, l, um); if (!A.sin_azar) { P b = G(ruido(36, 24, A.semilla + 77), 3); float m = 1e-6f; for (int i = 0; i < 36 * 24; i++) m = std::max(m, std::fabs(b.d.get()[i])); b = cubica(b, w, h); for (auto &p : l) p = con(p, b, [m](float a, float b) { return a + .006f * b / m; }); } // el revelador no agita todo igual
   double cu[2] = {0, 0}; if (A.liso) { l = curva(F, l); if (F.mono) l[0] = l[1], l[2] = l[1]; }
   else if (F.mono) { if (!cultiva(l[1], F.e[0], um, 0, F.gr, A.semilla, true, cu, [&](float x) { return va(x, 1); })) return 0; l[0] = l[1]; l[2] = l[1]; }

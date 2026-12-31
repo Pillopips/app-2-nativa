@@ -110,12 +110,13 @@ struct Hoja: View {
     @State private var hoja: URL?
     @State private var tam = CGSize(width: 128, height: 150)
     @State private var mal = false
+    @State private var guardando = false
     @State private var aviso: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let hoja {
                 HStack(spacing: 10) {
-                    Button("Guardar la hoja en Fotos") { Task { aviso = await Guardar.hoja(hoja, r) } }.buttonStyle(BotonLleno())
+                    Button(guardando ? "Guardando…" : "Guardar la hoja en Fotos") { guardando = true; Task { aviso = await Guardar.hoja(hoja, r); guardando = false } }.buttonStyle(BotonLleno()).disabled(guardando)
                     ShareLink(item: hoja) { Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).frame(width: 52, height: 52).overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.tinta.opacity(0.35), lineWidth: 1)) }.accessibilityLabel("Compartir la hoja")
                 }
                 Copia(url: hoja, lado: Int(1100 * max(1, tam.height / tam.width)), marca: 0, llena: false).aspectRatio(tam.width / tam.height, contentMode: .fit).shadow(color: .black.opacity(0.18), radius: 4, y: 2).accessibilityLabel("Hoja de contactos").accessibilityIdentifier("hoja")

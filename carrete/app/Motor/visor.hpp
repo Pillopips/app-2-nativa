@@ -42,7 +42,7 @@ int carrete_tabla(const float *rgb, int w, int h, const float *cara, int cw, int
   I3 l = nueva(n * n, n); auto des = [](float u) { return (std::exp2(u * LM) - 1) / 400; }; for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) for (int c = 0; c < n; c++) { l[0][a][b * n + c] = des((float)a / (n - 1)); l[1][a][b * n + c] = des((float)b / (n - 1)); l[2][a][b * n + c] = des((float)c / (n - 1)); }
   negativo(l);
   if (rev) dia(F, l, A.claro);
-  else { const float T3[3] = {1 / 3.f, 1 / 3.f, 1 / 3.f}; P Dm = suma(l, T3); I3 S = hastaS(l); int W = n * n, H = n; const float k = R.k, E = R.E;
+  else { const float T3[3] = {1 / 3.f, 1 / 3.f, 1 / 3.f}; P Dm = suma(l, T3); I3 S = hastaS(l); int W = n * n, H = n; const float k = R.k, E = R.E; hondo_bn(F, S, k, E);
     if (!F.mono) {
       float Sb = (o[0] + o[1] + o[2]) / 3 * k + E - .02f, velo = Sb + 1.0f, baja = 0, t1 = 0; if (velo > 0) { baja = std::min(velo * .12f, .12f), t1 = -baja; velo -= baja; Sb -= baja; } const V &fm = tb(F.id + "/firma"); const bool hf = fm.size() > 5; const float rr = hf ? fm[2] - fm[0] : 0, bb = hf ? fm[3] - fm[1] : 0; float bm = (o[0] + o[1] + o[2]) / 3; const float bd[3] = {(o[0] - bm) * .85f * k, (o[1] - bm) * .85f * k, (o[2] - bm) * .85f * k};
       filas(H, [&](int j) { for (int x = 0; x < W; x++) { float s[3] = {S[0][j][x], S[1][j][x], S[2][j][x]};
@@ -53,6 +53,7 @@ int carrete_tabla(const float *rgb, int w, int h, const float *cara, int cw, int
         { float q = std::max(Dm[j][x], 0.f) / .16f, u = std::exp(-q * q); for (int c = 0; c < 3; c++) s[c] -= u * bd[c]; }
         { float q = (s[0] + s[1] + s[2]) / 3, W2 = cl((-.12f - q) / std::max(-.12f - R.mm, .25f), 0, 1.2f); for (int c = 0; c < 3; c++) S[c][j][x] = s[c] - W2 * (R.n[c] - R.mm) * .6f; } } }); }
     const float *T = tb("TT4").data(); for (int c = 0; c < 3; c++) { por(S[c], [T](float v) { float u = cl((v + 1.9f) * (2400 / 4.5f), 0, 2399.99f); int i = (int)u; float f = u - i; return T[i] * (1 - f) + T[i + 1] * f; }); l[c] = S[c]; }
+    grises(F, l);
     if (!F.mono) filas(H, [&](int j) { float *a = l[0][j], *b = l[1][j], *c = l[2][j]; for (int x = 0; x < W; x++) { if (c[x] < .12f || c[x] <= b[x] * 1.08f || c[x] <= a[x] * 1.25f) continue; float r = s2l(a[x]), g = s2l(b[x]), z = s2l(c[x]); azul(r, g, z, .125f, .205f); a[x] = l2s(r); b[x] = l2s(g); c[x] = l2s(z); } }); }
   for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) for (int g = 0; g < n; g++) { uint16_t *q = tabla + ((size_t)(b * n + g) * n + a) * 4; for (int c = 0; c < 3; c++) q[c] = (uint16_t)(cl(l[c][a][g * n + b], 0, 1) * 65535 + .5f); q[3] = 65535; }      // la textura va con el rojo por delante
   // --- el mapa: lo que la cámara y el laboratorio aclaran u oscurecen por zonas, pasado a pasos de luz con la escala de grises de este mismo carrete

@@ -183,7 +183,7 @@ struct PantallaOpciones: View {
             Text("Créditos").font(.titulo(22)).padding(.top, 26)
             Text("Las películas y los papeles se simulan con datos medidos por otras personas, combinados y adaptados para Carrete:")
             Text("Papeles de color: [spektrafilm](https://github.com/andreavolpato/spektrafilm), de Andrea Volpato.")
-            Text("Papel Ilford: [Analog Medium Creator](https://github.com/alchemy-color/analog-medium-creator), de Paulo Cunha Martins, Alchemy Color.")
+            Text("Papel Ilford, Ektachrome P1600 y ScotchChrome: [Analog Medium Creator](https://github.com/alchemy-color/analog-medium-creator), de Paulo Cunha Martins, Alchemy Color.")
             Text("Películas: [Fotufilm](https://fotufilm.com), de MUAStudio Inc.")
             Text("Los tres, con licencia [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.es); las tablas de Carrete hechas con ellos se comparten con la misma.")
             Text("Distancias: Depth Anything V2 Small, versión de Apple (Apache 2.0).")
@@ -372,11 +372,17 @@ enum Guardar {
         let p = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         return p == .authorized || p == .limited
     }
-    static func en(_ r: Rollo, _ fs: [Foto]) async -> String? {
+    /// De una en una: si se pide dos veces lo mismo (dos toques, o desde la foto y desde el carrete), la segunda espera y ve que ya está.
+    @MainActor private static var antes: Task<String?, Never>?
+    @MainActor private static func enFila(_ f: @escaping () async -> String?) async -> String? { let a = antes, t = Task { () -> String? in _ = await a?.value; return await f() }; antes = t; return await t.value }
+    @MainActor static func en(_ r: Rollo, _ fs: [Foto]) async -> String? { await enFila { await todas(r, fs) } }
+    @MainActor static func hoja(_ u: URL, _ r: Rollo) async -> String? { await enFila { await laHoja(u, r) } }
+    private static func todas(_ r: Rollo, _ fs: [Foto]) async -> String? {
         guard await permiso(album: Opciones.album != .no) else { return sinPermiso }
         let album = await Albumes.para(r)
         var bien = 0, sinOriginal = 0
-        for f in fs {
+        for pedida in fs {
+            guard let f = await Almacen.shared.rollo(r.id)?.fotos.first(where: { $0.id == pedida.id }) else { continue }      // como está ahora, no como estaba al pedirla
             let n = nombre(r, f)
             // la original primero: si se enseñan por orden de llegada, la copia queda la última
             if Opciones.original != .no, f.propia, f.originalEnFotos != true, await Almacen.shared.hayOriginal(r.id, f.id) {
@@ -402,7 +408,7 @@ enum Guardar {
         if bien < fs.count { return fs.count == 1 ? "No se ha podido guardar la original. Mira si queda sitio en el iPhone." : "Se han guardado \(bien) de \(fs.count) originales. Mira si queda sitio en el iPhone y vuelve a intentarlo." }
         return fs.count == 1 ? "La original está en Fotos." : "Las \(fs.count) originales están en Fotos."
     }
-    static func hoja(_ u: URL, _ r: Rollo) async -> String? {
+    private static func laHoja(_ u: URL, _ r: Rollo) async -> String? {
         guard await permiso(album: Opciones.album != .no) else { return sinPermiso }
         return await mete(u, "Carrete \(r.peli.corto) hoja.jpg", Date(), await Albumes.para(r)) ? "La hoja está en Fotos." : "No se ha podido guardar. Mira si queda sitio en el iPhone."
     }

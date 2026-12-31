@@ -216,7 +216,7 @@ final class Objetivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
         if let u = Prueba.visor, let d = try? Data(contentsOf: u) { finge(d, f, hecho); return }
         #endif
         cola.async {
-            guard let d = self.disp, self.sesion.isRunning else { DispatchQueue.main.async { self.llego() }; return }
+            guard let d = self.disp, self.sesion.isRunning else { DispatchQueue.main.async { self.fallo = self.denegado ? "Falta el permiso de la cámara: Ajustes, Carrete, Cámara." : "La cámara aún se estaba abriendo. Prueba otra vez."; self.llego() }; return }
             let t = Toma(f, hecho), r = min(1, self.enCola / (f.focal ?? self.focal)); t.foto.recorte = r; t.foto.solapa = self.solapa
             if let x = t.foto.focal, x < self.enCola * 0.93 { t.foto.focal = self.enCola; t.foto.redondo = nil }       // se ha disparado antes de que entrara el 0,5
             let tipos = self.salida.availableRawPhotoPixelFormatTypes

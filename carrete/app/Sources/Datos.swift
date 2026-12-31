@@ -17,8 +17,11 @@ struct Pelicula: Identifiable, Hashable {
         .init(id: "cinestill800t", nombre: "CineStill 800T", corto: "800T", iso: 800, dice: "Para la noche. Las luces sacan un halo rojo; de día sale azul.", fondo: .hex(0x1D2D4A), franja: .hex(0xD4362B), letra: .white),
         .init(id: "kodak800", nombre: "Kodak 800 de desechable", corto: "800", iso: 800, dice: "La de las cámaras de usar y tirar. De noche y con flash.", fondo: .hex(0xEFC53B), franja: .hex(0x1B1B1B), letra: .hex(0x1B1B1B)),
         .init(id: "trix400", nombre: "Kodak Tri-X 400", corto: "Tri-X", iso: 400, dice: "Blanco y negro de reportaje, con grano y carácter.", fondo: .hex(0x2B2B2A), franja: .hex(0xB9B08A), letra: .white),
+        .init(id: "recording2475", nombre: "Kodak Recording 2475", corto: "2475", iso: 1250, dice: "El blanco y negro de grano más gordo. Muchos grises, sin blancos ni negros fuertes.", fondo: .hex(0x9A9A95), franja: .hex(0xB8322A), letra: .hex(0x141414)),
         .init(id: "kodachrome64", nombre: "Kodak Kodachrome 64", corto: "Kodachrome", iso: 64, dice: "La diapositiva clásica de revista. Rojos profundos, sombras duras.", fondo: .hex(0x8E2A22), franja: .hex(0xE8C27A), letra: .white),
         .init(id: "velvia50", nombre: "Fujifilm Velvia 50", corto: "Velvia", iso: 50, dice: "Para paisaje, con colores muy fuertes. Con mucha luz se quema antes que las demás.", fondo: .hex(0x4B2E6B), franja: .hex(0x7FBF8E), letra: .white),
+        .init(id: "ektachromep1600", nombre: "Kodak Ektachrome P1600", corto: "Ektachrome", iso: 1600, dice: "Diapositiva de grano gordo, para atardeceres y poca luz. Rosas y rojos cálidos, azules hondos.", fondo: .hex(0xDB6A33), franja: .hex(0x173B6E), letra: .white),
+        .init(id: "scotch1000", nombre: "ScotchChrome 1000", corto: "Scotch", iso: 1000, dice: "Diapositiva con aún más grano. Colores apagados y claros que tiran a verde amarillento.", fondo: .hex(0xE6E0C4), franja: .hex(0x2A6E6B), letra: .hex(0x17302F)),
         .init(id: "lomochromepurple", nombre: "LomoChrome Purple", corto: "Purple", iso: 400, dice: "Experimental. Los verdes salen morados y el cielo, verde agua.", fondo: .hex(0x6A3C8C), franja: .hex(0xF2C14E), letra: .white),
         .init(id: "lomochrometurquoise", nombre: "LomoChrome Turquoise", corto: "Turquoise", iso: 400, dice: "Experimental. El cielo sale naranja y la piel, azul.", fondo: .hex(0x1F9AA0), franja: .hex(0xF07E3A), letra: .white),
     ]
@@ -29,8 +32,8 @@ struct Pelicula: Identifiable, Hashable {
         .init(id: "ektachromee100", nombre: "Kodak Ektachrome E100", corto: "E100", iso: 100, dice: "Diapositiva limpia y fresca, con blancos blancos.", fondo: .hex(0x7FA7C9), franja: .hex(0x1C3A5E), letra: .hex(0x0E2136)),
     ]
     /// Diapositiva: no hay negativo, así que tampoco copia en papel.
-    var diapositiva: Bool { ["kodachrome64", "velvia50", "ektachromee100"].contains(id) }
-    var papeles: [Papel] { diapositiva ? [] : ["trix400", "hp5plus400"].contains(id) ? Papel.grises : Papel.color }
+    var diapositiva: Bool { ["kodachrome64", "velvia50", "ektachromee100", "ektachromep1600", "scotch1000"].contains(id) }
+    var papeles: [Papel] { diapositiva ? [] : ["trix400", "hp5plus400", "recording2475"].contains(id) ? Papel.grises : Papel.color }
     static func de(_ id: String) -> Pelicula { (todas + retiradas).first { $0.id == id } ?? todas[0] }
 }
 
@@ -155,8 +158,13 @@ final class Almacen: ObservableObject {
     private let indice = Almacen.raiz.appendingPathComponent("rollos.json")
 
     init() {
-        if let d = try? Data(contentsOf: indice), let r = try? JSONDecoder().decode([Rollo].self, from: d) { rollos = r }
+        guard let d = try? Data(contentsOf: indice) else { return }
+        if let r = try? JSONDecoder().decode([Rollo].self, from: d) { rollos = r; return }
+        // la lista no se entiende entera: se aparta tal cual antes de tocar nada, y se salvan los carretes que sí se leen. Antes se empezaba de cero y se escribía encima
+        try? d.write(to: Self.raiz.appendingPathComponent("rollos-dañada.json"), options: .atomic)
+        rollos = ((try? JSONDecoder().decode([Quiza].self, from: d)) ?? []).compactMap(\.rollo)
     }
+    private struct Quiza: Decodable { var rollo: Rollo?; init(from d: Decoder) throws { rollo = try? Rollo(from: d) } }
     private func guarda() { if let d = try? JSONEncoder().encode(rollos) { try? d.write(to: indice, options: .atomic) } }
 
     var puesto: Rollo? { rollos.first { !$0.cerrado } }

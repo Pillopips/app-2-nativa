@@ -16,6 +16,7 @@ struct PantallaFoto: View {
     @State private var tareas: [UUID: Task<Void, Never>] = [:]
     @State private var rapida: (foto: UUID, im: UIImage)?
     @State private var guardandoOriginal = false
+    @State private var guardando: Set<UUID> = []
     // la luz: se mueve viendo una prueba, y luego se hace la copia
     @State private var conLuz = false
     @State private var luz = 0.0
@@ -132,8 +133,9 @@ struct PantallaFoto: View {
         Task { aviso = await Guardar.originales(r, [f], que); guardandoOriginal = false }
     }
     private func botones(_ r: Rollo, _ f: Foto) -> some View {
-        HStack(spacing: 10) {
-            Button(f.guardada ? "Guardada" : "Guardar") { Task { aviso = await Guardar.en(r, [f]) } }.buttonStyle(BotonLleno(fondo: .white, letra: .tinta)).disabled(f.guardada || haciendo[f.id] != nil).opacity(f.guardada ? 0.55 : 1)
+        let va = guardando.contains(f.id), rotulo: String = va ? "Guardando…" : f.guardada ? "Guardada" : "Guardar"
+        return HStack(spacing: 10) {
+            Button(rotulo) { guardando.insert(f.id); Task { aviso = await Guardar.en(r, [f]); guardando.remove(f.id) } }.buttonStyle(BotonLleno(fondo: .white, letra: .tinta)).disabled(f.guardada || haciendo[f.id] != nil || va).opacity(f.guardada || va ? 0.55 : 1)
             Text("Mantén: digital").font(.system(size: 17, weight: .medium)).frame(maxWidth: .infinity, minHeight: 52).overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.4), lineWidth: 1)).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in digital = true }.onEnded { _ in digital = false }).accessibilityAddTraits(.isButton).accessibilityAction { digital.toggle() }
         }
