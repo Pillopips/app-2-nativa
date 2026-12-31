@@ -1,0 +1,62 @@
+    builtin-copyPlist --validate --convert xml1 --macro-expansion WRAPPEDPRODUCTNAME CarreteUI-Runner --macro-expansion WRAPPEDPRODUCTBUNDLEIDENTIFIER com.pillopips.carrete.ui.xctrunner --macro-expansion TESTPRODUCTNAME CarreteUI --macro-expansion TESTPRODUCTB
+Test Case '-[CarreteUI.Zoom testAlbum]' started.
+2026-12-31 23:00:02.540 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM ÁLBUM permiso 0 sin acceso false
+ZOOM ÁLBUM uno bien 1 álbumes «Carrete» con 2 / 0 álbumes «Kodak Portra 400, 31 de diciembre» con 
+ZOOM ÁLBUM uno bien 1 álbumes «Carrete» con 3 / 0 álbumes «Kodak Portra 400, 31 de diciembre» con 
+ZOOM ÁLBUM rollo bien 1 álbumes «Carrete» con 3 / 1 álbumes «Kodak Portra 400, 31 de diciembre» con 1
+ZOOM ÁLBUM doble toque, copias nuevas: 1
+ZOOM ÁLBUM original La original está en Fotos. La original está en Fotos. en Fotos hay 13
+ZOOM ÁLBUM LISTO
+Test Case '-[CarreteUI.Zoom testAlbum]' passed (71.203 seconds).
+Test Case '-[CarreteUI.Zoom testCompacta]' started.
+2026-12-31 23:01:13.230 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM compacta, pellizco x1.2: 24 -> Compacta, 57 mm
+ZOOM compacta, pellizco x1.2: 57 -> Compacta, 70 mm
+ZOOM compacta, pellizco x0.7: 70 -> Compacta, 50 mm
+ZOOM compacta, pellizco x0.7: 50 -> Compacta, 35 mm
+ZOOM compacta, pellizco x4.0: 35 -> Compacta, 70 mm
+ZOOM compacta, pellizco x0.5: 70 -> Compacta, 35 mm
+ZOOM compacta, arrastrando por los botones: Compacta, 37 mm
+Test Case '-[CarreteUI.Zoom testCompacta]' passed (59.812 seconds).
+Test Case '-[CarreteUI.Zoom testMedio]' started.
+2026-12-31 23:02:10.906 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM medio: bien
+Test Case '-[CarreteUI.Zoom testMedio]' passed (33.118 seconds).
+Test Case '-[CarreteUI.Zoom testOpciones]' started.
+2026-12-31 23:02:45.035 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM opciones: bien
+Test Case '-[CarreteUI.Zoom testOpciones]' passed (25.207 seconds).
+Test Case '-[CarreteUI.Zoom testPapel]' started.
+2026-12-31 23:03:09.206 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM original: La original está en Fotos.
+ZOOM papel: bien
+Test Case '-[CarreteUI.Zoom testPapel]' passed (120.163 seconds).
+Test Case '-[CarreteUI.Zoom testRafaga]' started.
+2026-12-31 23:05:09.525 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM ráfaga: cinco toques, quedan 7 a los 0.641558051109314
+ZOOM ráfaga: disparando con la prueba en grande, quedan 5
+ZOOM ráfaga, al final quedan 5
+Test Case '-[CarreteUI.Zoom testRafaga]' passed (37.023 seconds).
+Test Case '-[CarreteUI.Zoom testReflex]' started.
+2026-12-31 23:05:46.404 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM réflex, pellizco: Réflex, 70 mm
+Test Case '-[CarreteUI.Zoom testReflex]' passed (16.137 seconds).
+Test Case '-[CarreteUI.Zoom testSuelta]' started.
+2026-12-31 23:06:02.518 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM suelta: bien
+Test Case '-[CarreteUI.Zoom testSuelta]' passed (66.303 seconds).
+Test Case '-[CarreteUI.Zoom testTerminado]' started.
+2026-12-31 23:07:08.821 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM película 402 x 370 de 402
+ZOOM terminado: bien
+Test Case '-[CarreteUI.Zoom testTerminado]' passed (47.852 seconds).
+Test Case '-[CarreteUI.Zoom testVisor]' started.
+2026-12-31 23:07:56.670 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM visor: bien
+Test Case '-[CarreteUI.Zoom testVisor]' passed (42.655 seconds).
+Test Case '-[CarreteUI.Zoom testX3]' started.
+2026-12-31 23:08:39.385 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+ZOOM réflex con x3, pellizco: Réflex, 135 mm
+Test Case '-[CarreteUI.Zoom testX3]' passed (17.559 seconds).
+** TEST SUCCEEDED **

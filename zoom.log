@@ -1,0 +1,95 @@
+pillopips.carrete to idle
+    t =    22.10s     Find the "Zoom a 48 milímetros" Button
+    t =    22.13s     Check for interrupting elements affecting "Zoom a 48 milímetros" Button
+    t =    22.15s     Synthesize event
+    t =    22.45s     Wait for com.pillopips.carrete to idle
+    t =    24.70s Tap "Más luz" Button
+    t =    24.70s     Wait for com.pillopips.carrete to idle
+    t =    24.71s     Find the "Más luz" Button
+    t =    24.74s     Check for interrupting elements affecting "plus" Button
+    t =    24.77s     Synthesize event
+    t =    25.16s     Wait for com.pillopips.carrete to idle
+    t =    25.17s Tap "Más luz" Button
+    t =    25.17s     Wait for com.pillopips.carrete to idle
+    t =    25.17s     Find the "Más luz" Button
+    t =    25.21s     Check for interrupting elements affecting "plus" Button
+    t =    25.27s     Synthesize event
+    t =    25.58s     Wait for com.pillopips.carrete to idle
+    t =    28.86s Tap "Disparar" Button
+    t =    28.86s     Wait for com.pillopips.carrete to idle
+    t =    29.27s     Find the "Disparar" Button
+    t =    30.11s     Check for interrupting elements affecting "Disparar" Button
+    t =    30.64s     Synthesize event
+    t =    31.11s     Wait for com.pillopips.carrete to idle
+    t =    31.11s Waiting 40.0s for "asoma" Button to exist
+    t =    32.14s     Checking `Expect predicate `existsNoRetry == 1` for object "asoma" Button`
+    t =    32.14s         Checking existence of `"asoma" Button`
+    t =    32.18s         Capturing element debug description
+    t =    33.14s     Checking `Expect predicate `existsNoRetry == 1` for object "asoma" Button`
+    t =    33.14s         Checking existence of `"asoma" Button`
+    t =    34.68s         Capturing element debug description
+    t =    35.14s     Checking `Expect predicate `existsNoRetry == 1` for object "asoma" Button`
+    t =    35.14s         Checking existence of `"asoma" Button`
+    t =    36.07s         Capturing element debug description
+    t =    36.17s     Checking `Expect predicate `existsNoRetry == 1` for object "asoma" Button`
+    t =    36.17s         Checking existence of `"asoma" Button`
+    t =    37.59s         Capturing element debug description
+    t =    38.18s     Checking `Expect predicate `existsNoRetry == 1` for object "asoma" Button`
+    t =    38.18s         Checking existence of `"asoma" Button`
+    t =    39.70s         Capturing element debug description
+    t =    40.17s     Checking `Expect predicate `existsNoRetry == 1` for object "asoma" Button`
+    t =    40.17s         Checking existence of `"asoma" Button`
+ZOOM visor: bien
+    t =    42.34s Tear Down
+Test Case '-[CarreteUI.Zoom testVisor]' passed (42.655 seconds).
+Test Case '-[CarreteUI.Zoom testX3]' started.
+    t =     0.00s Start Test at 2026-12-31 23:08:38.280
+    t =     0.10s Set Up
+    t =     0.10s Open com.pillopips.carrete
+    t =     0.10s     Launch com.pillopips.carrete
+    t =     0.10s         Terminate com.pillopips.carrete:75154
+2026-12-31 23:08:39.385 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-31 23:08:39.385 xcodebuild[54893:149836] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     2.17s         Setting up automation session
+    t =     3.40s         Wait for com.pillopips.carrete to idle
+    t =     8.22s Checking existence of `"Zoom a 77 milímetros" Button`
+    t =     8.32s Tap "Zoom a 77 milímetros" Button
+    t =     8.32s     Wait for com.pillopips.carrete to idle
+    t =     8.33s     Find the "Zoom a 77 milímetros" Button
+    t =     8.43s     Check for interrupting elements affecting "Zoom a 77 milímetros" Button
+    t =     8.53s     Synthesize event
+    t =     8.91s     Wait for com.pillopips.carrete to idle
+    t =     9.97s Waiting 10.0s for StaticText (First Match) to exist
+    t =    10.98s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    10.99s         Checking existence of `StaticText (First Match)`
+    t =    11.02s Find the StaticText (First Match)
+    t =    11.35s Pinch with scale 3, velocity 1 in "zona" Other
+    t =    11.35s     Wait for com.pillopips.carrete to idle
+    t =    11.35s     Find the "zona" Other
+    t =    11.42s     Check for interrupting elements affecting "zona" Other
+    t =    11.60s     Synthesize event
+    t =    11.70s         Pinching with rect {{50, 62}, {302, 672}}
+    t =    15.04s     Wait for com.pillopips.carrete to idle
+    t =    16.06s Waiting 10.0s for StaticText (First Match) to exist
+    t =    17.10s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    17.10s         Checking existence of `StaticText (First Match)`
+    t =    17.13s Find the StaticText (First Match)
+ZOOM réflex con x3, pellizco: Réflex, 135 mm
+    t =    17.22s Tear Down
+Test Case '-[CarreteUI.Zoom testX3]' passed (17.559 seconds).
+Test Suite 'Zoom' passed at 2026-12-31 23:08:55.839.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 537.033 (537.044) seconds
+Test Suite 'CarreteUI.xctest' passed at 2026-12-31 23:08:55.841.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 537.033 (537.046) seconds
+Test Suite 'All tests' passed at 2026-12-31 23:08:55.842.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 537.033 (537.049) seconds
+2026-12-31 23:09:32.888 xcodebuild[54893:149836] [MT] IDETestOperationsObserverDebug: 595.930 elapsed -- Testing started completed.
+2026-12-31 23:09:32.888 xcodebuild[54893:149836] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-31 23:09:32.888 xcodebuild[54893:149836] [MT] IDETestOperationsObserverDebug: 595.930 sec, +595.930 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/app-2-nativa/app-2-nativa/build/Logs/Test/Test-Carrete-2026.12.31_22-58-50-+0000.xcresult
+
+** TEST SUCCEEDED **
+
+Testing started
