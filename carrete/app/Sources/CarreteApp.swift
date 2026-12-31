@@ -49,7 +49,8 @@ enum Prueba {
     }
     static var visor: URL? { env["PRUEBA_VISOR"].map { URL(fileURLWithPath: $0) } }
     @MainActor static func monta(carretes: Binding<Bool>, nuevo: Binding<Bool>, ruta: Binding<[UUID]>) async {
-        let a = Almacen.shared, modo = env["PRUEBA_MODO"] ?? ""
+        let a = Almacen.shared, modo = env["PRUEBA_MODO"] ?? ""; setvbuf(stdout, nil, _IOLBF, 0)
+        if modo != "album" { for k in ["original", "album"] { UserDefaults.standard.removeObject(forKey: k) } }        // por si la prueba del álbum se quedó a medias
         if let o = env["PRUEBA_OPCIONES"] { for k in ["visor", "completo", "soloPapel"] { UserDefaults.standard.set(o.contains(k), forKey: k) } }
         if modo == "gasta" {
             a.rollos.forEach { a.borra($0.id) }

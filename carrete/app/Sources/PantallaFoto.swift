@@ -125,7 +125,7 @@ struct PantallaFoto: View {
         } label: {
             Label { Text("Original") } icon: { if guardandoOriginal { ProgressView().tint(.white) } else { Image(systemName: f.originalEnFotos == true ? "checkmark.circle" : "square.and.arrow.down") } }
                 .font(.system(size: 16, weight: .semibold)).frame(minHeight: 44).contentShape(Rectangle())
-        }.disabled(guardandoOriginal).accessibilityLabel("Guardar la original").accessibilityIdentifier("original")
+        }.menuOrder(.fixed).disabled(guardandoOriginal).accessibilityLabel("Guardar la original").accessibilityIdentifier("original")
     }
     private func guardaOriginal(_ r: Rollo, _ f: Foto, _ que: Original) {
         guardandoOriginal = true
