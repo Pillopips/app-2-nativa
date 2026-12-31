@@ -1,4 +1,5 @@
 # Gasta y revela un carrete en el iPhone simulado y saca una captura de cada pantalla.
+# Solo se lanza si cambia algo dentro de carrete/app: un cambio que solo toque notas no compila ni publica nada.
 mkdir -p fotos sal; T=https://raw.githubusercontent.com/immich-app/test-assets/main/formats/raw
 pip3 install --break-system-packages -q pillow 2>/dev/null || pip3 install -q pillow
 python3 tools/looks/fotos_reales.py libres; echo
