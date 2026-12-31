@@ -65,8 +65,10 @@ class Mesa(val ambito: CoroutineScope) {
     var trabajando by mutableStateOf(false); private set
     private var parado = false; fun para() { parado = true }
     /** Trabajo con varias fotos, una detrás de otra, contando por dónde va. `fin` = lo que se hace al acabar, si no se ha parado y ha salido alguna. */
-    fun porCada(l: List<FotoGuardada>, haciendo: String, hecho: (Int) -> String, fin: suspend () -> Unit = {}, f: (FotoGuardada) -> Unit) { if (trabajando || l.isEmpty()) return; trabajando = true; parado = false
-        ambito.launch { var ok = 0; var mal = 0; try { for ((i, x) in l.withIndex()) { if (parado) break; aviso = "$haciendo ${i + 1} de ${l.size}…"; if (withContext(Dispatchers.IO) { runCatching { f(x) }.isSuccess }) ok++ else mal++ }; aviso = listOfNotNull(hecho(ok), if (parado) "parado" else null, if (mal > 0) "$mal ${if (mal == 1) "ha" else "han"} fallado" else null).joinToString(" · "); if (!parado && ok > 0) fin() } finally { trabajando = false } } }
+    fun porCada(l: List<FotoGuardada>, haciendo: String, hecho: (Int) -> String, fin: suspend () -> Unit = {}, f: (FotoGuardada) -> Unit) { if (trabajando || l.isEmpty()) return; trabajando = true; enMarcha++; parado = false
+        ambito.launch { var ok = 0; var mal = 0; try { for ((i, x) in l.withIndex()) { if (parado) break; aviso = "$haciendo ${i + 1} de ${l.size}…"; if (withContext(Dispatchers.IO) { runCatching { f(x) }.isSuccess }) ok++ else mal++ }; aviso = listOfNotNull(hecho(ok), if (parado) "parado" else null, if (mal > 0) "$mal ${if (mal == 1) "ha" else "han"} fallado" else null).joinToString(" · "); if (!parado && ok > 0) fin() } finally { trabajando = false; enMarcha-- } } }
+    /** Trabajos con varias fotos en marcha (guardar, pegar, importar): mientras haya alguno, el PC no se actualiza. */
+    companion object { var enMarcha by mutableStateOf(0) }
 }
 
 @Composable fun EstudioAncho(e: Mesa, entra: (List<Entrada>) -> Unit, abre: (FotoGuardada) -> Unit) {
@@ -115,8 +117,10 @@ class Mesa(val ambito: CoroutineScope) {
     }
 }
 
+/** Lo que el PC añade a la información de la app (Actualiza.kt). En el móvil, nada. */
+var masAcerca: @Composable () -> Unit = {}
 @Composable fun Acerca() { Texto("Editor 2 para ${if (Sistema.escritorio) "PC" else "Android"}", 17f, peso = FontWeight.Bold); val g by produceState("…") { value = withContext(Dispatchers.IO) { runCatching { Motor.nombre() }.getOrElse { it.message ?: "?" } } }
-    Texto("Versión ${Sistema.version}", 13f, C.apagado, m = Modifier.padding(top = 8.dp)); Texto("Tarjeta gráfica: $g", 13f, C.apagado, m = Modifier.padding(top = 4.dp), lineas = 2); Texto("Las fotos originales no se modifican nunca.", 13f, C.apagado, m = Modifier.padding(top = 4.dp)); Texto("Los RAW los lee rawler, una biblioteca libre (LGPL 2.1): github.com/dnglab/dnglab", 12f, C.apagado, m = Modifier.padding(top = 4.dp), lineas = 2) }
+    Texto("Versión ${Sistema.version}", 13f, C.apagado, m = Modifier.padding(top = 8.dp)); Texto("Tarjeta gráfica: $g", 13f, C.apagado, m = Modifier.padding(top = 4.dp), lineas = 2); Texto("Las fotos originales no se modifican nunca.", 13f, C.apagado, m = Modifier.padding(top = 4.dp)); Texto("Los RAW los lee rawler, una biblioteca libre (LGPL 2.1): github.com/dnglab/dnglab", 12f, C.apagado, m = Modifier.padding(top = 4.dp), lineas = 2); masAcerca() }
 
 @Composable private fun Tirador(x: Float, min: Float, max: Float, m: Modifier, f: (Float) -> Unit) = Canvas(m.height(26.dp).pointerInput(min, max) { awaitEachGesture { val d = awaitFirstDown(); val r = 7.dp.toPx(); fun pon(p: Float) { f((min + (p - r) / (size.width - 2 * r) * (max - min)).coerceIn(min, max)) }; pon(d.position.x); while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; if (!c.pressed) break; pon(c.position.x); c.consume() } } }) {
     val r = 7.dp.toPx(); val y = size.height / 2; val p = r + (x - min) / (max - min) * (size.width - 2 * r); drawLine(D.pista, Offset(r, y), Offset(size.width - r, y), 2.dp.toPx(), StrokeCap.Round); drawLine(D.blanco, Offset(r, y), Offset(p, y), 2.dp.toPx(), StrokeCap.Round); drawCircle(D.panel, r + 3.dp.toPx(), Offset(p, y)); drawCircle(Color.White, r, Offset(p, y)) }

@@ -25,6 +25,7 @@ import java.io.File
 
 /** Los atajos del teclado. Mientras se escribe en un campo, solo los que llevan Ctrl y no son de escribir. */
 private fun atajo(e: KeyEvent): Boolean {
+    if (Actualiza.fase == Actualiza.Fase.INSTALA) return true
     val baja = e.type == KeyEventType.KeyDown
     if (e.key == Key.Escape) { if (baja) { if (Teclado.escribiendo) { Teclado.cancela = true; Teclado.suelta() } else Sistema.atras() }; return true }
     if (e.isCtrlPressed) {
@@ -49,9 +50,9 @@ fun main(args: Array<String>) {
         Window({ Sistema.alCerrar(); exitApplication() }, e, title = "Editor 2", icon = remember { runCatching { androidx.compose.ui.graphics.painter.BitmapPainter(Sistema.imagen(Sistema::class.java.getResourceAsStream("/icono.png")!!.readBytes())!!) }.getOrNull() }, onPreviewKeyEvent = { atajo(it) }) {
             var llegan by remember { mutableStateOf(Sistema.lee(args.map { File(it) })) }
             LaunchedEffect(Unit) {
-                window.minimumSize = Dimension(480, 560); Sistema.ventana = window.windowHandle
+                window.minimumSize = Dimension(480, 560); Sistema.ventana = window.windowHandle; masAcerca = { BuscaActualizaciones() }; Actualiza.alAbrir()
             }
-            Arrastre(window, { llegan = it }) { App(llegan) { llegan = emptyList() } }
+            Arrastre(window, { llegan = it }) { Raiz(llegan) { llegan = emptyList() } }
         }
     }
 }

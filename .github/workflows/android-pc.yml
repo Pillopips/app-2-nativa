@@ -128,6 +128,13 @@ jobs:
           V=$(sed -n 's/^val ver = "\(.*\)"/\1/p' compose/app/build.gradle.kts); I="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -x "$I" ] || choco install innosetup -y --no-progress > /dev/null
           MSYS2_ARG_CONV_EXCL='*' "$I" "/DVersion=$V" "/DPrograma=$(cygpath -w "$PWD/programa")" "$(cygpath -w "$PWD/compose/instalador/editor2.iss")" | tail -4; ls -la sal programa
+          # la misma con otro número, solo para probar cómo se actualiza: una «siguiente» y una «vieja»
+          cp -r programa otra; for x in siguiente:99.0.0 viejo:0.0.1; do
+            sed -i "s/app-version=.*/app-version=${x#*:}/" "otra/app/Editor 2.cfg"
+            MSYS2_ARG_CONV_EXCL='*' "$I" "/O$(cygpath -w "$PWD/${x%:*}")" "/DVersion=${x#*:}" "/DPrograma=$(cygpath -w "$PWD/otra")" "$(cygpath -w "$PWD/compose/instalador/editor2.iss")" | tail -1
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: viejo, path: viejo, retention-days: 2 }
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: sal }
       - name: Probar el motor
@@ -156,6 +163,16 @@ jobs:
         if: always()
         shell: pwsh
         run: ./compose/pruebas/arrastrar.ps1
+      - name: TEMPORAL el aviso de Windows
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: ./compose/pruebas/temporal-aviso.ps1
+      - name: Actualizarse desde dentro
+        if: always()
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: ./compose/pruebas/actualizar.ps1
       - name: Capturas y medidas en el registro
         if: always()
         shell: bash
@@ -175,6 +192,28 @@ jobs:
       - name: Publicar con enlaces directos
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
+          # la app de Windows lee este archivo para saber si hay versión nueva y si la descarga ha llegado bien (Actualiza.kt)
+          G=compose/app/build.gradle.kts; X=baj/windows/Editor2-Windows.exe; V=$(sed -n 's/^val ver = "\(.*\)"/\1/p' $G); W=$(sed -n 's/^val verAndroid = "\(.*\)"/\1/p' $G)
+          jq -n --arg v "$V" --argjson b "$(stat -c %s $X)" --arg h "$(sha256sum $X | cut -d' ' -f1)" '{version: $v, bytes: $b, sha256: $h}' | tee Editor2-Windows.json
+          # si la versión de Android es la misma que la publicada, se queda ese mismo archivo
+          A=baj/android/Editor2.apk; git fetch -q --depth 1 origin refs/tags/android-pc-latest:refs/tags/android-pc-latest || true
+          ANTES=$(git show android-pc-latest:$G 2>/dev/null | sed -n 's/^val verAndroid = "\(.*\)"/\1/p;'); [ -n "$ANTES" ] || ANTES=$(git show android-pc-latest:$G 2>/dev/null | sed -n 's/^val ver = "\(.*\)"/\1/p')
+          if [ "$ANTES" = "$W" ]; then gh release download android-pc-latest -p Editor2.apk -D antes && A=antes/Editor2.apk; fi; echo "Android $ANTES -> $W: $A"
           gh release delete android-pc-latest -y --cleanup-tag || true
-          gh release create android-pc-latest baj/android/Editor2.apk baj/windows/Editor2-Windows.exe --prerelease \
-            -t "Editor 2 para Android y PC (última compilación)" -n "Compilado desde $(git rev-parse --short HEAD). Android: instalar Editor2.apk. PC: abrir Editor2-Windows.exe."
+          gh release create android-pc-latest $A $X Editor2-Windows.json --prerelease --target "$GITHUB_SHA" \
+            -t "Editor 2 para Android y PC (última compilación)" -n "PC $V · Android $W. Compilado desde $(git rev-parse --short HEAD). Android: instalar Editor2.apk. PC: abrir Editor2-Windows.exe (desde la 0.10 se actualiza sola)."
+
+  # con la versión ya publicada: una vieja de mentira la encuentra en GitHub y se actualiza
+  comprobar:
+    needs: publicar
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: viejo, path: viejo }
+      - shell: pwsh
+        run: ./compose/pruebas/actualizar.ps1 -Publicada
+      - if: always()
+        shell: bash
+        run: for f in cap/*.jpg; do echo "LAMINA $(basename $f)"; base64 -w 180 $f; echo LAMINA-FIN; done

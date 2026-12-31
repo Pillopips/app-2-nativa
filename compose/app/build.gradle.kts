@@ -8,7 +8,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val ver = "0.9.0"
+// cada uno lleva su número: `ver` es la del PC
+val ver = "0.10.0"
+val verAndroid = "0.9.0"
 
 kotlin {
     androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
@@ -27,7 +29,7 @@ kotlin {
 android {
     namespace = "com.pillopips.editor2"
     compileSdk = 35
-    defaultConfig { applicationId = "com.pillopips.editor2"; minSdk = 29; targetSdk = 35; versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = ver }
+    defaultConfig { applicationId = "com.pillopips.editor2"; minSdk = 29; targetSdk = 35; versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = verAndroid }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     sourceSets["main"].jniLibs.srcDir("src/androidMain/jniLibs")
     // siempre la misma firma (guardada en el repo): así una versión nueva se instala encima de la anterior sin perder nada
@@ -42,6 +44,7 @@ compose.desktop {
         jvmArgs += listOf("-Xmx3g")
         nativeDistributions {
             targetFormats(TargetFormat.Exe)
+            modules("jdk.crypto.ec")   // para conectar con GitHub (https)
             packageName = "Editor 2"; packageVersion = ver; vendor = "Pillopips"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("recursos"))
             windows { menu = true; shortcut = true; perUserInstall = true; dirChooser = false; upgradeUuid = "5b0f6c0e-9a53-4a3e-8f0c-2d6e2c7f1e42"; iconFile.set(project.file("icono.ico")) }

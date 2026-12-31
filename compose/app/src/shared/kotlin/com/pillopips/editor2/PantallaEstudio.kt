@@ -30,7 +30,7 @@ import java.io.File
 /** Raíz: el Estudio (galería) o el editor. */
 @Composable fun App(abrirYa: List<Entrada> = emptyList(), listo: () -> Unit = {}) {
     var modelo by remember { mutableStateOf<Modelo?>(null) }; val ambito = rememberCoroutineScope(); val mesa = remember { Mesa(ambito) }
-    fun entra(l: List<Entrada>) { if (l.isNotEmpty()) ambito.launch {
+    fun entra(l: List<Entrada>) { if (l.isNotEmpty()) ambito.launch { Mesa.enMarcha++; try {
         val n = mutableListOf<FotoGuardada>(); val aqui = mesa.carpeta
         l.forEachIndexed { i, e -> if (l.size > 1) mesa.aviso = "Añadiendo ${i + 1} de ${l.size}…"
             withContext(Dispatchers.IO) { runCatching { Estudio.importa(e) }.getOrNull() }?.let { f -> f.carpeta = e.carpeta?.let { Estudio.nuevaCarpeta(it) } ?: aqui; Estudio.anade(f, n.size); n.add(f); if (n.size % 25 == 0) Estudio.guarda() } }
@@ -39,7 +39,7 @@ import java.io.File
         // con una foto abierta no se deja a medias: las nuevas esperan en el Estudio
         modelo?.let { it.aviso = if (n.isEmpty()) "No se ha podido añadir" else if (n.size == 1) "Foto añadida al Estudio" else "${n.size} fotos añadidas al Estudio" }
         if (l.size == 1 && n.size == 1 && l[0].carpeta == null && modelo == null) modelo = Modelo(n[0])
-    } }
+    } finally { Mesa.enMarcha-- } } }
     LaunchedEffect(abrirYa) { if (abrirYa.isNotEmpty()) { entra(abrirYa); listo() } }
     // al cerrar la ventana con una foto abierta, se queda guardada como borrador
     SideEffect { Sistema.alCerrar = { modelo?.let { it.cierra(true); it.espera() } } }
