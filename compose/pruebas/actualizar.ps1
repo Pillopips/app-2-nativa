@@ -48,6 +48,9 @@ Start-Process -FilePath "$dir\Editor 2.exe" -ArgumentList (($f | ForEach-Object 
 $i = "$datos\estudio\indice.json"; $j = Get-Content $i -Raw -Encoding utf8 | ConvertFrom-Json; $j.carpetas = @("Viajes"); $j.fotos[0].edicion = '{"values":{"exposure":0.3,"contrast":1.5},"filterId":"Agfa AU1"}'; $j.fotos[0] | Add-Member carpeta "Viajes" -Force; [IO.File]::WriteAllText($i, ($j | ConvertTo-Json -Depth 9 -Compress))
 $q = "$datos\estudio\preferencias.json"; $j = Get-Content $q -Raw -Encoding utf8 | ConvertFrom-Json; $j.favoritos = @("Agfa AU1"); $j.orden = "nombre"; $j.tam = 230; [IO.File]::WriteAllText($q, ($j | ConvertTo-Json -Depth 9 -Compress))
 
+# una pasada, para que la app lo guarde todo a su manera antes de compararlo
+Copy-Item $f[1] primera.png; Abre "http://127.0.0.1:9/no.json" "x" "$PWD\primera.png"; Start-Sleep 12; Cierra
+
 "--- sin internet: se abre igual y no dice nada"
 Abre "http://127.0.0.1:9/no.json" "x"; Start-Sleep 12; Captura "sin-internet"; Mira ([bool](App)) "se abre"; Mira ((Fases).Count -eq 0) "no enseña ningún aviso"; Cierra; $antes = Suyo; $antes
 

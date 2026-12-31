@@ -49,6 +49,7 @@ es.ClickFinish=
 ; restos de una instalación que se cortara (las fotos y ediciones están en otra carpeta: «Editor 2 datos»)
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\nueva"
+Type: files; Name: "{app}\is-*.tmp"
 
 [Files]
 Source: "{#Programa}\*"; DestDir: "{app}\nueva"; Flags: ignoreversion recursesubdirs createallsubdirs

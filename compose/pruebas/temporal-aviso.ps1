@@ -7,12 +7,14 @@ Set-ItemProperty $e SmartScreenEnabled "Warn"; New-Item $p -Force | Out-Null; Se
 Get-Process "Editor 2" -ErrorAction SilentlyContinue | Stop-Process -Force
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep 5 }
 New-Item -ItemType Directory -Force aviso | Out-Null; $h = (New-Object -ComObject Shell.Application)
-foreach ($c in "con-marca", "sin-marca") {
+foreach ($c in "sin-marca", "con-marca") {
   $f = "$PWD\aviso\$c.exe"; Copy-Item siguiente\Editor2-Windows.exe $f
   if ($c -eq "con-marca") { Set-Content $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://github.com/Pillopips/app-2-nativa/releases/download/android-pc-latest/Editor2-Windows.exe" }
   "--- $c · flujos: $((Get-Item $f -Stream *).Stream -join ' ')"
   # como un doble clic
   Start-Process explorer.exe "`"$f`""; Start-Sleep 15; Captura $c
   "    instalador abierto: $([bool](Get-Process "$c*" -ErrorAction SilentlyContinue)) · smartscreen: $([bool](Get-Process smartscreen -ErrorAction SilentlyContinue)) · ventanas: $((Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.ProcessName)=«$($_.MainWindowTitle)»" }) -join ' | ')"
+  if ($c -eq "con-marca") { Add-Type 'using System; using System.Runtime.InteropServices; public static class M { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, int e); }'
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; [void][M]::SetCursorPos([int]($b.Width * 0.6), [int]($b.Height * 0.655)); Start-Sleep 1; [M]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 2; Captura "cerrado" }
   Get-Process "$c*", smartscreen -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 }
