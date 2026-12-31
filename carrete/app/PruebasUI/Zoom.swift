@@ -87,6 +87,15 @@ final class Zoom: XCTestCase {
         a.buttons["Abrir la foto"].tap(); sleep(2); XCTAssert(a.buttons["Sin papel"].exists, "no abre la foto"); XCTAssert(a.staticTexts["4 de 9"].exists, "abre otra foto que no es la 4"); a.buttons["Cerrar"].firstMatch.tap(); sleep(1); XCTAssertEqual(cual.label, "4 de 9")
         a.buttons["Hoja"].tap(); XCTAssert(a.buttons["Guardar la hoja en Fotos"].waitForExistence(timeout: 90), "no sale la hoja"); sleep(2); captura("21-hoja"); print("ZOOM terminado: bien")
     }
+    /// El álbum: iOS pregunta, se le da acceso completo, y las copias tienen que acabar dentro.
+    func testAlbum() {
+        let a = lanza(["PRUEBA_MODO": "album", "PRUEBA_OPCIONES": "-"]), s = XCUIApplication(bundleIdentifier: "com.apple.springboard"), si = s.buttons["Permitir acceso total"]
+        if si.waitForExistence(timeout: 40) { captura("27-permiso"); si.tap() } else { print("ZOOM álbum: iOS no pregunta") }
+        let u = (e["SALIDA"] ?? "") + "/dedos.txt"; var t = ""; for _ in 0..<60 { sleep(2); t = (try? String(contentsOfFile: u, encoding: .utf8)) ?? ""; if t.contains("ÁLBUM LISTO") { break } }
+        for l in t.split(separator: "\n") where l.contains("ÁLBUM") { print("ZOOM", l) }
+        XCTAssert(t.contains("1 álbumes «Carrete» con 2"), "las dos fotos no están en el álbum"); XCTAssert(t.contains(" / 1 álbumes «") && t.contains("» con 1"), "no sale el álbum de ese carrete"); _ = a.exists
+        let f = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow"); f.launch(); sleep(4); for _ in 0..<3 where f.buttons["Continuar"].exists { f.buttons["Continuar"].tap(); sleep(3) }; captura("27-fotos"); f.swipeUp(); sleep(2); captura("27-fotos-2"); f.terminate()
+    }
     /// Papeles y luz en una foto.
     func testPapel() {
         let a = lanza(["PRUEBA_MODO": "foto", "PRUEBA_OPCIONES": "-"]); let sin = a.buttons["Sin papel"], fuji = a.buttons["Papel Fuji Crystal"]; XCTAssert(sin.waitForExistence(timeout: 15)); sin.tap(); sleep(2); XCTAssert(sin.isSelected); captura("22-sin-papel")

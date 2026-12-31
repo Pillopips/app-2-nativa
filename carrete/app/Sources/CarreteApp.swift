@@ -107,10 +107,11 @@ enum Prueba {
         if modo == "album", let r = a.rollos.last(where: \.listo), r.fotos.count > 2 { // de verdad, en las Fotos del simulado: un álbum para todo y uno por carrete
             func hay(_ t: String) -> String { let o = PHFetchOptions(); o.predicate = NSPredicate(format: "title = %@", t); let q = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: o); return "\(q.count) álbumes «\(t)» con " + (0..<q.count).map { "\(PHAsset.fetchAssets(in: q.object(at: $0), options: nil).count)" }.joined(separator: ", ") }
             for f in r.fotos { a.cambia(r.id, f.id) { $0.propia = true } }; let c = a.rollo(r.id) ?? r
-            let antes = Opciones.original; UserDefaults.standard.set("no", forKey: "original"); print("ÁLBUM permiso", PHPhotoLibrary.authorizationStatus(for: .readWrite).rawValue, "sin acceso", Albumes.sinAcceso)
-            for (m, fs) in [("uno", [c.fotos[0]]), ("uno", [c.fotos[1]]), ("rollo", [c.fotos[2]])] { UserDefaults.standard.set(m, forKey: "album"); print("ÁLBUM", m, await Guardar.en(c, fs) ?? "bien", hay("Carrete"), "/", hay("\(r.peli.nombre), \(r.fecha.dia)")) }
-            UserDefaults.standard.removeObject(forKey: "album"); print("ÁLBUM original", await Guardar.originales(c, [c.fotos[0]], .foto) ?? "-", await Guardar.originales(c, [c.fotos[0]], .raw) ?? "-", "en Fotos hay", PHAsset.fetchAssets(with: nil).count); UserDefaults.standard.set(antes.rawValue, forKey: "original")
-            for f in r.fotos.prefix(3) { a.cambia(r.id, f.id) { $0.enFotos = false; $0.originalEnFotos = nil } }; print("ÁLBUM LISTO"); fflush(stdout)
+            func di(_ v: Any...) { let x = v.map { "\($0)" }.joined(separator: " "); print(x); apunta(x) }
+            let antes = Opciones.original; UserDefaults.standard.set("no", forKey: "original"); di("ÁLBUM permiso", PHPhotoLibrary.authorizationStatus(for: .readWrite).rawValue, "sin acceso", Albumes.sinAcceso)
+            for (m, fs) in [("uno", [c.fotos[0]]), ("uno", [c.fotos[1]]), ("rollo", [c.fotos[2]])] { UserDefaults.standard.set(m, forKey: "album"); di("ÁLBUM", m, await Guardar.en(c, fs) ?? "bien", hay("Carrete"), "/", hay("\(r.peli.nombre), \(r.fecha.dia)")) }
+            UserDefaults.standard.removeObject(forKey: "album"); di("ÁLBUM original", await Guardar.originales(c, [c.fotos[0]], .foto) ?? "-", await Guardar.originales(c, [c.fotos[0]], .raw) ?? "-", "en Fotos hay", PHAsset.fetchAssets(with: nil).count); UserDefaults.standard.set(antes.rawValue, forKey: "original")
+            for f in r.fotos.prefix(3) { a.cambia(r.id, f.id) { $0.enFotos = false; $0.originalEnFotos = nil } }; di("ÁLBUM LISTO"); fflush(stdout)
         }
         if modo == "original", let r = a.rollos.last(where: \.listo) { // la original que iría a Fotos
             for f in r.fotos { let t = Almacen.raiz.appendingPathComponent("original-\(f.id).jpg"), h = Date(); print("ORIGINAL", Luz.original(Almacen.archivo(r.id, f.id, "orig"), f, a: t), Date().timeIntervalSince(h), (try? Data(contentsOf: t).count) ?? 0) }; print("ORIGINALES LISTAS"); fflush(stdout)

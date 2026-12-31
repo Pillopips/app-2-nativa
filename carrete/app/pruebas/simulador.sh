@@ -25,8 +25,7 @@ fi
 # «[album]»: solo lo de guardar en Fotos, con tres fotos
 if git log -1 --format=%s | grep -q '\[album\]'; then
   rm -f fotos/3.* fotos/7.* fotos/6.* fotos/c-* fotos/b-* fotos/d-*; N=$(ls fotos | wc -l | tr -d ' '); ls fotos; abre gasta "portra400:compacta"; for i in $(seq 1 60); do sleep 10; tail -1 sal/gasta.log | grep -q "$N/$N" && break; done
-  abre album; for i in $(seq 1 40); do sleep 3; [ $i = 5 ] && foto 26-album-15s; grep -q "ÁLBUM LISTO" sal/album.log && break; done; foto 26-album; xcrun simctl launch $ID com.apple.mobileslideshow; sleep 12; foto 26-fotos
-  TEST_RUNNER_SALIDA=$PWD/sal TEST_RUNNER_PRUEBA_VISOR=$PWD/visor.jpg TEST_RUNNER_PRUEBA_FOTOS=$PWD/fotos perl -e 'alarm 600; exec @ARGV' xcodebuild test -project carrete/app/Carrete.xcodeproj -scheme Carrete -configuration Debug -destination "platform=iOS Simulator,id=$ID" -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -only-testing:CarreteUI/Zoom/testPapel -only-testing:CarreteUI/Zoom/testOpciones > zoom.log 2>&1; grep -E "ZOOM|error|Test Case|TEST" zoom.log | cut -c1-260 > sal/zoom.txt; exit 0
+  TEST_RUNNER_SALIDA=$PWD/sal TEST_RUNNER_PRUEBA_VISOR=$PWD/visor.jpg TEST_RUNNER_PRUEBA_FOTOS=$PWD/fotos perl -e 'alarm 600; exec @ARGV' xcodebuild test -project carrete/app/Carrete.xcodeproj -scheme Carrete -configuration Debug -destination "platform=iOS Simulator,id=$ID" -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -only-testing:CarreteUI/Zoom/testAlbum -only-testing:CarreteUI/Zoom/testPapel -only-testing:CarreteUI/Zoom/testOpciones > zoom.log 2>&1; grep -E "ZOOM|error|Test Case|TEST" zoom.log | cut -c1-260 > sal/zoom.txt; exit 0
 fi
 abre nada; sleep 8; foto 0-sin-carrete
 abre nuevo; sleep 6; foto 1-nuevo
@@ -43,7 +42,6 @@ abre original; for i in $(seq 1 30); do sleep 4; grep -q "ORIGINALES LISTAS" sal
 abre reflejos; sleep 9; foto 16-reflejos; sleep 9; foto 17-rehaciendo; for i in $(seq 1 40); do sleep 5; grep -q "REFLEJOS QUITADOS" sal/reflejos.log && break; done; sleep 2; foto 18-sin-reflejos
 abre cuarto; for i in $(seq 1 60); do sleep 3; grep -q "CUARTO LISTO" sal/cuarto.log && break; done
 OPC=completo VISTA=tiras abre copias; sleep 12; foto 24-tiras; for c in 0 1 2 3; do OPC=completo VISTA=tiras CUAL=$c POSITIVO=1 abre copias; sleep 10; foto 24-positivo-$c; done
-album() { abre album; for i in $(seq 1 40); do sleep 3; [ $i = 5 ] && foto 26-album-15s; grep -q "ÁLBUM LISTO" sal/album.log && break; done; foto 26-album; }; album
  OPC=completo VISTA=hoja abre copias; sleep 12; foto 24-hoja
 abre luz; for i in $(seq 1 60); do sleep 4; grep -q "LUZ HECHA" sal/luz.log && break; done; sleep 3; foto 24-luz-y-papel
 for p in gold200 velvia50 cinestill800t lomochromepurple; do OPC=visor PELI=$p abre objetivos "" 24; sleep 9; foto 25-visor-$p; done; OPC=visor PELI=gold200 abre objetivos "" 13 "" 1; sleep 10; foto 25-visor-redondo
