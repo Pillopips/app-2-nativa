@@ -1,6 +1,6 @@
-# Motor 9: un carrete para sus atardeceres (31-12-2026). Estudio, NO está en la app
+# Motor 9: un carrete para sus atardeceres (31-12-2026). Está en la app desde la 0.8, más suave: ver `motor10`
 
-Lo pidió: cielos rosas, naranjas y morados, luna llena, paisaje y **grano gordo**. Página con las pruebas: https://claude.ai/artifact/Tv5pn6kE4sY6MY8b8yVyJ7 . Falta que diga sí o no.
+Lo pidió: cielos rosas, naranjas y morados, luna llena, paisaje y **grano gordo**. Página con las pruebas: https://claude.ai/artifact/Tv5pn6kE4sY6MY8b8yVyJ7 . Dijo que sí el 31-12-2026, más suave.
 
 **Propuesta: Kodak Ektachrome P1600 (EPH)**, diapositiva de ISO 1600. Tablas listas en `ektachromep1600.bin` (mismo formato que `peliculas.bin`).
 

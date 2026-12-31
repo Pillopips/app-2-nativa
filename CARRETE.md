@@ -2,11 +2,11 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (31-12-2026): la 0.7**, con lo que él apuntó al probar la 0.6 («cambia lo que veas con lo que te he dicho»). Se espera a que la pruebe. Lo que cambia, más abajo.
-
-**Pendiente de su sí o no:** meter la Kodak Ektachrome P1600, el carrete para sus atardeceres. Hecha y medida en `carrete/motor9/LEEME.md`; se la enseñé en https://claude.ai/artifact/Tv5pn6kE4sY6MY8b8yVyJ7 . **No meterla sin que lo diga.**
+**Ahora (31-12-2026): la 0.8**, con tres carretes de grano gordo que pidió y un repaso de fallos. Se espera a que la pruebe, y también lo de la 0.7. Lo que cambia, más abajo.
 
 **NORMA (la dio él, enfadado):** no tocar la app ni subir ni publicar una versión nueva sin que lo confirme. Mientras pregunta o comenta, seguir hablando.
+
+**Otra norma (31-12-2026):** «si se pasaba no esperes a que yo lo vea, compruébalo antes». Cualquier look, medido contra fotos reales antes de enseñarlo (`carrete/motor10/LEEME.md`).
 
 - IPA (enlace fijo): https://github.com/Pillopips/app-2-nativa/releases/download/carrete-latest/Carrete.ipa (se instala con Sideloadly; es otra app: `com.pillopips.carrete`)
 - Pruebas (privadas): https://claude.ai/artifact/2Jbi9qzZhuii793d2zUHeP (14 fotos en grande, prueba a ciegas con Gold 200 real, microscopio)
@@ -25,6 +25,13 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - El desenfoque más abierto de la réflex, la Phoenix y cambiar la Superia: probados y descartados por él. No volver a proponerlos.
 - **Flash:** el arreglo solo se ha probado con flash simulado. Hay que verlo en su iPhone.
 - Para leer una prueba suya: `exiftool` sobre el archivo (el comentario lleva versión, enfoque, distancias, luz, flash, redondo y reflejos).
+
+## La 0.8 (31-12-2026)
+Medidas y cómo se hizo: `carrete/motor10/LEEME.md`. Lista de 15 carretes.
+- **Kodak Ektachrome P1600** (suave), **ScotchChrome 1000** y **Kodak Recording 2475** (blanco y negro). Las dos primeras, diapositivas: sin papel ni hoja. La 2475 lleva los papeles Ilford, negativo y hoja, y es más gris y blanda que en la página que vio: las fotos reales son así.
+- **Fallos arreglados:** (1) tocar dos veces «Guardar» en una foto, o en la hoja, la metía dos veces en Fotos: ahora se guarda de una en una y se mira cómo está (`Guardar.enFila`). (2) Si `rollos.json` no se entendía, la app empezaba de cero y escribía encima, perdiendo la lista: ahora se aparta una copia (`rollos-dañada.json`) y se salvan los carretes legibles. (3) Disparar con la cámara aún abriéndose no hacía foto y no decía nada: ahora avisa.
+- **Prueba nueva**, modo `grano` en `simulador.sh`: revela de verdad los tres, con papeles, negativo y hoja.
+- **No la pidió:** Agfachrome 1000 y medio fotograma. No meterlos sin que lo diga.
 
 ## La 0.7 (31-12-2026)
 Sale de su lista del 31-12-2026. No tocar lo que dijo que le gusta: la hoja, Kodachrome 64 y desechable + Kodak 800 + flash.

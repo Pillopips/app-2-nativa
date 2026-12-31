@@ -22,7 +22,7 @@ typedef struct {
 } CarreteAjustes;
 typedef struct { float N, t, error_ev, foco_m; double cristales, revelados; float reflejos; uint8_t *tintes; } CarreteFicha;   // reflejos: cuánto se ven los círculos de luz (más de 0,05 se notan). tintes: 3 bytes por punto de la copia, o NULL; carrete_suelta
 typedef int (*CarreteAviso)(void *quien, float hecho, int fase);   // fase 0 cámara, 1 película, 2 copia. Devuelve 0 para parar
-int carrete_abre(const void *datos, long n);                       // peliculas.bin
+int carrete_abre(const void *datos, long n);                       // peliculas.bin. Optativas por película: /tinte (diapositivas: color de luces y sombras), /firma (negativos de color) y /copia (blanco y negro: negro, blanco y gama de la copia)
 // rgb: luz lineal Rec.2020, 3 floats por punto, 0.18 = gris medio aproximado. cerca: 1/metros por punto, o NULL. salida: RGB de 8 bits (la reserva el motor; carrete_suelta)
 // cara: peso 0-1 de lo que importa al hacer la copia (caras), cw x ch puntos sobre toda la foto, o NULL
 int carrete_revela(const float *rgb, int w, int h, const float *cerca, const float *cara, int cw, int ch, const char *camara, const char *pelicula, const CarreteAjustes *a,
