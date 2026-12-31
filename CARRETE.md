@@ -2,7 +2,9 @@
 
 Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta que el usuario diga de juntarla.
 
-**Ahora (30-12-2026): la 0.6**, con el visto bueno del usuario. Se espera a que la pruebe. Lo que cambia, más abajo.
+**Ahora (31-12-2026): la 0.7**, con lo que él apuntó al probar la 0.6 («cambia lo que veas con lo que te he dicho»). Se espera a que la pruebe. Lo que cambia, más abajo.
+
+**Pendiente de su sí o no:** meter la Kodak Ektachrome P1600, el carrete para sus atardeceres. Hecha y medida en `carrete/motor9/LEEME.md`; se la enseñé en https://claude.ai/artifact/Tv5pn6kE4sY6MY8b8yVyJ7 . **No meterla sin que lo diga.**
 
 **NORMA (la dio él, enfadado):** no tocar la app ni subir ni publicar una versión nueva sin que lo confirme. Mientras pregunta o comenta, seguir hablando.
 
@@ -23,6 +25,16 @@ Cámara de película virtual. Va aparte de Editor 2, en la rama `carrete`, hasta
 - El desenfoque más abierto de la réflex, la Phoenix y cambiar la Superia: probados y descartados por él. No volver a proponerlos.
 - **Flash:** el arreglo solo se ha probado con flash simulado. Hay que verlo en su iPhone.
 - Para leer una prueba suya: `exiftool` sobre el archivo (el comentario lleva versión, enfoque, distancias, luz, flash, redondo y reflejos).
+
+## La 0.7 (31-12-2026)
+Sale de su lista del 31-12-2026. No tocar lo que dijo que le gusta: la hoja, Kodachrome 64 y desechable + Kodak 800 + flash.
+- **Papeles al momento** (`CuartoOscuro.yaMismo`, `papelRapido`): tardaban porque hacían cola con los negativos y la hoja y competían con el revelado. Ahora tienen su cola, el revelado se aparta (`Turno`) y se ve una prueba a 1200 puntos mientras entra la copia. En el iPhone simulado, 0,3 s la prueba y 1,3 s la copia. Se puede tocar otro papel sin esperar: manda el último.
+- **Negativos en grande** (`PantallaTiras.swift`): la película de borde a borde, un fotograma por pantalla, se pasa con el dedo; debajo, «Mantén: positivo», «Abrir la foto» y un índice. La lupa ya no está.
+- **Original a mano**: botón «Original» en la foto (foto normal o RAW), y «Guardar las originales en Fotos» en el menú del carrete. No cambia lo que haya en Opciones.
+- **Álbum en Fotos** (`Albumes`): de serie, uno para todo, «Carrete»; en Opciones, uno por carrete (en una carpeta «Carrete») o ninguno. iOS pide **acceso completo**; si no se da, se guarda igual sin álbum. Las originales no van al álbum. Lo guardado antes no se mueve.
+- **Kodak 800** vuelve a la lista (12 carretes) y el texto de Velvia ya no dice «perdona poco».
+- Pruebas: `testAlbum` pulsa «Permitir acceso total» de verdad (`simctl privacy grant photos` no basta en iOS 26). «[album]» en el mensaje prueba solo lo de Fotos, en unos 15 minutos.
+- **Sin comprobar** (necesita su iPhone): cuánto tardan ahí los papeles, además de lo pendiente de la 0.6.
 
 ## La 0.6 (30-12-2026)
 Motor y pruebas: `carrete/motor8/LEEME.md`. Página con las maquetas que aprobó: https://claude.ai/artifact/Rn6r7AormCPybhgg1KViJt
